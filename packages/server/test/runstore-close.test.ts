@@ -2,12 +2,13 @@
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type * as Atomic from '../src/storage/atomic';
 import { removeDir, tempDir } from './support';
 
 const gate: { hold?: Promise<void> } = {};
 
 vi.mock('../src/storage/atomic', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../src/storage/atomic')>();
+  const real = await importOriginal<typeof Atomic>();
   return {
     ...real,
     writeFileAtomic: async (path: string, data: string) => {

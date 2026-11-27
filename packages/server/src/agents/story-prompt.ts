@@ -104,16 +104,22 @@ export const STORY_SYSTEM_PROMPT = buildStorySystemPrompt();
 
 // ---- helpers -----------------------------------------------------------------------------------
 
+/** Drop control characters (code points below 32 and DEL). */
+function stripControl(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    const c = ch.charCodeAt(0);
+    if (c >= 32 && c !== 127) out += ch;
+  }
+  return out;
+}
+
 /**
  * Quote learner or agent text as data: clipped at `max`, line breaks shown as ⏎, double quotes
  * replaced, control characters stripped.
  */
 export function quoteBlock(text: string, max: number): string {
-  // eslint-disable-next-line no-control-regex
-  let t = text
-    .replace(/\r\n?|\n/g, '⏎')
-    .replace(/"/g, "'")
-    .replace(/[\u0000-\u001f\u007f]/g, '');
+  let t = stripControl(text.replace(/\r\n?|\n/g, '⏎').replace(/"/g, "'"));
   if (t.length > max) t = `${t.slice(0, max - 1)}…`;
   return `"${t}"`;
 }

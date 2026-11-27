@@ -7,8 +7,11 @@ import { registerFsRoutes } from './fs';
 import { registerGraphRoutes } from './graphs';
 import { registerHealthRoutes } from './health';
 import { registerImportRoutes } from './import';
+import { registerProfileRoutes } from './profiles';
 import { registerProviderRoutes } from './providers';
 import { registerSettingsRoutes } from './settings';
+import { registerStoryRoutes } from './stories';
+import { registerStoryRunRoutes } from './story-runs';
 import { registerWorkspaceRoutes } from './workspaces';
 
 export function registerRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -21,4 +24,7 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext): void {
   registerConversationRoutes(app, ctx);
   registerGraphRoutes(app, ctx);
   registerImportRoutes(app, ctx);
+  registerProfileRoutes(app, ctx);
+  registerStoryRoutes(app, ctx);
+  registerStoryRunRoutes(app, ctx);
 }

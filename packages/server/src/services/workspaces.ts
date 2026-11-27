@@ -31,6 +31,8 @@ import type { ConversationService } from './conversations';
 export interface WorkspaceDeps {
   workspaces: WorkspaceStore;
   conversations: ConversationService;
+  /** Code stories of a deleted workspace are deleted in every profile. */
+  stories?: { removeForWorkspace(workspaceId: string): Promise<number> };
   overview: OverviewCache;
   bus: EventBus;
 }
@@ -157,6 +159,7 @@ export class WorkspaceService {
   async remove(id: string): Promise<void> {
     this.get(id);
     await this.deps.conversations.removeForWorkspace(id);
+    await this.deps.stories?.removeForWorkspace(id);
     await this.deps.workspaces.delete(id);
     this.deps.overview.invalidate(id);
     this.deps.bus.emit({ type: 'workspace.deleted', workspaceId: id });

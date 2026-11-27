@@ -20,15 +20,20 @@ import { registerErrorHandler } from './http/errors';
 import { registerSecurity } from './http/security';
 import { registerStatic } from './http/static';
 import { GenerationService } from './jobs/generation';
+import { JobQueue } from './jobs/queue';
 import { consoleLogger, type Logger } from './log';
+import { ProfileService } from './profiles/service';
 import { registerRoutes } from './routes';
 import { ConversationService } from './services/conversations';
 import { ExchangeService } from './services/exchange';
 import { WorkspaceService } from './services/workspaces';
 import { ConversationStore } from './storage/conversations';
+import { ProfileStore } from './storage/profiles';
 import { RunStore } from './storage/runs';
 import { SettingsStore } from './storage/settings';
 import { WorkspaceStore } from './storage/workspaces';
+import { StoryRunner } from './stories/runner';
+import { StoryService } from './stories/service';
 
 export interface AppOverrides {
   /** Provider registry (tests inject fakes). Default: createProviderRegistry({ dataDir }). */
@@ -57,10 +62,11 @@ export async function createApp(
 ): Promise<CodesplainerApp> {
   const log = overrides.log ?? consoleLogger;
   await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-  const [settings, workspaces, conversations] = await Promise.all([
+  const [settings, workspaces, conversations, profiles] = await Promise.all([
     SettingsStore.open(config.dataDir, log),
     WorkspaceStore.open(config.dataDir, log),
     ConversationStore.open(config.dataDir, log, { debounceMs: overrides.saveDebounceMs }),
+    ProfileStore.open(config.dataDir, log, { debounceMs: overrides.saveDebounceMs }),
   ]);
   const runs = new RunStore(join(config.dataDir, 'runs'));
   const registry = overrides.registry ?? createProviderRegistry({ dataDir: config.dataDir });
@@ -68,8 +74,14 @@ export async function createApp(
   const hub = new SseHub();
   const overview = new OverviewCache(undefined, overrides.scanOptions);
   const ignoreRules = new IgnoreRulesCache();
-
+  // One queue for diagrams and story runs: together they never exceed maxConcurrentJobs.
+  const queue = new JobQueue({
+    concurrency: () => settings.get().maxConcurrentJobs,
+    timeoutMs: () => settings.get().timeoutSec * 1000,
+    onError: (key, e) => log.error(`Job ${key} crashed`, e),
+  });
   const generation = new GenerationService({
+    queue,
     conversations,
     workspaces,
     settings,
@@ -83,6 +95,31 @@ export async function createApp(
   if (interrupted > 0) {
     log.info(`Marked ${interrupted} diagram(s) left unfinished by the last run as interrupted.`);
   }
+  const storyRunner = new StoryRunner({
+    profiles,
+    workspaces,
+    settings,
+    registry,
+    bus,
+    overview,
+    queue,
+    log,
+  });
+  const interruptedRuns = storyRunner.repairInterrupted();
+  if (interruptedRuns > 0) {
+    log.info(
+      `Marked ${interruptedRuns} story run(s) left unfinished by the last run as interrupted.`,
+    );
+  }
+  const stories = new StoryService({
+    profiles,
+    workspaces,
+    settings,
+    runner: storyRunner,
+    bus,
+    log,
+  });
+  const profileService = new ProfileService({ profiles, runner: storyRunner, bus, log });
   const conversationService = new ConversationService({
     conversations,
     workspaces,
@@ -93,6 +130,7 @@ export async function createApp(
   const workspaceService = new WorkspaceService({
     workspaces,
     conversations: conversationService,
+    stories,
     overview,
     bus,
   });
@@ -104,10 +142,14 @@ export async function createApp(
     bus,
     hub,
     registry,
-    stores: { settings, workspaces, conversations, runs },
+    stores: { settings, workspaces, conversations, runs, profiles },
     overview,
     ignoreRules,
+    queue,
     generation,
+    profiles: profileService,
+    stories,
+    storyRunner,
     workspaces: workspaceService,
     conversations: conversationService,
     exchange,
@@ -124,7 +166,11 @@ export async function createApp(
   registerErrorHandler(app, log);
   registerSecurity(app, config.host);
   registerRoutes(app, ctx);
-  registerEventRoutes(app, { bus, hub });
+  registerEventRoutes(app, {
+    bus,
+    hub,
+    profileExists: (id) => profiles.space(id) !== undefined,
+  });
   await registerStatic(app, config.webDist);
   await app.ready();
 
@@ -132,16 +178,19 @@ export async function createApp(
   const close = () => {
     closing ??= (async () => {
       hub.closeAll();
+      storyRunner.shutdown();
       generation.shutdown();
+      queue.cancelAll('shutdown');
       await registry
         .dispose()
         .catch((e: unknown) => log.error('Stopping agent processes failed', e));
       await app.close().catch((e: unknown) => log.error('Stopping the HTTP server failed', e));
-      await generation.drain(5_000);
+      await queue.drain(5_000);
       const results = await Promise.allSettled([
         conversations.close(),
         settings.flush(),
         workspaces.flush(),
+        profiles.close(),
       ]);
       for (const r of results) {
         if (r.status === 'rejected') log.error('Saving data on shutdown failed', r.reason);

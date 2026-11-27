@@ -28,7 +28,7 @@ export function ChapterHeader({
       <p className="text-sm text-muted">
         <span className="font-medium">Why it matters:</span> {chapter.why}
       </p>
-      {storyId && assumptions.length ? (
+      {storyId ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <AssumptionChips storyId={storyId} assumptions={assumptions} />
           <a

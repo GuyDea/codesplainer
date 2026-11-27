@@ -13,8 +13,12 @@
  *      `frame-src 'none'` (a), and a navigating frame is stopped with no request leaving (b);
  *   2. the hostile playgrounds of scripts/verify-story/hostile.mjs (items 1-16);
  *   3. the M1 scenarios: create a story, every block type visible, playground button changes its
- *      caption, mark understood, follow-up, profile B can't see profile A's story.
- * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M1.json).
+ *      caption, mark understood, follow-up, profile B can't see profile A's story;
+ *   4. the M2 scenarios (FR-76 1-10): warm-up questions by click and number keys, the drill-down
+ *      round, the outline following the answers, "Skip, just explain", knowledge.json surviving a
+ *      server restart, every Knowledge-screen edit, assumption chips, "I don't actually know
+ *      this" → catch-up, mid-story questions on chapter 3.
+ * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M2.json).
  * Exit code 0 = everything passed, 1 = a check failed, 2 = not run (no build or no network).
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -37,7 +41,7 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, '.agents', 'tasks', 'story-mode', 'verification');
-const RESULTS = join(OUT, 'results-M1.json');
+const RESULTS = join(OUT, 'results-M2.json');
 const SERVER_ENTRY = join(ROOT, 'packages', 'server', 'dist', 'index.js');
 const PW_VERSION = '1.55.0';
 const PW_DIR = join(tmpdir(), 'codesplainer-pw');
@@ -50,6 +54,7 @@ const BROWSERS = (browsersArg || 'chromium,webkit').split(',').filter(Boolean);
 
 const results = {
   script: 'scripts/verify-story.mjs',
+  milestone: 'M2',
   playwright: PW_VERSION,
   startedAt: new Date().toISOString(),
   browsers: BROWSERS,
@@ -373,6 +378,9 @@ async function runEngine(pw, engine, ctx) {
 
     // ---- 3. M1 scenarios ------------------------------------------------------------------------
     await scenarios(page, base, api, engine, check, ws, shot);
+
+    // ---- 4. M2 scenarios (FR-76) ----------------------------------------------------------------
+    await calibrationScenarios(page, ctx, engine, check, shot);
   } finally {
     record.pageErrors = pageErrors;
     await browser.close();
@@ -522,8 +530,12 @@ async function scenarios(page, base, api, engine, check, ws, shot) {
     throw new Error('story did not reach the expected state');
   };
   await check('M1: create a story from the workspace ask bar', async () => {
+    // A clean knowledge profile: the outline (and so chapters 1-2) depends on it.
+    await api('POST', '/api/knowledge/reset');
     await gotoHash(page, base, `#/w/${ws.id}`);
     await page.getByRole('radio', { name: 'Story' }).click();
+    // M1 scenarios read chapters right away; the warm-up questions are covered by the M2 ones.
+    await page.getByRole('checkbox', { name: 'Skip the warm-up questions' }).check();
     const input = page.getByRole('textbox', { name: 'Question' });
     await input.fill(`How does saving data work? (${engine})`);
     await input.press('Enter');
@@ -602,6 +614,263 @@ async function scenarios(page, base, api, engine, check, ws, shot) {
   });
 }
 
+// ---- M2: warm-up questions and the knowledge profile (FR-76) ------------------------------------
+
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+async function calibrationScenarios(page, ctx, engine, check, shot) {
+  const api = (...args) => ctx.api(...args);
+  const base = () => ctx.base;
+  const { ws } = ctx;
+  const card = page.getByRole('region', { name: 'Warm-up questions' });
+  const getStory = (id) => api('GET', `/api/stories/${id}`);
+  const waitFor = async (what, fn, timeout = 20_000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const v = await fn();
+      if (v) return v;
+      await sleep(150);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const storyIdFromHash = async () =>
+    decodeURIComponent((await page.evaluate(() => location.hash)).split('/')[2]);
+  async function startStory(question, { skipWarmUp = false } = {}) {
+    await gotoHash(page, base(), `#/w/${ws.id}`);
+    await page.getByRole('radio', { name: 'Story' }).click();
+    const skip = page.getByRole('checkbox', { name: 'Skip the warm-up questions' });
+    if (skipWarmUp) await skip.check();
+    else await skip.uncheck();
+    const input = page.getByRole('textbox', { name: 'Question' });
+    await input.fill(`${question} (${engine})`);
+    await input.press('Enter');
+    await page.waitForFunction(() => location.hash.startsWith('#/s/'), null, { timeout: 15_000 });
+    return storyIdFromHash();
+  }
+  const knowledge = () => api('GET', '/api/knowledge');
+  await api('POST', '/api/knowledge/reset');
+
+  let gapId = '';
+  let language = '';
+  await check('M2-1: starting a story shows the warm-up questions', async () => {
+    gapId = await startStory('How is data saved?');
+    await card.getByText(/Question 1 of 2 · Round 1 of up to 3/).waitFor({ timeout: 20_000 });
+    language = /How well do you know (.+)\?/.exec(
+      (await card.getByRole('heading').first().textContent()) ?? '',
+    )?.[1];
+    assert(language, 'no language question');
+    await shot('m2-calibration');
+    return `asked about ${language}`;
+  });
+  if (!gapId) return;
+
+  await check('M2-2: questions are answered by click and by number keys', async () => {
+    await card.getByRole('button', { name: /Never heard of it/ }).click();
+    await card.getByText(/Question 2 of 2/).waitFor();
+    await page.keyboard.press('1');
+    const first = card.getByRole('group').getByRole('button').first();
+    assert((await first.getAttribute('aria-pressed')) === 'true', 'key 1 did not toggle option 1');
+    await page.keyboard.press('Enter');
+    await card.getByText(/Your answers/).waitFor();
+    await page.keyboard.press('Shift+Enter');
+    await waitFor('answers stored', async () =>
+      Boolean((await getStory(gapId)).calibration.rounds[0]?.answers),
+    );
+  });
+
+  await check('M2-3: "Never heard of it" triggers the drill-down round', async () => {
+    await card.getByText(/Round 2 of up to 3/).waitFor({ timeout: 20_000 });
+    await card.getByText('Have you worked with modules and imports?').waitFor();
+    const s = await getStory(gapId);
+    const [r1, r2] = s.calibration.rounds;
+    assert(r2.questions[0].parentQuestionId === r1.questions[0].id, 'not a drill-down');
+    await card.getByRole('heading').first().click();
+    await page.keyboard.press('4');
+    await card.getByText(/Your answers/).waitFor();
+    await page.keyboard.press('Shift+Enter');
+  });
+
+  let expertId = '';
+  await check(
+    'M2-4: the outline follows the answers (nutshell for a gap, none for "Know it well")',
+    async () => {
+      const gap = await waitFor('outline (gap)', async () => {
+        const s = await getStory(gapId);
+        return s.outline.run?.status === 'done' ? s : null;
+      });
+      assert(
+        gap.chapters[0].title === `${language} in a nutshell`,
+        `first: ${gap.chapters[0].title}`,
+      );
+      await page
+        .getByRole('navigation', { name: 'Chapters' })
+        .getByText(`${language} in a nutshell`)
+        .waitFor({ timeout: 15_000 });
+      await shot('m2-nutshell');
+      await api('POST', '/api/knowledge/reset');
+      expertId = await startStory('How do the parts work together?');
+      await card.getByRole('button', { name: /Know it well/ }).waitFor({ timeout: 20_000 });
+      await card.getByRole('button', { name: /Know it well/ }).click();
+      await page.keyboard.press('s');
+      await page.keyboard.press('Shift+Enter');
+      const expert = await waitFor('outline (expert)', async () => {
+        const s = await getStory(expertId);
+        return s.outline.run?.status === 'done' ? s : null;
+      });
+      assert(!expert.chapters.some((c) => /nutshell/.test(c.title)), 'nutshell chapter present');
+      assert(
+        expert.assumptions.some(
+          (a) => a.scope === 'story' && a.label === language && a.treatment === 'skipped',
+        ),
+        'language not assumed',
+      );
+      return `${gap.chapters.length} vs ${expert.chapters.length} chapters`;
+    },
+  );
+
+  await check(
+    'M2-8: assumed-knowledge chips on the outline and the chapter; inferred looks different',
+    async () => {
+      const s = await waitFor('chapter 1', async () => {
+        const v = await getStory(expertId);
+        return v.chapters[0]?.content ? v : null;
+      });
+      await gotoHash(page, base(), `#/s/${expertId}/ch/${s.chapters[0].id}`);
+      const rail = page.getByRole('group', { name: 'Prerequisites' });
+      const backed = rail.locator('[data-class="backed"]').first();
+      const inferred = rail.locator('[data-class="inferred"]').first();
+      await backed.waitFor({ timeout: 15_000 });
+      await inferred.waitFor({ timeout: 15_000 });
+      const style = (l) => l.evaluate((el) => getComputedStyle(el).borderStyle);
+      const [b, i] = [await style(backed), await style(inferred)];
+      assert(b !== i, `same border style ${b}`);
+      await page
+        .getByRole('group', { name: 'Assumed knowledge' })
+        .locator('button[data-class]')
+        .first()
+        .waitFor();
+      await shot('m2-chips');
+      return `backed ${b}, inferred ${i}`;
+    },
+  );
+
+  await check(
+    'M2-9: "I don\'t actually know this" on a done chapter adds a catch-up with content',
+    async () => {
+      const chip = page
+        .getByRole('group', { name: 'Assumed knowledge' })
+        .getByRole('button', { name: /Git/ })
+        .first();
+      await chip.click();
+      await page.getByRole('menuitem', { name: 'Never heard of it' }).click();
+      const section = page.getByRole('region', { name: 'Catch-up: Git' });
+      await section.locator('[data-block-type="prose"]').first().waitFor({ timeout: 20_000 });
+      await shot('m2-catch-up');
+    },
+  );
+
+  await check(
+    'M2-10: mid-story questions on chapter 3 show "Needs your input" and continue',
+    async () => {
+      const s = await getStory(expertId);
+      const ch3 = s.chapters[2];
+      await gotoHash(page, base(), `#/s/${expertId}/ch/${ch3.id}`);
+      const asking = page.getByRole('region', { name: 'Questions before this chapter' });
+      await asking.waitFor({ timeout: 20_000 });
+      await page
+        .getByRole('navigation', { name: 'Chapters' })
+        .getByText('Needs your input')
+        .waitFor();
+      await shot('m2-needs-input');
+      await asking.getByRole('heading').first().click();
+      await page.keyboard.press('3');
+      await asking.getByText(/Your answers/).waitFor();
+      await page.keyboard.press('Shift+Enter');
+      await waitFor('chapter 3 content', async () =>
+        Boolean((await getStory(expertId)).chapters[2].content),
+      );
+      await page.getByRole('heading', { name: ch3.title }).waitFor();
+      await page.locator('[data-block-type="prose"]').first().waitFor({ timeout: 15_000 });
+    },
+  );
+
+  await check('M2-5: "Skip, just explain" starts the outline right away', async () => {
+    const id = await startStory('What does the entry point do?');
+    await card.getByRole('button', { name: 'Skip, just explain' }).click({ timeout: 20_000 });
+    const s = await waitFor('outline', async () => {
+      const v = await getStory(id);
+      return v.phase !== 'calibrating' ? v : null;
+    });
+    assert(s.calibration.skipped, 'not marked skipped');
+    const planned = await waitFor('chapters', async () => {
+      const v = await getStory(id);
+      return v.chapters.length ? v : null;
+    });
+    await page
+      .getByRole('heading', { name: planned.chapters[0].title })
+      .waitFor({ timeout: 20_000 });
+  });
+
+  await check('M2-6: knowledge.json is in the data dir and survives a server restart', async () => {
+    const file = join(ctx.dataDir, 'profiles', 'default', 'knowledge.json');
+    const before = (await knowledge()).entries.map((e) => `${e.key}:${e.level}:${e.status}`).sort();
+    assert(before.length, 'profile is empty');
+    await ctx.restart();
+    assert(existsSync(file), `${file} missing`);
+    await page.goto(`${ctx.base}/#/knowledge`);
+    await page.getByRole('list', { name: 'Knowledge entries' }).waitFor({ timeout: 15_000 });
+    const after = (await knowledge()).entries.map((e) => `${e.key}:${e.level}:${e.status}`).sort();
+    assert(JSON.stringify(before) === JSON.stringify(after), 'entries changed');
+    const rows = await page
+      .getByRole('list', { name: 'Knowledge entries' })
+      .getByRole('listitem')
+      .count();
+    assert(rows === after.length, `${rows} rows for ${after.length} entries`);
+    return `${after.length} entries`;
+  });
+
+  await check('M2-7: the profile view edits: level, confirm, delete, add, reset', async () => {
+    await gotoHash(page, base(), '#/knowledge');
+    const list = page.getByRole('list', { name: 'Knowledge entries' });
+    await list.waitFor();
+    const entry = async (key) => (await knowledge()).entries.find((e) => e.key === key);
+    // Confirm an inferred entry: "Mark as understood" adds the chapter's concepts as inferred.
+    const story = await waitFor('chapter 2', async () => {
+      const v = await getStory(expertId);
+      return v.chapters[1]?.content && v.chapters[1].run.status === 'done' ? v : null;
+    });
+    await api('PATCH', `/api/stories/${expertId}/chapters/${story.chapters[1].id}`, {
+      understood: true,
+    });
+    const inferred = await waitFor('an inferred entry', async () =>
+      (await knowledge()).entries.find((e) => e.status === 'inferred'),
+    );
+    await list
+      .getByRole('listitem', { name: new RegExp(`^${escapeRe(inferred.label)}:`) })
+      .waitFor();
+    const row = (label) => list.getByRole('listitem', { name: new RegExp(`^${escapeRe(label)}:`) });
+    await row(inferred.label).getByRole('button', { name: 'Confirm' }).click();
+    await waitFor('confirmed', async () => (await entry(inferred.key))?.status === 'confirmed');
+    // Change the level of another entry.
+    const lang = (await knowledge()).entries.find((e) => e.label === language);
+    await row(lang.label).getByRole('radio', { name: 'Know the idea' }).click();
+    await waitFor('level', async () => (await entry(lang.key))?.level === 'idea');
+    // Add, then delete.
+    await page.getByRole('textbox', { name: 'Concept', exact: true }).fill('Closures');
+    await page.getByRole('combobox', { name: 'Level', exact: true }).selectOption('expert');
+    await page.getByRole('button', { name: 'Add' }).click();
+    await row('Closures').waitFor();
+    await row('Closures').getByRole('button', { name: 'Delete Closures' }).click();
+    await waitFor('deleted', async () => !(await entry('closures')));
+    await shot('m2-knowledge');
+    // Reset after the danger confirmation.
+    await page.getByRole('button', { name: 'Reset profile' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset' }).click();
+    await page.getByText('Nothing here yet').waitFor();
+    assert((await knowledge()).entries.length === 0, 'not empty');
+  });
+}
+
 // ---- main ---------------------------------------------------------------------------------------
 
 if (!existsSync(SERVER_ENTRY) || !existsSync(join(dirname(SERVER_ENTRY), 'public', 'index.html')))
@@ -639,7 +908,24 @@ try {
     workspaceId: ws.id,
   });
   const hostile = await api('GET', `/api/stories/${imported.stories[0].id}`);
-  const ctx = { base: server.base, api, gateId: gate.stories[0].id, hostile, ws };
+  const ctx = {
+    base: server.base,
+    api,
+    dataDir,
+    gateId: gate.stories[0].id,
+    hostile,
+    ws,
+    /** Stop the server (graceful) and start a new one on the same data dir. */
+    async restart() {
+      const old = server.child;
+      const exited = new Promise((r) => old.once('exit', r));
+      old.kill('SIGTERM');
+      await exited;
+      server = await startServer(dataDir);
+      ctx.base = server.base;
+      ctx.api = apiClient(server.base);
+    },
+  };
   await mkdir(OUT, { recursive: true });
   for (const engine of BROWSERS) await runEngine(pw, engine, ctx);
   results.status = results.failures.length ? 'failed' : 'passed';
@@ -648,9 +934,17 @@ try {
   results.failures.push(err instanceof Error ? (err.stack ?? err.message) : String(err));
   console.error(err);
 } finally {
-  server?.child.kill();
-  await rm(dataDir, { recursive: true, force: true });
-  await rm(project, { recursive: true, force: true });
+  // Wait for the graceful shutdown (it flushes stores) before removing the data dir.
+  const child = server?.child;
+  if (child && child.exitCode === null) {
+    const exited = new Promise((r) => child.once('exit', r));
+    child.kill('SIGTERM');
+    await Promise.race([exited, sleep(10_000)]);
+  }
+  await rm(dataDir, { recursive: true, force: true, maxRetries: 5 }).catch((e) =>
+    console.error(`Could not remove ${dataDir}: ${e.message}`),
+  );
+  await rm(project, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
   await writeResults();
 }
 console.log(`\n${results.status.toUpperCase()}: results in ${RESULTS}`);

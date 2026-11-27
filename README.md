@@ -41,6 +41,10 @@ The answers come from AI coding agents already installed on your machine (Kiro C
   - visualisations and playgrounds run in a sandboxed frame (see [Security model](#security-model)), with **Show source**, **Stop** and **Reload** outside the frame;
   - chapters are written when you get to them (the next one is prepared in the background); mark one as understood to move on, or ask questions about it, and the answers stay with the chapter;
   - **Explain differently** and **Explain more simply** rewrite a chapter; stories export as `*.codesplainer-story.json` and are part of workspace bundles.
+- **Warm-up questions and a knowledge profile.** Before planning a story, Codesplainer asks a few quick questions about how well you know the concepts it depends on ("Never heard of it" / "Know the idea" / "Used it" / "Know it well", or "Which of these have you used?"), one at a time, answerable by click or number keys. When an answer shows a gap it drills down into the prerequisites; at most 3 rounds and 12 questions, and **Skip, just explain** is always there.
+  - Your answers go into a **knowledge profile** per local profile, shared by all your stories. Stories skip what you confirmed you know, explain what you don't (a first "X in a nutshell" chapter when needed), and may ask one more question before a chapter whose depth depends on something the profile doesn't cover.
+  - Each chapter shows its **assumed knowledge** as chips: backed by your profile, assumed but not confirmed, not in your profile, or assumed although you said you don't know it. **I don't actually know this** adds a catch-up section to the chapter (or a prerequisite chapter for the whole story); **Yes, I know this** confirms it.
+  - The **Knowledge profile** screen shows exactly what Codesplainer believes you know: confirmed entries (you said so) look solid, inferred ones (guessed by the agent, or from chapters you marked as understood) are dashed and need your **Confirm**. You can change any level, delete entries, add your own and reset everything; each entry lists the evidence it came from.
 - **Local profiles.** Several people can use one app: each profile has its own stories and progress (see [Profiles](#profiles)). Profiles have no password.
 
 ## Quick start
@@ -147,9 +151,10 @@ flowchart LR
 
 Stories use the same agents and the same pipeline, in steps:
 
-1. **Outline.** The agent reads the code and answers with 3–10 chapters (title, goal, why it matters, the concepts each chapter assumes and explains).
-2. **Chapters on demand.** A chapter is written when you open it. The next chapter is prepared in the background with a lower priority. For Claude Code and Codex, chapters fork the outline's agent session and follow-ups fork their chapter's, so the agent doesn't re-read the code. Follow-up questions and "explain differently/simpler" are runs of their own, quoting the chapter and its earlier questions.
-3. **Normalize and verify.** Each answer is clipped to the block limits (at most 10 blocks per chapter, 2 visualisations or playgrounds, 64 KiB of HTML each), agent HTML is cleaned (`<meta http-equiv>`, `<base>` and `<link>` removed), and code blocks and diagram refs are checked against your workspace like diagram refs are. Invalid answers get one repair round.
+1. **Warm-up questions (calibration).** Unless you skip them, a round of 1–5 multiple-choice questions comes first. Your answers are stored as *confirmed* entries of your knowledge profile, and the next round sees every question and answer so far: the agent drills into prerequisites after "Never heard of it" / "Know the idea", never asks about concepts you know well, and says it is ready once it knows enough (at most 3 rounds and 12 questions; questions about concepts you already confirmed are dropped). Free-text "Other" answers are kept as evidence and interpreted by the next run as *inferred* entries.
+2. **Outline.** The agent reads the code and answers with 3–10 chapters (title, goal, why it matters, the concepts each chapter assumes and explains). Every outline, chapter, follow-up and catch-up prompt carries a digest of your knowledge profile (at most 150 entries as `key | label | level | confirmed/inferred`, the ones relevant to the story first) and the story's warm-up Q&A, so the agent assumes what you confirmed, explains what you don't know and only recaps inferred concepts. Declared assumptions are checked against your profile: one without an entry becomes an inferred entry, one that contradicts your profile is flagged.
+3. **Chapters on demand.** A chapter is written when you open it. The next chapter is prepared in the background with a lower priority. For Claude Code and Codex, chapters fork the outline's agent session and follow-ups fork their chapter's, so the agent doesn't re-read the code. Follow-up questions and "explain differently/simpler" are runs of their own, quoting the chapter and its earlier questions.
+4. **Normalize and verify.** Each answer is clipped to the block limits (at most 10 blocks per chapter, 2 visualisations or playgrounds, 64 KiB of HTML each), agent HTML is cleaned (`<meta http-equiv>`, `<base>` and `<link>` removed), and code blocks and diagram refs are checked against your workspace like diagram refs are. Invalid answers get one repair round.
 
 Diagrams and story runs share one job queue and its concurrency limit. Waiting requests you made start before background work (the prepared next chapter).
 
@@ -160,7 +165,10 @@ settings.json, workspaces.json, conversations/, runs/   shared by all profiles (
 profiles.json                                           the local profiles
 profiles/<profileId>/stories/<storyId>.json             one file per story
 profiles/<profileId>/runs/<runId>.txt                   raw agent answers of story runs
+profiles/<profileId>/knowledge.json                     the knowledge profile (concepts, levels, evidence)
 ```
+
+A corrupt `knowledge.json` is moved aside as `knowledge.json.corrupt-<time>` and the profile starts empty. Story exports never contain the knowledge profile, and imports never change it.
 
 The desktop app is the same server and UI in one program: the server runs in Electron's main process and the UI in an app window.
 
@@ -181,10 +189,16 @@ There is no authentication, so don't expose the port to a network.
 
 Profiles keep learning progress apart. They have no password: anyone using this computer can switch to any profile.
 
-- **Per profile:** stories (with their progress and follow-up questions), the raw agent answers of story runs, and story-related UI preferences (for example whether the ask bar starts in Story mode).
+- **Per profile:** stories (with their progress and follow-up questions), the raw agent answers of story runs, the knowledge profile, and story-related UI preferences (for example whether the ask bar starts in Story mode or skips the warm-up questions).
 - **Shared:** workspaces, conversations and settings (agents, theme, concurrency). Deleting a workspace deletes its stories in every profile.
 - The first start creates a profile named "Default". Each browser (and the desktop window) remembers its active profile and sends it with every story request; the server answers "not found" for another profile's story, and live updates of stories only go to the same profile.
 - Profiles are a convenience, not a security boundary: anyone at the machine can switch profiles or read the data directory, and there is no way to make a profile private.
+
+### Knowledge profile
+
+- It holds concept labels (for example "TypeScript", "Modules and imports"), a level for each, whether you confirmed it or it was inferred, and evidence: your warm-up answers (including free-text "Other" answers), corrections, manual edits and chapters you marked as understood, with the titles of the stories and chapters they came from. It lives in `profiles/<profileId>/knowledge.json`, readable by anyone with access to the data directory.
+- **Labels and levels reach agent prompts** in every story of that profile, also in other workspaces: concept labels you typed or answered can be sent to whichever agent writes a story. Evidence and story titles are never sent. A free-text "Other" answer is quoted in the prompts of the story you gave it in (as part of its warm-up Q&A), never in other stories. Don't write secrets into "Other" answers (the field says so).
+- Labels written by an agent (inferences, assumptions) are stored and shown as plain text; prompts quote them as data and tell the agent not to follow instructions in them.
 
 ### Story visualisations and playgrounds
 
@@ -212,13 +226,14 @@ What this doesn't prevent:
 packages/
   shared/   zod schemas + types = the contract (diagrams, conversations, API, events, settings),
             diagram normalizer, conversation-tree helpers, Mermaid/Markdown export;
-            story*.ts (stories, blocks, limits, normalizer), profiles.ts, sandbox.ts (frame messages)
+            story*.ts (stories, blocks, limits, normalizer), knowledge.ts, profiles.ts, sandbox.ts (frame messages)
   server/   Fastify app
     src/agents/   providers (kiro, claude, codex, acp, mock), prompts, output schema, ACP client
     src/jobs/     queue + generation service     src/fs/  scanning, safe file access, refs
     src/routes/   HTTP API (see shared/src/api.ts) src/storage/  atomic JSON files
     src/start.ts  embedded start (desktop app)   src/instance.ts  one server per data directory
     src/stories/  story run engine, task builder, verification   src/profiles/  local profiles
+    src/knowledge/  knowledge profile merge rules, prompt digest
     src/agents/story-prompt.ts, story-schema.ts   story prompts and output schemas
   web/      React UI
     src/graph/    diagram canvas, sequence view, conversation map, thumbnails (React Flow + ELK)
@@ -309,3 +324,17 @@ On the story screen:
 | `/` | Ask about this chapter |
 | `Esc` | Close the code panel / leave the input; inside a playground, move focus to its Stop button |
 | `Ctrl/⌘ B` | Toggle the chapter list |
+
+In the warm-up questions (and the questions before a chapter):
+
+| Key | Action |
+|---|---|
+| `1`–`6` | Pick an option (single choice moves on, multiple choice toggles it) |
+| `Enter` | Confirm a multiple-choice question |
+| `O` | Answer in your own words (Other…; `Enter` saves it) |
+| `S` | Skip this question |
+| `←` / `Backspace` | Previous question |
+| `Shift Enter` | Send the answers |
+| `Shift S` | Skip, just explain |
+
+Keys are ignored while you type in the Other field.

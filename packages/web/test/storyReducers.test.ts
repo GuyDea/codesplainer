@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerEvent } from '@codesplainer/shared';
 import { initialDataState } from '../src/store/reducers';
-import { applyChangeSet, applyFetchedStory, reduceStoryEvent } from '../src/store/storyReducers';
+import {
+  applyChangeSet,
+  applyFetchedKnowledge,
+  applyFetchedStory,
+  clearProfileData,
+  reduceStoryEvent,
+} from '../src/store/storyReducers';
 import type { DataState } from '../src/store/types';
 import { AT, chapter, run, setFor, storyView } from './story/fixtures';
 
@@ -129,5 +135,31 @@ describe('story events', () => {
     expect(reduceStoryEvent(state, activity)!.state).toBe(state);
     const mine = reduceStoryEvent(state, { ...activity, profileId: 'default' })!;
     expect(mine.state.storyActivity.r).toHaveLength(1);
+  });
+});
+
+describe('knowledge events', () => {
+  const view = (revision: number) => ({ revision, entries: [] });
+  const event = (revision: number, profileId = 'default'): ServerEvent => ({
+    type: 'knowledge.updated',
+    profileId,
+    revision,
+  });
+
+  it('a newer revision of the active profile asks for a refetch; older ones and other profiles do not', () => {
+    const state = base({ knowledge: view(3) });
+    expect(reduceStoryEvent(state, event(4))!.effects).toEqual([{ type: 'knowledge-stale' }]);
+    expect(reduceStoryEvent(state, event(3))!.effects).toEqual([]);
+    expect(reduceStoryEvent(state, event(9, 'other'))!.effects).toEqual([]);
+    expect(reduceStoryEvent(base(), event(1))!.effects).toEqual([{ type: 'knowledge-stale' }]);
+  });
+
+  it('a fetched profile is applied unless it is older or of another profile; a switch clears it', () => {
+    let state = applyFetchedKnowledge(base(), 'default', view(5));
+    expect(state.knowledge?.revision).toBe(5);
+    expect(applyFetchedKnowledge(state, 'default', view(4)).knowledge?.revision).toBe(5);
+    expect(applyFetchedKnowledge(state, 'other', view(9)).knowledge?.revision).toBe(5);
+    state = clearProfileData(state, 'other');
+    expect(state.knowledge).toBeNull();
   });
 });

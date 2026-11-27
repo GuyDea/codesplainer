@@ -19,6 +19,7 @@ import {
   setAskModel,
   setAskMode,
   setAskProvider,
+  setSkipWarmUp,
   useAppStore,
 } from '../../store';
 import { Button, EmptyState, IconButton, Segmented, Spinner } from '../../ui';
@@ -103,6 +104,7 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
   const askDraft = useAppStore((s) => s.askDraft);
   const askBusy = useAppStore((s) => s.askBusy);
   const askMode = useAppStore((s) => s.askMode);
+  const skipWarmUp = useAppStore((s) => s.skipWarmUp);
   const allStories = useAppStore((s) => s.storySummaries);
   const storiesLoaded = useAppStore((s) => s.storySummariesLoaded);
   const stories = useMemo(
@@ -185,13 +187,26 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
               story ? 'What should I explain step by step?' : 'Ask anything about this code…'
             }
             leading={
-              <Segmented<AskMode>
-                aria-label="Answer as"
-                size="xs"
-                value={askMode}
-                onChange={setAskMode}
-                options={ASK_MODES}
-              />
+              <span className="flex flex-wrap items-center gap-2">
+                <Segmented<AskMode>
+                  aria-label="Answer as"
+                  size="xs"
+                  value={askMode}
+                  onChange={setAskMode}
+                  options={ASK_MODES}
+                />
+                {story ? (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted select-none">
+                    <input
+                      type="checkbox"
+                      checked={skipWarmUp}
+                      onChange={(e) => setSkipWarmUp(e.target.checked)}
+                      className="accent-accent"
+                    />
+                    Skip the warm-up questions
+                  </label>
+                ) : null}
+              </span>
             }
             autoFocus
           />

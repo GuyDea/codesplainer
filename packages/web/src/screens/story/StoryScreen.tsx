@@ -15,6 +15,7 @@ import {
   useAppStore,
 } from '../../store';
 import { EmptyState, Spinner } from '../../ui';
+import { CalibrationPhase } from './CalibrationPhase';
 import { ChapterReader } from './ChapterReader';
 import { CompletionView } from './CompletionView';
 import { RunProgress } from './RunProgress';
@@ -135,7 +136,9 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
   const shown = story.chapters.find((c) => c.id === shownChapterId);
   const outlineRun = story.outline.run;
   let center;
-  if (!story.chapters.length && outlineRun) {
+  if (story.phase === 'calibrating') {
+    center = <CalibrationPhase story={story} />;
+  } else if (!story.chapters.length && outlineRun) {
     center = isRunPending(outlineRun) ? (
       <RunProgress story={story} run={outlineRun} label="Planning the chapters…" />
     ) : (

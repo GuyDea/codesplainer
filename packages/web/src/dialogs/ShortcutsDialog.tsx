@@ -43,6 +43,18 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
     ],
   },
   {
+    title: 'Warm-up questions',
+    items: [
+      { keys: ['1–6'], label: 'Pick an option (multi: toggle it)' },
+      { keys: ['Enter'], label: 'Confirm a multiple-choice question' },
+      { keys: ['o'], label: 'Answer in your own words (Other…)' },
+      { keys: ['s'], label: 'Skip this question' },
+      { keys: ['ArrowLeft', 'Backspace'], label: 'Previous question' },
+      { keys: ['shift+Enter'], label: 'Send the answers' },
+      { keys: ['shift+s'], label: 'Skip, just explain' },
+    ],
+  },
+  {
     title: 'General',
     items: [
       { keys: ['/'], label: 'Ask a question' },

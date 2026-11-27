@@ -10,6 +10,7 @@ import {
   applyStoryChanges,
   mapRuns,
   type ActivityItem,
+  type KnowledgeView,
   type ServerEvent,
   type StoryChangeSet,
   type StoryRun,
@@ -22,6 +23,7 @@ import type { DataState } from './types';
 export type StoryEffect =
   | { type: 'story-deleted'; storyId: string; workspaceId: string | null; wasOpen: boolean }
   | { type: 'story-stale'; storyId: string }
+  | { type: 'knowledge-stale' }
   | { type: 'profile-missing' };
 
 export interface StoryReduceResult {
@@ -161,6 +163,12 @@ export function reduceStoryEvent(state: DataState, event: ServerEvent): StoryRed
         ],
       };
     }
+    case 'knowledge.updated':
+      // Only the revision travels: refetch when it is newer than what we have.
+      if (event.profileId !== state.profileId) return { state, effects: [] };
+      if (state.knowledge && event.revision <= state.knowledge.revision)
+        return { state, effects: [] };
+      return { state, effects: [{ type: 'knowledge-stale' }] };
     case 'profiles.updated': {
       const missing =
         state.profileId !== null && !event.profiles.some((p) => p.id === state.profileId);
@@ -187,5 +195,17 @@ export function clearProfileData(state: DataState, profileId: string | null): Da
     storyStale: false,
     storyDeleted: false,
     storyActivity: {},
+    knowledge: null,
   };
+}
+
+/** A fetched knowledge profile (ignored when older than the one held). */
+export function applyFetchedKnowledge(
+  state: DataState,
+  profileId: string,
+  view: KnowledgeView,
+): DataState {
+  if (state.profileId !== profileId) return state;
+  if (state.knowledge && view.revision < state.knowledge.revision) return state;
+  return { ...state, knowledge: view };
 }

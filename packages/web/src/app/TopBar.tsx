@@ -1,4 +1,5 @@
 import {
+  Brain,
   ChevronRight,
   Command,
   Ellipsis,
@@ -75,6 +76,14 @@ export function TopBar({ route }: { route: Route }) {
             <span className="truncate px-1.5 text-[13px] font-medium text-fg">Stories</span>
           </>
         ) : null}
+        {route.name === 'knowledge' ? (
+          <>
+            <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
+            <span className="truncate px-1.5 text-[13px] font-medium text-fg">
+              Knowledge profile
+            </span>
+          </>
+        ) : null}
       </nav>
       <div className="flex justify-center">
         {inConversation ? <ViewToggle view={route.view ?? 'diagram'} /> : null}
@@ -82,6 +91,12 @@ export function TopBar({ route }: { route: Route }) {
       <div className="flex min-w-0 items-center justify-end gap-1">
         <EventsBadge />
         <ProviderPill />
+        <IconButton
+          icon={Brain}
+          label="Knowledge profile: what Codesplainer assumes you know"
+          onClick={() => navigate(routes.knowledge())}
+          aria-current={route.name === 'knowledge' ? 'page' : undefined}
+        />
         <ThemeButton />
         <IconButton
           icon={Command}

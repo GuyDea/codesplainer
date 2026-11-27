@@ -68,6 +68,7 @@ export function initialDataState(): DataState {
     storyStale: false,
     storyDeleted: false,
     storyActivity: {},
+    knowledge: null,
   };
 }
 

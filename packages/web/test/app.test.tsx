@@ -77,6 +77,7 @@ function installServer(server: FakeServer) {
       });
     if (path === '/api/stories' && method === 'GET')
       return json({ stories: server.stories.map(summarizeStory) });
+    if (path === '/api/knowledge' && method === 'GET') return json({ revision: 0, entries: [] });
     if (path === '/api/stories' && method === 'POST') {
       const body = JSON.parse(String(init?.body)) as { workspaceId: string; question: string };
       server.storyBodies.push(body);
@@ -268,11 +269,17 @@ describe('app shell', () => {
     expect(input.placeholder).toBe('Ask anything about this code…');
     fireEvent.click(screen.getByRole('radio', { name: 'Story' }));
     expect(input.placeholder).toBe('What should I explain step by step?');
+    const skip = screen.getByRole('checkbox', { name: 'Skip the warm-up questions' });
+    expect((skip as HTMLInputElement).checked).toBe(false);
     fireEvent.change(input, { target: { value: 'How does login work?' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await flush();
     expect(server.storyBodies).toEqual([
-      expect.objectContaining({ workspaceId: 'w1', question: 'How does login work?' }),
+      expect.objectContaining({
+        workspaceId: 'w1',
+        question: 'How does login work?',
+        calibrate: true,
+      }),
     ]);
     expect(window.location.hash).toBe('#/s/s-new-1');
     expect(await screen.findByRole('heading', { name: 'First steps' })).toBeTruthy();

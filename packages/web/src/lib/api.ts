@@ -14,6 +14,7 @@ import {
   type AskBody,
   type AskResponse,
   type BrowseResult,
+  type CalibrationBody,
   type Conversation,
   type ConversationSummary,
   type CreateConversationBody,
@@ -25,6 +26,11 @@ import {
   type HealthResponse,
   type ImportBody,
   type ImportResponse,
+  type KnowledgeEntry,
+  type KnowledgeEntryBody,
+  type KnowledgePatchBody,
+  type KnowledgeView,
+  type Level,
   type OpenInEditorBody,
   type ProviderId,
   type ProviderInfo,
@@ -371,6 +377,43 @@ export const api = {
     request<{ activity: ActivityItem[] }>('GET', `/stories/${seg(id)}/runs/${seg(runId)}/activity`),
   getStoryRunRaw: (id: string, runId: string) =>
     request<RawOutputResponse>('GET', `/stories/${seg(id)}/runs/${seg(runId)}/raw`),
+
+  // ---- warm-up questions, assumptions, catch-ups ----
+  submitCalibration: (id: string, body: CalibrationBody) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/calibration`, { body }),
+  skipCalibration: (id: string) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/calibration/skip`),
+  submitChapterCalibration: (id: string, chapterId: string, body: CalibrationBody) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/chapters/${seg(chapterId)}/calibration`, {
+      body,
+    }),
+  skipChapterCalibration: (id: string, chapterId: string) =>
+    request<StoryChangeSet>(
+      'POST',
+      `/stories/${seg(id)}/chapters/${seg(chapterId)}/calibration/skip`,
+    ),
+  correctAssumption: (id: string, assumptionId: string, level: Level) =>
+    request<StoryChangeSet>(
+      'POST',
+      `/stories/${seg(id)}/assumptions/${seg(assumptionId)}/correct`,
+      {
+        body: { level },
+      },
+    ),
+  confirmAssumption: (id: string, assumptionId: string) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/assumptions/${seg(assumptionId)}/confirm`),
+  deleteCatchUp: (id: string, catchUpId: string) =>
+    request<StoryChangeSet>('DELETE', `/stories/${seg(id)}/catchups/${seg(catchUpId)}`),
+
+  // ---- knowledge profile (of the active profile) ----
+  getKnowledge: () => request<KnowledgeView>('GET', '/knowledge'),
+  addKnowledgeEntry: (body: KnowledgeEntryBody) =>
+    request<KnowledgeEntry>('POST', '/knowledge/entries', { body }),
+  updateKnowledgeEntry: (id: string, body: KnowledgePatchBody) =>
+    request<KnowledgeEntry>('PATCH', `/knowledge/entries/${seg(id)}`, { body }),
+  deleteKnowledgeEntry: (id: string) =>
+    request<{ ok: true }>('DELETE', `/knowledge/entries/${seg(id)}`),
+  resetKnowledge: () => request<{ ok: true }>('POST', '/knowledge/reset'),
 };
 
 export type Api = typeof api;

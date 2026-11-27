@@ -7,4 +7,5 @@ export * from './flows';
 export * from './selectors';
 export * from './stories';
 export * from './profiles';
+export * from './knowledge';
 export { graphCanvasRef, conversationMapRef } from './bridges';

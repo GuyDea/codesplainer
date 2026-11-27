@@ -31,6 +31,9 @@ const ConversationScreen = lazy(() =>
 const StoryScreen = lazy(() =>
   import('../screens/story/StoryScreen').then((m) => ({ default: m.StoryScreen })),
 );
+const KnowledgeScreen = lazy(() =>
+  import('../screens/knowledge/KnowledgeScreen').then((m) => ({ default: m.KnowledgeScreen })),
+);
 function ScreenFallback() {
   return (
     <div className="flex h-full items-center justify-center">
@@ -99,6 +102,8 @@ function Screen({ route }: { route: Route }) {
       );
     case 'stories':
       return <StoriesScreen />;
+    case 'knowledge':
+      return <KnowledgeScreen />;
     case 'unknown':
       return null;
   }

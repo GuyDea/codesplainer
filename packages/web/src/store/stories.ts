@@ -7,6 +7,8 @@ import {
   exportFileName,
   PROVIDER_RUN_OPTIONS,
   summarizeStory,
+  type CalibrationBody,
+  type Level,
   type RegenerateBody,
   type StoryChangeSet,
   type StoryRetryBody,
@@ -128,7 +130,12 @@ async function mutate(
 /** Create a code story in a workspace and open it. */
 export async function createStory(workspaceId: string, question: string): Promise<boolean> {
   try {
-    const view = await api.createStory({ workspaceId, question, ...storyRunChoice() });
+    const view = await api.createStory({
+      workspaceId,
+      question,
+      calibrate: !getState().skipWarmUp,
+      ...storyRunChoice(),
+    });
     setState((s) => ({
       storySummaries: upsertStorySummary(s.storySummaries, summarizeStory(view)),
     }));
@@ -175,6 +182,46 @@ export const cancelStoryRun = (storyId: string, runId: string) =>
 
 export const deleteFollowUp = (storyId: string, followUpId: string) =>
   mutate("Couldn't delete the question", () => api.deleteFollowUp(storyId, followUpId));
+
+export const deleteCatchUp = (storyId: string, catchUpId: string) =>
+  mutate("Couldn't remove the catch-up", () => api.deleteCatchUp(storyId, catchUpId));
+
+// ---- warm-up questions and assumed knowledge -----------------------------------------------
+
+/** Where the calibration card of a round is (question index; the summary after the last). */
+export function setCalibrationCursor(roundId: string, index: number): void {
+  setState((s) => ({ calibrationCursor: { ...s.calibrationCursor, [roundId]: index } }));
+}
+
+/** Submit a round's answers: the story round, or a chapter's mid-story round. */
+export const submitCalibration = (storyId: string, body: CalibrationBody, chapterId?: string) =>
+  mutate("Couldn't send your answers", () =>
+    chapterId
+      ? api.submitChapterCalibration(storyId, chapterId, body)
+      : api.submitCalibration(storyId, body),
+  );
+
+/** "Skip, just explain" (story) or skip a chapter's questions. */
+export const skipCalibration = (storyId: string, chapterId?: string) =>
+  mutate("Couldn't skip the questions", () =>
+    chapterId ? api.skipChapterCalibration(storyId, chapterId) : api.skipCalibration(storyId),
+  );
+
+/** "I don't actually know this": catch-up, prerequisite chapter or just the profile. */
+export async function correctAssumption(
+  storyId: string,
+  assumptionId: string,
+  level: Level = 'none',
+): Promise<void> {
+  const set = await mutate("Couldn't record that", () =>
+    api.correctAssumption(storyId, assumptionId, level),
+  );
+  if (set) toast({ title: 'Noted. Codesplainer will explain it.' });
+}
+
+/** "Yes, I know this": confirm the concept in the knowledge profile. */
+export const confirmAssumption = (storyId: string, assumptionId: string) =>
+  mutate("Couldn't confirm that", () => api.confirmAssumption(storyId, assumptionId));
 
 /** Outline retry: confirm when chapters with progress would be discarded. */
 export async function retryOutline(storyId: string): Promise<void> {

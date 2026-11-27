@@ -19,6 +19,7 @@ import {
   loadSettings,
   loadWorkspaces,
 } from './data';
+import { loadKnowledge, scheduleKnowledgeRefetch } from './knowledge';
 import { loadProfiles, recoverProfile, setEventsRestarter } from './profiles';
 import { reduceEvent, type EventEffect } from './reducers';
 import { loadStories, loadStory } from './stories';
@@ -64,6 +65,7 @@ export async function loadCoreData(): Promise<void> {
     loadSettings(),
     loadWorkspaces(),
     loadStories(),
+    loadKnowledge(),
   ]);
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   setState({ loadError: failed ? errorMessage(failed.reason) : null });
@@ -90,6 +92,7 @@ setEventsRestarter(() => {
   stopEvents();
   startEvents();
   void loadStories();
+  void loadKnowledge();
 });
 
 /** Try to reconnect right away (tab visible again, network back). */
@@ -164,6 +167,9 @@ function runEffect(effect: EventEffect, previous: AppState): void {
       if (s.storyId === effect.storyId) void loadStory(effect.storyId);
       return;
     case 'story-deleted':
+      return;
+    case 'knowledge-stale':
+      scheduleKnowledgeRefetch();
       return;
     case 'profile-missing':
       void recoverProfile();

@@ -5,7 +5,13 @@
  * shows only the header, blocks and key points, with no server calls.
  */
 import { Play, RefreshCw, Wand2 } from 'lucide-react';
-import { hasContent, isRunPending, type Chapter, type StoryView } from '@codesplainer/shared';
+import {
+  hasContent,
+  isRoundOpen,
+  isRunPending,
+  type Chapter,
+  type StoryView,
+} from '@codesplainer/shared';
 import { BlockList } from '../../story/blocks/BlockList';
 import type { ReadFile } from '../../story/blocks/CodeBlock';
 import {
@@ -16,6 +22,8 @@ import {
   setAskDraft,
 } from '../../store';
 import { Button } from '../../ui';
+import { CalibrationCard } from './CalibrationCard';
+import { CatchUpSection } from './CatchUpSection';
 import { ChapterActions } from './ChapterActions';
 import { ChapterHeader } from './ChapterHeader';
 import { FollowUpThread } from './FollowUpThread';
@@ -37,12 +45,27 @@ export function ChapterReader({
 }) {
   const index = story.chapters.findIndex((c) => c.id === chapter.id);
   const run = chapter.run;
+  const asking = chapter.needsInput && isRoundOpen(chapter.needsInput) ? chapter.needsInput : null;
+  const questions = asking ? (
+    <CalibrationCard key={asking.id} storyId={story.id} round={asking} chapterId={chapter.id} />
+  ) : null;
   return (
     <article className="mx-auto flex w-full max-w-[72ch] flex-col gap-6 px-6 py-6">
-      <ChapterHeader chapter={chapter} index={index} total={story.chapters.length} />
+      <ChapterHeader
+        chapter={chapter}
+        index={index}
+        total={story.chapters.length}
+        {...(readOnly
+          ? {}
+          : {
+              storyId: story.id,
+              assumptions: story.assumptions.filter((a) => a.scope === chapter.id),
+            })}
+      />
       {hasContent(chapter) && chapter.content ? (
         <>
-          {readOnly ? null : <RunBanner story={story} run={run} />}
+          {readOnly ? null : (questions ?? <RunBanner story={story} run={run} />)}
+          {readOnly ? null : <CatchUpSection story={story} chapter={chapter} />}
           <BlockList
             blocks={chapter.content.blocks}
             scope={{ kind: 'chapter', chapterId: chapter.id, version: chapter.version }}
@@ -75,6 +98,8 @@ export function ChapterReader({
             </>
           )}
         </>
+      ) : questions ? (
+        questions
       ) : run.status === 'idle' ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-5">
           <p className="text-sm text-muted">This chapter hasn't been written yet.</p>

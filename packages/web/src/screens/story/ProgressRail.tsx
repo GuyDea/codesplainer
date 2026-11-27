@@ -15,6 +15,8 @@ import {
 } from '@codesplainer/shared';
 import { cn } from '../../lib/cn';
 import { routes, formatRoute } from '../../lib/router';
+import { AssumptionChips } from '../../story/AssumptionChip';
+import { AssumptionsPanel } from './AssumptionsPanel';
 
 const ICONS: Record<ChapterDisplayState, typeof Circle> = {
   'needs-input': CircleAlert,
@@ -35,11 +37,16 @@ export function ProgressRail({
 }) {
   const total = story.chapters.length;
   const understood = story.chapters.filter((c) => c.understoodAt).length;
+  const prerequisites = story.assumptions.filter((a) => a.scope === 'story');
   return (
     <nav aria-label="Chapters" className="flex h-full min-h-0 flex-col bg-surface">
       <div className="shrink-0 border-b border-border px-3 py-2.5">
         <p className="text-xs font-medium text-fg">
-          {total ? `${understood} of ${total} understood` : 'Getting the outline ready…'}
+          {total
+            ? `${understood} of ${total} understood`
+            : story.phase === 'calibrating'
+              ? 'Getting to know what you know…'
+              : 'Getting the outline ready…'}
         </p>
         {total ? (
           <progress
@@ -51,6 +58,11 @@ export function ProgressRail({
         ) : null}
         {story.outline.summary ? (
           <p className="mt-2 text-xs leading-snug text-muted">{story.outline.summary}</p>
+        ) : null}
+        {prerequisites.length ? (
+          <div className="mt-2">
+            <AssumptionChips storyId={story.id} assumptions={prerequisites} label="Prerequisites" />
+          </div>
         ) : null}
       </div>
       <ol className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -97,6 +109,7 @@ export function ProgressRail({
           );
         })}
       </ol>
+      <AssumptionsPanel story={story} />
     </nav>
   );
 }

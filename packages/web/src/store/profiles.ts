@@ -30,7 +30,12 @@ function loadAskMode(profileId: string): 'diagram' | 'story' {
 function adopt(profileId: string): void {
   setActiveProfile(profileId);
   writeString(STORAGE_KEYS.profile, profileId);
-  setState((s) => ({ ...clearProfileData(s, profileId), askMode: loadAskMode(profileId) }));
+  setState((s) => ({
+    ...clearProfileData(s, profileId),
+    askMode: loadAskMode(profileId),
+    skipWarmUp: readString(profileKey('skipWarmUp', profileId)) === '1',
+    calibrationCursor: {},
+  }));
 }
 
 /** Boot: the stored profile when it still exists, else the server's last used one. */
@@ -45,7 +50,7 @@ export async function loadProfiles(): Promise<void> {
 
 const onStoryOrKnowledgeRoute = () => {
   const name = currentRoute().name;
-  return name === 'story' || name === 'stories';
+  return name === 'story' || name === 'stories' || name === 'knowledge';
 };
 
 /** Make another profile active (no password: profiles are not private). */
@@ -65,6 +70,13 @@ export function setAskMode(askMode: 'diagram' | 'story'): void {
   const profileId = getState().profileId;
   setState({ askMode });
   if (profileId) writeString(profileKey('askMode', profileId), askMode);
+}
+
+/** "Skip the warm-up questions" on the workspace ask bar (per profile). */
+export function setSkipWarmUp(skipWarmUp: boolean): void {
+  const profileId = getState().profileId;
+  setState({ skipWarmUp });
+  if (profileId) writeString(profileKey('skipWarmUp', profileId), skipWarmUp ? '1' : '0');
 }
 
 export async function createProfile(name: string): Promise<UserProfile | null> {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Command } from 'cmdk';
 import {
   BookOpen,
+  Brain,
   Check,
   FileDown,
   FileText,
@@ -384,6 +385,13 @@ function Palette({ route }: { route: Route }) {
                   ) : null}
                 </>
               ) : null}
+              <ActionItem
+                id="knowledge-profile"
+                icon={Brain}
+                label="Knowledge profile"
+                keywords={['knowledge', 'profile', 'know', 'levels', 'assumed', 'learner']}
+                onSelect={() => run(() => navigate(routes.knowledge()))}
+              />
               {inStory ? (
                 <ActionItem
                   id="story-export"

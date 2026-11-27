@@ -8,6 +8,7 @@
  *   #/s/:sid                        story (its current chapter)
  *   #/s/:sid/ch/:chapterId          one chapter of a story
  *   #/stories                       all stories of the active profile
+ *   #/knowledge                     knowledge profile of the active profile
  * Browser back/forward work because every push is a real hash change.
  */
 import { useMemo, useSyncExternalStore } from 'react';
@@ -26,6 +27,7 @@ export type Route =
     }
   | { name: 'story'; storyId: string; chapterId?: string }
   | { name: 'stories' }
+  | { name: 'knowledge' }
   | { name: 'unknown'; hash: string };
 
 export type KnownRoute = Exclude<Route, { name: 'unknown' }>;
@@ -53,6 +55,7 @@ export function parseRoute(hash: string): Route {
 
   if (seg.length === 0) return { name: 'home' };
   if (seg[0] === 'stories' && seg.length === 1) return { name: 'stories' };
+  if (seg[0] === 'knowledge' && seg.length === 1) return { name: 'knowledge' };
   if (seg[0] === 's' && seg[1]) {
     if (seg.length === 2) return { name: 'story', storyId: seg[1] };
     if (seg.length === 4 && seg[2] === 'ch' && seg[3])
@@ -95,6 +98,8 @@ export function formatRoute(route: KnownRoute): string {
         : `#/s/${enc(route.storyId)}`;
     case 'stories':
       return '#/stories';
+    case 'knowledge':
+      return '#/knowledge';
   }
 }
 
@@ -119,6 +124,7 @@ export const routes = {
     ...(chapterId ? { chapterId } : {}),
   }),
   stories: (): KnownRoute => ({ name: 'stories' }),
+  knowledge: (): KnownRoute => ({ name: 'knowledge' }),
 };
 
 function currentHash(): string {

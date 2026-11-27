@@ -48,6 +48,12 @@ describe('router', () => {
       expect(parseRoute(formatRoute(r))).toEqual(r);
     expect(formatRoute(routes.story('s1', 'c2'))).toBe('#/s/s1/ch/c2');
   });
+  it('parses and formats the knowledge profile route', () => {
+    expect(parseRoute('#/knowledge')).toEqual({ name: 'knowledge' });
+    expect(formatRoute(routes.knowledge())).toBe('#/knowledge');
+    expect(parseRoute(formatRoute(routes.knowledge()))).toEqual(routes.knowledge());
+    expect(parseRoute('#/knowledge/x').name).toBe('unknown');
+  });
 
   it('flags unknown routes', () => {
     for (const hash of [

@@ -7,6 +7,7 @@ import type {
   FileContent,
   GraphEntry,
   HealthResponse,
+  KnowledgeView,
   ProviderId,
   ProviderInfo,
   Settings,
@@ -72,6 +73,8 @@ export interface DataState {
   storyDeleted: boolean;
   /** Live activity per story run id. */
   storyActivity: Record<string, ActivityItem[]>;
+  /** Knowledge profile of the active profile (null until loaded). */
+  knowledge: KnowledgeView | null;
 }
 
 export type RightPanel =
@@ -203,6 +206,10 @@ export interface UiState {
   storyError: { message: string; status: number } | null;
   /** Workspace ask bar mode (persisted per profile). */
   askMode: 'diagram' | 'story';
+  /** Workspace ask bar: create stories without warm-up questions (persisted per profile). */
+  skipWarmUp: boolean;
+  /** Position of the calibration card per round id (question index; = length → summary). */
+  calibrationCursor: Record<string, number>;
 }
 
 export type AppState = DataState & UiState;

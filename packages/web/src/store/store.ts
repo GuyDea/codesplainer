@@ -83,6 +83,8 @@ export function initialUiState(): UiState {
     storyStatus: 'idle',
     storyError: null,
     askMode: 'diagram',
+    skipWarmUp: false,
+    calibrationCursor: {},
   };
 }
 

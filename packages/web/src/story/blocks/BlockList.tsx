@@ -3,7 +3,7 @@ import type { Block, CodeRef } from '@codesplainer/shared';
 import { CodeBlock, type ReadFile } from './CodeBlock';
 import { DiagramBlock } from './DiagramBlock';
 import { HtmlBlock } from './HtmlBlock';
-import type { BlockScope } from './ids';
+import { storyGraphId, type BlockScope } from './ids';
 import { PlaygroundBlock } from './PlaygroundBlock';
 import { ProseBlock } from './ProseBlock';
 import { SnippetBlock } from './SnippetBlock';
@@ -38,7 +38,11 @@ export function BlockList({
   return (
     <div className="flex flex-col gap-5">
       {blocks.map((b) => (
-        <section key={b.id} aria-label={LABELS[b.type]} data-block-type={b.type}>
+        <section
+          key={storyGraphId(scope, b.id)}
+          aria-label={LABELS[b.type]}
+          data-block-type={b.type}
+        >
           {b.type === 'prose' ? (
             <ProseBlock block={b} />
           ) : b.type === 'diagram' ? (

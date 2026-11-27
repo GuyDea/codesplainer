@@ -1,0 +1,70 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Block, CodeBlockRef, FileContent } from '@codesplainer/shared';
+import { BlockList } from '../../src/story/blocks/BlockList';
+import type { BlockScope } from '../../src/story/blocks/ids';
+
+// Mount immediately (happy-dom's IntersectionObserver never reports).
+beforeEach(() => vi.stubGlobal('IntersectionObserver', undefined));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const file = (path: string, content: string): FileContent => ({
+  folder: 'app',
+  path,
+  absolutePath: `/demo/app/${path}`,
+  size: content.length,
+  lineCount: content.split('\n').length,
+  truncated: false,
+  binary: false,
+  language: 'typescript',
+  content,
+});
+
+const FILES: Record<string, FileContent> = {
+  'src/a.ts': file('src/a.ts', 'const fromA = 1;\nexport { fromA };'),
+  'src/b.ts': file('src/b.ts', 'const fromB = 2;\nexport { fromB };'),
+};
+
+const readFile = (ref: CodeBlockRef) => Promise.resolve(FILES[ref.path]!);
+
+const codeBlock = (path: string): Block[] => [
+  {
+    type: 'code',
+    id: 'b1',
+    ref: { folder: 'app', path, startLine: 1, endLine: 2 },
+    highlight: [],
+  },
+];
+
+describe('BlockList keys', () => {
+  it('a new chapter version re-reads a same-id code block that points at another file', async () => {
+    const v1: BlockScope = { kind: 'chapter', chapterId: 'c1', version: 1 };
+    const v2: BlockScope = { kind: 'chapter', chapterId: 'c1', version: 2 };
+    const { rerender } = render(
+      <BlockList
+        blocks={codeBlock('src/a.ts')}
+        scope={v1}
+        workspaceId={null}
+        readFile={readFile}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Code: src\/a\.ts/).textContent).toContain('fromA'),
+    );
+    rerender(
+      <BlockList
+        blocks={codeBlock('src/b.ts')}
+        scope={v2}
+        workspaceId={null}
+        readFile={readFile}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Code: src\/b\.ts/).textContent).toContain('fromB'),
+    );
+    expect(document.body.textContent).not.toContain('fromA');
+  });
+});

@@ -14,10 +14,12 @@ import type {
   ProviderSettings,
   ProviderTestResponse,
   Settings,
+  StoryPurpose,
   Usage,
   Workspace,
   WorkspaceOverview,
 } from '@codesplainer/shared';
+import type { StoryTask } from '../stories/task';
 
 /** Everything known about the diagram being generated. Built by the generation service. */
 export interface GenerationTask {
@@ -48,6 +50,8 @@ export interface BuiltPrompt {
    * overview the agent already saw in the parent session. Providers fall back to `user`.
    */
   followUp?: string;
+  /** Which managed agent profile the prompt belongs to (Kiro keeps one agent file per profile). */
+  agent?: 'diagram' | 'story';
 }
 
 export interface ActivityInput {
@@ -60,8 +64,8 @@ export interface ActivityInput {
 /** Validates a candidate final answer. Providers use it to run one repair round on failure. */
 export type ValidateOutput = (output: unknown) => { ok: true } | { ok: false; error: string };
 
-export interface AgentRunRequest {
-  task: GenerationTask;
+/** What every run request has, whatever it generates. Real providers only read these fields. */
+export interface AgentRunBase {
   prompt: BuiltPrompt;
   /** JSON Schema of the final answer (see schema.ts), for CLIs with structured output. */
   outputSchema: Record<string, unknown>;
@@ -80,9 +84,24 @@ export interface AgentRunRequest {
   signal: AbortSignal;
   onActivity: (item: ActivityInput) => void;
   validate: ValidateOutput;
+}
+
+export interface DiagramRunRequest extends AgentRunBase {
   /** 'test' = provider smoke test (registry.test); the answer is TEST_OUTPUT_SCHEMA. Default 'diagram'. */
   purpose?: 'diagram' | 'test';
+  task: GenerationTask;
 }
+
+/** A story run (outline, chapter, follow-up, …). Only the mock reads `storyTask`. */
+export interface StoryRunRequest extends AgentRunBase {
+  purpose: StoryPurpose;
+  storyTask: StoryTask;
+}
+
+export type AgentRunRequest = DiagramRunRequest | StoryRunRequest;
+
+export const isStoryRequest = (r: AgentRunRequest): r is StoryRunRequest =>
+  typeof r.purpose === 'string' && r.purpose.startsWith('story-');
 
 export interface AgentRunResult {
   /** Parsed final answer (usually an object). Falls back to the raw text when unparseable. */

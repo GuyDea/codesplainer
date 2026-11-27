@@ -24,6 +24,8 @@ import {
 import type { ProviderContext, ProviderFactory } from '../context';
 import {
   AgentError,
+  isStoryRequest,
+  type AgentRunBase,
   type AgentRunRequest,
   type AgentRunResult,
   type DetectedProvider,
@@ -47,7 +49,7 @@ import {
 
 // ---- raw output shape (same as GRAPH_OUTPUT_SCHEMA) -------------------------------------------
 
-interface RawRef {
+export interface RawRef {
   folder: string | null;
   path: string;
   startLine: number | null;
@@ -72,7 +74,7 @@ interface RawEdge {
   step: number | null;
   refs: RawRef[];
 }
-interface RawSpec {
+export interface RawSpec {
   title: string;
   summary: string;
   kind: GraphKind;
@@ -84,7 +86,7 @@ interface RawSpec {
 
 type NodeInput = Partial<Omit<RawNode, 'label' | 'kind'>> & { label: string; kind: NodeKind };
 
-class Draft {
+export class Draft {
   readonly nodes: RawNode[] = [];
   readonly edges: RawEdge[] = [];
   readonly groups: { id: string; label: string }[] = [];
@@ -130,7 +132,7 @@ class Draft {
   }
 }
 
-const ref = (
+export const ref = (
   folder: FolderRef,
   path: string,
   startLine?: number,
@@ -144,12 +146,12 @@ const ref = (
   symbol: symbol ?? null,
 });
 
-function words(text: string, max: number): string {
+export function words(text: string, max: number): string {
   const parts = text.replace(/\s+/g, ' ').trim().split(' ');
   return parts.slice(0, max).join(' ') + (parts.length > max ? '…' : '');
 }
 
-const LANGUAGE_NAMES: Record<string, string> = {
+export const LANGUAGE_NAMES: Record<string, string> = {
   '.ts': 'TypeScript',
   '.tsx': 'TypeScript',
   '.js': 'JavaScript',
@@ -190,15 +192,15 @@ const CONTAINER_DIRS = new Set([
 
 // ---- scanning context -----------------------------------------------------------------------
 
-interface Scan {
-  req: AgentRunRequest;
+export interface Scan {
+  req: AgentRunBase;
   folders: FolderRef[];
   delayMs: number;
   step(text: string, path?: string): Promise<void>;
   check(): void;
 }
 
-function makeScan(req: AgentRunRequest): Scan {
+export function makeScan(req: AgentRunBase): Scan {
   const raw = Number(process.env.CODESPLAINER_MOCK_DELAY_MS ?? 250);
   const delayMs = Number.isFinite(raw) && raw >= 0 ? raw : 250;
   const check = () => {
@@ -456,7 +458,11 @@ function labelOf(draft: Draft, id: string | undefined): string {
 
 // ---- diagrams -------------------------------------------------------------------------------
 
-async function overviewDiagram(scan: Scan, max: number, workspaceName: string): Promise<RawSpec> {
+export async function overviewDiagram(
+  scan: Scan,
+  max: number,
+  workspaceName: string,
+): Promise<RawSpec> {
   const draft = new Draft();
   const folders = scan.folders;
   let items: Item[] = [];
@@ -526,7 +532,7 @@ async function overviewDiagram(scan: Scan, max: number, workspaceName: string): 
   });
 }
 
-async function dirDiagram(
+export async function dirDiagram(
   scan: Scan,
   folder: FolderRef,
   rel: string,
@@ -643,7 +649,7 @@ function symbolDiagram(
   });
 }
 
-async function fileDiagram(
+export async function fileDiagram(
   scan: Scan,
   folder: FolderRef,
   rel: string,
@@ -934,6 +940,11 @@ export const createMockProvider: ProviderFactory = (_ctx: ProviderContext) => {
         usage: { durationMs: Date.now() - started },
         warnings: [],
       };
+    }
+    if (isStoryRequest(req)) {
+      // Lazy: mock-story imports the builders above, so a static import would be a cycle.
+      const { runMockStory } = await import('./mock-story');
+      return runMockStory(req, scan, started);
     }
     const { task } = req;
     const max = DETAIL_LEVEL_INFO[task.graph.detail].max;

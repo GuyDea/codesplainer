@@ -36,6 +36,8 @@ import {
 } from '../util';
 
 export const KIRO_AGENT_NAME = 'codesplainer';
+/** Second managed agent for story runs, so concurrent diagram and story runs never rewrite each other's instructions. */
+export const KIRO_STORY_AGENT_NAME = 'codesplainer-story';
 const KIRO_TOOLS = ['read', 'grep', 'glob'];
 const MODELS_TTL_MS = 60 * 60 * 1000;
 const MODELS_PROBE_TIMEOUT_MS = 20_000;
@@ -56,11 +58,11 @@ interface ModelsProbe {
 }
 
 /** Kiro agent config for Codesplainer (read-only tools, everything pre-approved, no MCP). */
-export function kiroAgentConfig(system: string): Record<string, unknown> {
+export function kiroAgentConfig(name: string, system: string): Record<string, unknown> {
+  const what = name === KIRO_STORY_AGENT_NAME ? 'story' : 'diagram';
   return {
-    name: KIRO_AGENT_NAME,
-    description:
-      'Codesplainer diagram agent (read-only). Managed by Codesplainer; edits are overwritten.',
+    name,
+    description: `Codesplainer ${what} agent (read-only). Managed by Codesplainer; edits are overwritten.`,
     prompt: system,
     mcpServers: {},
     tools: KIRO_TOOLS,
@@ -76,18 +78,19 @@ export function kiroAgentConfig(system: string): Record<string, unknown> {
 
 export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
   const kiroHome = join(ctx.dataDir, 'kiro-home');
-  const agentFile = join(kiroHome, '.kiro', 'agents', `${KIRO_AGENT_NAME}.json`);
+  const agentDir = join(kiroHome, '.kiro', 'agents');
   const modelsFile = join(ctx.dataDir, 'cache', 'kiro-models.json');
   const modelCache = new TtlCache<ModelsProbe>(MODELS_TTL_MS);
   let writes: Promise<unknown> = Promise.resolve();
 
-  /** Write (or refresh) the agent config when its content changed. Serialized, atomic via rename. */
-  function ensureAgent(system: string): Promise<void> {
-    const content = `${JSON.stringify(kiroAgentConfig(system), null, 2)}\n`;
+  /** Write (or refresh) an agent config when its content changed. Serialized, atomic via rename. */
+  function ensureAgent(name: string, system: string): Promise<void> {
+    const content = `${JSON.stringify(kiroAgentConfig(name, system), null, 2)}\n`;
+    const agentFile = join(agentDir, `${name}.json`);
     const task = writes.then(async () => {
       const current = await readFile(agentFile, 'utf8').catch(() => '');
       if (current === content) return;
-      await mkdir(join(kiroHome, '.kiro', 'agents'), { recursive: true });
+      await mkdir(agentDir, { recursive: true });
       const tmp = `${agentFile}.${process.pid}.${Date.now()}.tmp`;
       await writeFile(tmp, content, 'utf8');
       await rename(tmp, agentFile);
@@ -106,7 +109,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
 
   /** initialize + session/new in a scratch dir, then kill: lists models without using credits. */
   async function probeModels(command: string): Promise<ModelsProbe> {
-    await ensureAgent(SYSTEM_PROMPT);
+    await ensureAgent(KIRO_AGENT_NAME, SYSTEM_PROMPT);
     const scratch = join(ctx.dataDir, 'scratch');
     await mkdir(scratch, { recursive: true });
     const client = new AcpClient({
@@ -220,7 +223,8 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
     const loc = await locate(req.settings, false);
     if (!loc.ok) throw new AgentError('unavailable', `Kiro CLI unavailable: ${loc.reason}`);
     const cwd = await ensureFolder(req.folders[0]?.path);
-    await ensureAgent(req.prompt.system);
+    const agent = req.prompt.agent === 'story' ? KIRO_STORY_AGENT_NAME : KIRO_AGENT_NAME;
+    await ensureAgent(agent, req.prompt.system);
     const model = req.model && req.model !== 'default' ? req.model : undefined;
     return runAcpGeneration({
       req,
@@ -229,7 +233,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
       args: [
         'acp',
         '--agent',
-        KIRO_AGENT_NAME,
+        agent,
         ...(model ? ['--model', model] : []),
         ...req.providerSettings.extraArgs,
       ],

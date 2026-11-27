@@ -6,6 +6,8 @@ import {
   APP_VERSION,
   CLIENT_HEADER,
   CLIENT_HEADER_VALUE,
+  DEFAULT_PROFILE_ID,
+  PROFILE_HEADER,
   PROVIDER_IDS,
   PROVIDER_LABELS,
   isPending,
@@ -14,8 +16,11 @@ import {
   type GraphEntry,
   type ProviderId,
   type ProviderInfo,
+  type CreateStoryBody,
   type ServerEvent,
   type Settings,
+  type StoryRun,
+  type StoryView,
   type Workspace,
 } from '@codesplainer/shared';
 import { createApp, type AppOverrides, type CodesplainerApp } from '../src/app';
@@ -23,11 +28,14 @@ import { ProcessTracker } from '../src/agents/process';
 import { createMockProvider } from '../src/agents/providers/mock';
 import {
   AgentError,
+  isStoryRequest,
   type AgentProvider,
-  type AgentRunRequest,
+  type AgentRunBase,
   type AgentRunResult,
   type DetectedProvider,
+  type DiagramRunRequest,
   type ProviderRegistry,
+  type StoryRunRequest,
 } from '../src/agents/types';
 import type { ServerConfig } from '../src/config';
 import { silentLogger } from '../src/log';
@@ -115,13 +123,19 @@ export const PROJECT_FILES: Record<string, string> = {
 
 // ---- fake providers ----------------------------------------------------------------------------
 
-type Run = (req: AgentRunRequest) => Promise<AgentRunResult>;
+type Run = (req: DiagramRunRequest) => Promise<AgentRunResult>;
+type StoryRunFn = (req: StoryRunRequest) => Promise<AgentRunResult>;
 
 export interface FakeProvider extends AgentProvider {
-  requests: AgentRunRequest[];
-  /** Replace the run behaviour. */
+  /** Diagram (and smoke test) requests. */
+  requests: DiagramRunRequest[];
+  /** Story requests (outline, chapters, follow-ups, …). */
+  storyRequests: StoryRunRequest[];
+  /** Replace the diagram run behaviour. */
   behave(run: Run): void;
-  /** Back to the default behaviour (simpleAnswer); keeps the recorded requests. */
+  /** Replace the story run behaviour. */
+  behaveStory(run: StoryRunFn): void;
+  /** Back to the default behaviours (simpleAnswer / storyAnswer); keeps the recorded requests. */
   reset(): void;
 }
 
@@ -140,7 +154,7 @@ function detected(id: ProviderId, fork: boolean): DetectedProvider {
 }
 
 /** A diagram answer whose refs point into the first workspace folder. */
-export function simpleAnswer(req: AgentRunRequest, n: number): AgentRunResult {
+export function simpleAnswer(req: DiagramRunRequest, n: number): AgentRunResult {
   const alias = req.folders[0]?.alias ?? 'x';
   const output = {
     title: `Fake diagram ${n}`,
@@ -172,35 +186,97 @@ export function simpleAnswer(req: AgentRunRequest, n: number): AgentRunResult {
   };
 }
 
-/** Fake provider: answers with simpleAnswer (after emitting one activity item) unless told otherwise. */
+const prose = (markdown: string) => ({ type: 'prose', markdown });
+
+/** A valid minimal story answer for the request's purpose (raw output shape). */
+export function storyOutput(req: StoryRunRequest, n: number): unknown {
+  switch (req.purpose) {
+    case 'story-outline':
+      return {
+        title: `Fake story ${n}`,
+        summary: 'A fake outline.',
+        prerequisites: [],
+        chapters: ['First', 'Second', 'Third'].map((t) => ({
+          title: `${t} chapter`,
+          goal: `Learn the ${t.toLowerCase()} thing`,
+          why: 'It matters',
+          assumes: [],
+          explains: [{ key: t.toLowerCase(), label: t }],
+        })),
+        inferences: [],
+      };
+    case 'story-chapter':
+      return {
+        status: 'content',
+        summary: `Fake chapter ${n}`,
+        keyPoints: ['One point'],
+        blocks: [prose(`Fake chapter answer ${n}.`)],
+        assumes: [],
+        explains: [],
+        suggestQuiz: false,
+        questions: [],
+        inferences: [],
+      };
+    default:
+      return { blocks: [prose(`Fake answer ${n}.`)], assumes: [], explains: [] };
+  }
+}
+
+export function storyAnswer(req: StoryRunRequest, n: number, provider: ProviderId): AgentRunResult {
+  const output = storyOutput(req, n);
+  return {
+    output,
+    rawText: JSON.stringify(output),
+    session: { provider, id: `session-${n}` },
+    usage: { inputTokens: 10, outputTokens: 5 },
+    warnings: [],
+  };
+}
+
+/** Fake provider: answers with simpleAnswer / storyAnswer (after emitting one activity item) unless told otherwise. */
 export function fakeProvider(id: ProviderId, opts: { fork?: boolean } = {}): FakeProvider {
-  const requests: AgentRunRequest[] = [];
+  const requests: DiagramRunRequest[] = [];
+  const storyRequests: StoryRunRequest[] = [];
   let count = 0;
   const initial: Run = async (req) => {
     req.onActivity({ kind: 'tool', text: 'Reading src/app.ts', path: 'src/app.ts' });
     return simpleAnswer(req, count);
   };
+  const initialStory: StoryRunFn = async (req) => {
+    req.onActivity({ kind: 'tool', text: 'Reading src/app.ts', path: 'src/app.ts' });
+    return storyAnswer(req, count, id);
+  };
   let behaviour = initial;
+  let storyBehaviour = initialStory;
   return {
     id,
     requests,
+    storyRequests,
     behave(run) {
       behaviour = run;
     },
+    behaveStory(run) {
+      storyBehaviour = run;
+    },
     reset() {
       behaviour = initial;
+      storyBehaviour = initialStory;
     },
     detect: async () => detected(id, opts.fork ?? true),
     run: (req) => {
-      requests.push(req);
       count++;
+      if (isStoryRequest(req)) {
+        storyRequests.push(req);
+        return storyBehaviour(req);
+      }
+      requests.push(req);
       return behaviour(req);
     },
   };
 }
 
 /** Runs until aborted, then rejects like real providers do. */
-export const hang: Run = (req) =>
+export const hang = (req: AgentRunBase): Promise<AgentRunResult> =>
   new Promise((_resolve, reject) => {
     req.onActivity({ kind: 'status', text: 'Thinking hard' });
     const fail = () => reject(new AgentError('cancelled', 'Cancelled.'));
@@ -427,4 +503,70 @@ export function recordEvents(server: CodesplainerApp): EventLog {
       events.filter((e): e is Extract<ServerEvent, { type: K }> => e.type === type),
     stop,
   };
+}
+
+// ---- stories -------------------------------------------------------------------------------------
+
+/** Headers of a story request for a profile. */
+export const profileHeaders = (profile = DEFAULT_PROFILE_ID) => ({ [PROFILE_HEADER]: profile });
+
+/** `call` with the profile header. */
+export function storyCall<T = unknown>(
+  server: CodesplainerApp,
+  method: Method,
+  url: string,
+  body?: unknown,
+  profile = DEFAULT_PROFILE_ID,
+): Promise<Res<T>> {
+  return call<T>(server, method, url, body, profileHeaders(profile));
+}
+
+export async function createStory(
+  server: CodesplainerApp,
+  body: CreateStoryBody,
+  profile = DEFAULT_PROFILE_ID,
+): Promise<StoryView> {
+  return expectStatus(
+    await storyCall<StoryView>(server, 'POST', '/api/stories', body, profile),
+    201,
+  );
+}
+
+export async function getStory(
+  server: CodesplainerApp,
+  id: string,
+  profile = DEFAULT_PROFILE_ID,
+): Promise<StoryView> {
+  return expectStatus(
+    await storyCall<StoryView>(server, 'GET', `/api/stories/${id}`, undefined, profile),
+    200,
+  );
+}
+
+/** Poll the story until `until` holds. */
+export async function waitForStory(
+  server: CodesplainerApp,
+  id: string,
+  until: (s: StoryView) => boolean,
+  profile = DEFAULT_PROFILE_ID,
+  timeoutMs = 10_000,
+): Promise<StoryView> {
+  return waitFor(async () => {
+    const story = await getStory(server, id, profile);
+    return until(story) ? story : undefined;
+  }, timeoutMs);
+}
+
+const settled = (r: StoryRun | null | undefined) =>
+  !!r && r.status !== 'queued' && r.status !== 'running' && r.status !== 'idle';
+
+/** Poll until the run with `runId` (or the run picked by `select`) is finished. */
+export async function waitForRun(
+  server: CodesplainerApp,
+  storyId: string,
+  select: (s: StoryView) => StoryRun | null | undefined,
+  profile = DEFAULT_PROFILE_ID,
+  timeoutMs = 10_000,
+): Promise<StoryView> {
+  return waitForStory(server, storyId, (s) => settled(select(s)), profile, timeoutMs);
 }

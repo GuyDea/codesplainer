@@ -12,7 +12,7 @@ import {
 } from '@codesplainer/shared';
 import { buildPrompt } from '../../src/agents/prompt';
 import { GRAPH_OUTPUT_SCHEMA } from '../../src/agents/schema';
-import type { ActivityInput, AgentRunRequest, GenerationTask } from '../../src/agents/types';
+import type { ActivityInput, DiagramRunRequest, GenerationTask } from '../../src/agents/types';
 
 // Fake CLIs are `#!/usr/bin/env node` scripts: make sure `node` resolves to this runtime.
 if (!(process.env.PATH ?? '').split(delimiter).includes(dirname(process.execPath))) {
@@ -109,8 +109,8 @@ export function validateSpec(output: unknown): { ok: true } | { ok: false; error
 
 export function makeRequest(
   task: GenerationTask,
-  opts: Partial<AgentRunRequest> & { activity?: ActivityInput[] } = {},
-): AgentRunRequest {
+  opts: Partial<DiagramRunRequest> & { activity?: ActivityInput[] } = {},
+): DiagramRunRequest {
   const provider = task.graph.provider;
   const activity = opts.activity ?? [];
   return {

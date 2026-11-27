@@ -5,7 +5,9 @@ import {
   CATCHUP_OUTPUT_SCHEMA,
   CHAPTER_OUTPUT_SCHEMA,
   FOLLOWUP_OUTPUT_SCHEMA,
+  GRADE_OUTPUT_SCHEMA,
   OUTLINE_OUTPUT_SCHEMA,
+  QUIZ_OUTPUT_SCHEMA,
 } from '../src/agents/story-schema';
 
 type Node = Record<string, unknown>;
@@ -39,6 +41,8 @@ describe('story output schemas', () => {
     ['chapter', CHAPTER_OUTPUT_SCHEMA],
     ['follow-up', FOLLOWUP_OUTPUT_SCHEMA],
     ['catch-up', CATCHUP_OUTPUT_SCHEMA],
+    ['quiz', QUIZ_OUTPUT_SCHEMA],
+    ['grade', GRADE_OUTPUT_SCHEMA],
   ])('%s is strict-compatible and at most 10 levels deep', (_name, schema) => {
     const problems: string[] = [];
     const depth = walk(schema, problems);

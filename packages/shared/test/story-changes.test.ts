@@ -6,14 +6,18 @@ import {
   storyToChanges,
   stripStoryForView,
 } from '../src';
-import { chapter, followUp, prose, run, story } from './story-fixtures';
+import { chapter, followUp, prose, quiz, raw, run, story } from './story-fixtures';
 
 function view() {
   return stripStoryForView(
     story({
       revision: 3,
       chapters: [
-        chapter({ id: 'c1', followUps: [followUp({ id: 'f1' }), followUp({ id: 'f2' })] }),
+        chapter({
+          id: 'c1',
+          followUps: [followUp({ id: 'f1' }), followUp({ id: 'f2' })],
+          quizzes: [quiz([raw.choice()], { id: 'z1' }), quiz([raw.order()], { id: 'z2' })],
+        }),
         chapter({ id: 'c2', content: undefined, run: run({ status: 'idle', attempt: 0 }) }),
       ],
       currentChapterId: 'c1',
@@ -38,6 +42,20 @@ describe('change sets', () => {
     expect(applied.chapters[0]?.followUps).toEqual(v.chapters[0]?.followUps);
   });
 
+  it('quiz units: dropped when unlisted, replaced when sent, kept otherwise', () => {
+    const v = view();
+    const next = structuredClone(v);
+    const c1 = next.chapters[0]!;
+    c1.quizzes = c1.quizzes.filter((q) => q.id !== 'z1');
+    c1.quizzes[0]!.chapterVersion = 7;
+    const applied = applyStoryChanges(
+      v,
+      changeSetOf(next, [{ kind: 'quiz', chapterId: 'c1', id: 'z2' }]),
+    );
+    expect(applied.chapters[0]?.quizzes.map((q) => [q.id, q.chapterVersion])).toEqual([['z2', 7]]);
+    const kept = applyStoryChanges(v, changeSetOf(structuredClone(v), []));
+    expect(kept.chapters[0]?.quizzes).toEqual(v.chapters[0]?.quizzes);
+  });
   it('drops units no longer listed and applies the changed ones', () => {
     const v = view();
     const next = structuredClone(v);
@@ -86,5 +104,18 @@ describe('checkUnitInvariants', () => {
     });
     expect(() => checkUnitInvariants(bad)).toThrow(/has an answer/);
     expect(() => checkUnitInvariants(story({ chapters: [chapter()] }))).not.toThrow();
+  });
+  it('throws for a quiz with questions whose run is not done, or without keys', () => {
+    const z = quiz([raw.choice()]);
+    expect(() =>
+      checkUnitInvariants(story({ chapters: [chapter({ quizzes: [z] })] })),
+    ).not.toThrow();
+    const pending = { ...z, run: run({ purpose: 'story-quiz', status: 'running' }) };
+    expect(() =>
+      checkUnitInvariants(story({ chapters: [chapter({ quizzes: [pending] })] })),
+    ).toThrow(/has questions/);
+    expect(() =>
+      checkUnitInvariants(story({ chapters: [chapter({ quizzes: [{ ...z, keys: {} }] })] })),
+    ).toThrow(/no key/);
   });
 });

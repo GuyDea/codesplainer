@@ -1,7 +1,9 @@
 /** StoryRunner / StoryService intents: retry table, setCurrent, gating with kept content, priorities. */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared';
-import { AgentError } from '../src/agents/types';
+import { AgentError, type AgentRunResult } from '../src/agents/types';
+import { StoryRunError } from '../src/stories/errors';
+import { maskRunError, maskWarning } from '../src/stories/runner';
 import {
   call,
   createStory,
@@ -315,5 +317,130 @@ describe('gating while a rewrite is pending', () => {
       question: 'One more',
     });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('masking of quiz and grading runs (R4#1, R5#1)', () => {
+  const quote = 'Question 1: option "zod schemas" is marked correct twice';
+  const repairWarnings = [
+    `First answer was invalid (${quote}); asked for a fix.`,
+    'Answer still invalid after the repair round: zod schemas',
+  ];
+
+  it('maskWarning masks both repair formats and nothing else', () => {
+    expect(maskWarning(repairWarnings[0]!)).toBe('First answer was invalid; asked for a fix.');
+    expect(maskWarning(repairWarnings[1]!)).toBe('Answer still invalid after the repair round.');
+    const other = 'Could not fork the parent session; started a fresh one.';
+    expect(maskWarning(other)).toBe(other);
+  });
+
+  it('maskRunError replaces provider texts for quiz and grading runs only', () => {
+    const e = new AgentError('process', 'Claude Code failed: x');
+    expect(maskRunError('story-chapter', e, 'Claude Code')).toBe('Claude Code failed: x');
+    expect(maskRunError('story-quiz', e, 'Claude Code')).toBe(
+      'Claude Code failed (process). Retry, or try another provider.',
+    );
+    for (const safe of [
+      new AgentError('timeout', 'Timed out'),
+      new AgentError('unavailable', 'Not installed'),
+      new StoryRunError('The answer is not a valid quiz: No valid question.'),
+    ])
+      expect(maskRunError('story-quiz', safe, 'Claude Code')).toBe(safe.message);
+    expect(maskRunError('story-grade', new Error('boom'), 'Codex')).toBe(
+      'Codex failed (internal). Retry, or try another provider.',
+    );
+  });
+
+  it('a quiz run failing with partial warnings stores only masked ones; a chapter run keeps them', async () => {
+    const reject = () =>
+      Promise.reject(
+        new AgentError('parse', 'Bad answer with zod schemas', { warnings: repairWarnings }),
+      );
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz' ? reject() : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const ch = s.chapters[0]!;
+    expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {}), 200);
+    const failed = await waitForStory(server, s.id, (v) =>
+      ['error', 'cancelled'].includes(v.chapters[0]?.quizzes[0]?.run.status ?? ''),
+    );
+    const run = failed.chapters[0]!.quizzes[0]!.run;
+    expect(run.warnings).toEqual([
+      'First answer was invalid; asked for a fix.',
+      'Answer still invalid after the repair round.',
+    ]);
+    expect(run.error).toBe(
+      'Claude Code returned an unreadable answer (parse). Retry, or try another provider.',
+    );
+    // The full message is kept behind the raw gate (a failed quiz has no questions: readable).
+    const raw = expectStatus(
+      await storyCall<{ text: string }>(server, 'GET', url(s, `/runs/${run.id}/raw`)),
+      200,
+    );
+    expect(raw.text.startsWith('Error: Bad answer with zod schemas')).toBe(true);
+    // A chapter run failing the same way keeps its warnings.
+    claude.behaveStory(() => reject());
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/regenerate`), {
+        variant: 'different',
+      }),
+      200,
+    );
+    const ch0 = await waitForStory(server, s.id, (v) => v.chapters[0]?.run.status === 'error');
+    expect(ch0.chapters[0]!.run.warnings).toEqual(repairWarnings);
+    expect(ch0.chapters[0]!.run.error).toBe('Bad answer with zod schemas');
+  });
+
+  it('a quiz run with questions (done) and a revealed grading can’t be retried', async () => {
+    claude.behaveStory((req) =>
+      Promise.resolve(
+        req.purpose === 'story-quiz'
+          ? ({
+              output: {
+                questions: [
+                  {
+                    kind: 'choice',
+                    concept: 'X',
+                    whyHard: 'Tricky.',
+                    prompt: 'Pick one.',
+                    options: [
+                      { label: 'yes', correct: true },
+                      { label: 'no', correct: false },
+                    ],
+                    explanation: 'Because.',
+                  },
+                ],
+              },
+              usage: {},
+              warnings: [],
+            } as unknown as AgentRunResult)
+          : storyAnswer(req, 1, 'claude'),
+      ),
+    );
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const ch = s.chapters[0]!;
+    expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {}), 200);
+    const done = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]?.quizzes[0]?.run.status === 'done',
+    );
+    const quiz = done.chapters[0]!.quizzes[0]!;
+    const retry = await storyCall<ErrorBody>(
+      server,
+      'POST',
+      url(s, `/runs/${quiz.run.id}/retry`),
+      {},
+    );
+    expect(retry.status).toBe(409);
   });
 });

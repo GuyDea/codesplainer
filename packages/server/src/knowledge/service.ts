@@ -14,7 +14,10 @@ import {
   STORY_LIMITS,
   cleanConceptLabel,
   conceptKey,
+  answerText,
   levelRank,
+  type QuizAttempt,
+  type QuizQuestion,
   type CalibrationAnswer,
   type CalibrationQuestion,
   type Chapter,
@@ -82,8 +85,13 @@ class Draft {
     this.changed = true;
   }
 
-  evidence(entry: KnowledgeEntry, source: Evidence['source'], ev: Omit<Evidence, 'source' | 'at'>) {
-    const item: Evidence = { source, at: this.at, ...ev };
+  evidence(
+    entry: KnowledgeEntry,
+    source: Evidence['source'],
+    ev: Omit<Evidence, 'source' | 'at'>,
+    at = this.at,
+  ) {
+    const item: Evidence = { source, at, ...ev };
     if (item.question) item.question = clip(item.question, STORY_LIMITS.calibrationQuestionChars);
     if (item.answer) item.answer = clip(item.answer, STORY_LIMITS.otherChars);
     entry.evidence = [item, ...entry.evidence].slice(0, STORY_LIMITS.evidencePerEntry);
@@ -105,6 +113,15 @@ class Draft {
     this.entries.push(entry);
     this.changed = true;
     return entry;
+  }
+
+  /** The entry of a concept, or a new inferred one (evicting the oldest inferred entry when full). */
+  ensureInferred(concept: Concept, level: Level): KnowledgeEntry | undefined {
+    const key = conceptKey(concept.key || concept.label);
+    const entry = this.find(key);
+    if (entry) return entry;
+    if (!this.makeRoom(true)) return undefined;
+    return this.create({ ...concept, key }, level, 'inferred');
   }
 
   /** Room for one more entry: true when not full or after evicting the oldest inferred entry. */
@@ -318,6 +335,59 @@ export class KnowledgeService {
         if (entry && levelRank(entry.level) >= levelRank('idea')) continue;
         if (entry?.status === 'confirmed') continue;
         d.infer(concept, 'idea', storyEvidence(story, chapter), 'understood');
+      }
+    });
+  }
+
+  /**
+   * Quiz evidence of one question (FR-91): the given graded attempts, oldest first, against the
+   * entry of the question's stored concept (created as inferred `idea` when absent). A correct
+   * attempt marks the entry passed; a partial or incorrect one marks it failed and lowers an
+   * inferred entry above `idea` to `idea`; confirmed levels never change. The caller (StoryService)
+   * decides when attempts are released: at grading time for a concept that isn't secret, else once
+   * the question and every question sharing its secret are closed, or when its quiz is removed.
+   * Secrets are per chapter: the same label can still reach the profile through other paths
+   * (calibration, `explains`, assumptions, quizzes in other chapters).
+   */
+  recordQuiz(
+    space: ProfileSpace,
+    input: {
+      story: Pick<Story, 'id' | 'title'>;
+      chapter: Pick<Chapter, 'title'>;
+      question: QuizQuestion;
+      attempts: QuizAttempt[];
+    },
+  ): void {
+    const attempts = input.attempts
+      .filter((a) => a.grading.status === 'graded')
+      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    if (!attempts.length) return;
+    this.change(space, (d) => {
+      const entry = d.ensureInferred(input.question.concept, 'idea');
+      if (!entry) {
+        this.deps.log.warn(`Knowledge profile of ${space.id} is full; skipped quiz evidence.`);
+        return;
+      }
+      for (const a of attempts) {
+        if (a.grading.status !== 'graded') continue;
+        const verdict = a.grading.result.verdict;
+        d.evidence(
+          entry,
+          'quiz',
+          {
+            ...storyEvidence(input.story, input.chapter),
+            question: clip(input.question.prompt, STORY_LIMITS.calibrationQuestionChars),
+            answer: answerText(input.question, a.answer, STORY_LIMITS.otherChars),
+            result: verdict,
+          },
+          a.at,
+        );
+        if (verdict === 'correct') entry.quiz = { state: 'passed', at: a.at };
+        else {
+          entry.quiz = { state: 'failed', at: a.at };
+          if (entry.status === 'inferred' && levelRank(entry.level) > levelRank('idea'))
+            entry.level = 'idea';
+        }
       }
     });
   }

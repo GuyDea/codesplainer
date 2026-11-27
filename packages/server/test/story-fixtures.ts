@@ -6,6 +6,7 @@ import {
   type FollowUp,
   type Story,
   type StoryRun,
+  type StoryView,
 } from '@codesplainer/shared';
 import type { StoryTarget, StoryTask } from '../src/stories/task';
 
@@ -88,7 +89,7 @@ export function story(patch: Partial<Story> = {}): Story {
   };
 }
 
-export function task(s: Story, target: StoryTarget, patch: Partial<StoryTask> = {}): StoryTask {
+export function task(s: StoryView, target: StoryTarget, patch: Partial<StoryTask> = {}): StoryTask {
   return {
     story: s,
     kind: s.kind,

@@ -8,6 +8,7 @@ export * from './kinds';
 export * from './markdown';
 export * from './mermaid';
 export * from './profiles';
+export * from './quiz';
 export * from './providers';
 export * from './sandbox';
 export * from './settings';

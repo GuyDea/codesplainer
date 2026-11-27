@@ -4,7 +4,7 @@
  * parts dropped. They never throw. The same functions back the providers' `validate` (so the
  * single repair round fixes invalid answers) and the server's apply step.
  */
-import { normalizeGraphSpec, parseRefs, type CodeRef } from './graph';
+import { normalizeGraphSpec, parseRefs, type CodeRef, type GraphSpec } from './graph';
 import { conceptKey, LEVELS, type Concept, type Level } from './knowledge';
 import {
   blockCaps,
@@ -14,6 +14,18 @@ import {
   type BlockScopeLimits,
   type BlockType,
 } from './story-blocks';
+import {
+  namesAny,
+  publicIds,
+  shuffleSeeded,
+  widgetValueSchema,
+  type QuizKey,
+  type QuizKind,
+  type QuizQuestion,
+  type QuizVerdict,
+  type WidgetCheck,
+  type WidgetValue,
+} from './quiz';
 import { STORY_LIMITS, utf8Bytes } from './story-limits';
 import type { CalibrationQuestion, StoryKind } from './story';
 import { squish } from './text';
@@ -38,6 +50,8 @@ export interface StoryNormalizeContext {
   questionIdPrefix?: string;
   /** Question ids of earlier rounds (valid `parentQuestionId` values). */
   knownQuestionIds?: ReadonlySet<string>;
+  /** Quiz runs: fallback concept and question count. */
+  quiz?: QuizContext;
 }
 
 // ---- small helpers ---------------------------------------------------------------------------
@@ -1008,4 +1022,668 @@ export function normalizeCatchUpAnswer(
   _ctx: StoryNormalizeContext,
 ): NormalizeStoryResult<BlocksAnswerDraft> {
   return blocksAnswer(raw, 'catchUp');
+}
+
+// ---- quizzes -----------------------------------------------------------------------------------
+
+/**
+ * Fixed sentences of quiz errors. Provider repair warnings and run errors quote the validator's
+ * error, and run warnings are public, so an error never contains agent text (labels, ids,
+ * prompts, rubrics, samples or explanations): only a question number and one of these reasons.
+ */
+export const QUIZ_ERRORS = {
+  notObject: 'Not a JSON object.',
+  none: 'No valid question.',
+  reasons: {
+    noCorrect: 'the correct option is missing',
+    twoCorrect: 'more than one option is marked correct',
+    options: 'it needs 2 to 6 options',
+    noBox: 'the correct box is missing from the diagram',
+    order: 'the order needs 2 to 8 items',
+    match: 'every right item needs exactly one match',
+    noCheck: 'the widget has no check',
+    badCheck: 'the check value is not valid',
+    duplicateId: 'an id is used twice',
+    noPrompt: 'the question has no prompt',
+    noRubric: 'the rubric is missing',
+    kind: 'unknown question kind',
+  },
+} as const;
+type QuizReason = keyof typeof QUIZ_ERRORS.reasons;
+
+export const GRADE_ERRORS = {
+  notObject: 'Not a JSON object.',
+  verdict: 'The verdict is missing or unknown.',
+  feedback: 'The feedback is empty.',
+} as const;
+
+/** Replacement of a "why this is tricky" that names the answer. */
+export const NEUTRAL_WHY_HARD = 'This is a commonly confused point.';
+const DEFAULT_EXPLANATION = 'See the chapter for the reasoning behind this answer.';
+
+export interface QuizContext {
+  /** Concept used when a question declares none (the focus, or the chapter's first `explains`). */
+  fallbackConcept: Concept;
+  /** At most this many questions (1-4). */
+  count: number;
+}
+
+export interface QuizDraft {
+  questions: QuizQuestion[];
+  keys: Record<string, QuizKey>;
+}
+
+const QUIZ_KIND_SYNONYMS: Record<string, QuizKind | 'truefalse'> = {
+  choice: 'choice',
+  single: 'choice',
+  'single-choice': 'choice',
+  mcq: 'choice',
+  multi: 'multi',
+  multiple: 'multi',
+  'multi-select': 'multi',
+  'multiple-choice': 'multi',
+  checkbox: 'multi',
+  truefalse: 'truefalse',
+  'true-false': 'truefalse',
+  boolean: 'truefalse',
+  order: 'order',
+  ordering: 'order',
+  sequence: 'order',
+  sort: 'order',
+  match: 'match',
+  matching: 'match',
+  pairs: 'match',
+  'diagram-click': 'diagram-click',
+  diagram: 'diagram-click',
+  click: 'diagram-click',
+  'free-text': 'free-text',
+  freetext: 'free-text',
+  free: 'free-text',
+  open: 'free-text',
+  text: 'free-text',
+  'interactive-html': 'interactive-html',
+  interactive: 'interactive-html',
+  widget: 'interactive-html',
+  html: 'interactive-html',
+};
+
+class QuizReject extends Error {
+  constructor(readonly reason: QuizReason) {
+    super(reason);
+  }
+}
+const reject = (reason: QuizReason): never => {
+  throw new QuizReject(reason);
+};
+
+interface LabelItem {
+  agentId: string;
+  label: string;
+}
+
+/** Labelled items (squished, clipped, de-duplicated case-insensitively). */
+function labelItems(v: unknown, max: number): (LabelItem & { raw: Json })[] {
+  const out: (LabelItem & { raw: Json })[] = [];
+  const seen = new Set<string>();
+  arr(v).forEach((item, i) => {
+    const o = isObj(item) ? item : { label: item };
+    const label = str(pick(o, ['label', 'text', 'name', 'value']));
+    if (!label) return;
+    const clipped = label.length > max ? `${label.slice(0, max - 1).trimEnd()}…` : label;
+    if (seen.has(clipped.toLowerCase())) return;
+    seen.add(clipped.toLowerCase());
+    out.push({ agentId: str(o.id) ?? `#${i + 1}`, label: clipped, raw: o });
+  });
+  return out;
+}
+
+function assertUniqueIds(items: LabelItem[]): void {
+  if (new Set(items.map((i) => i.agentId)).size !== items.length) reject('duplicateId');
+}
+
+const strip = (spec: GraphSpec): GraphSpec => {
+  const { summary: _s, ...rest } = spec;
+  return {
+    ...rest,
+    nodes: spec.nodes.map((n) => {
+      const { highlight: _h, ...node } = n;
+      return node;
+    }),
+  };
+};
+
+/** One kind's public part (with agent-order lists) and its key, before ids are final. */
+interface QuestionParts {
+  kind: QuizKind;
+  /** Builds the public question and the key once the question id is known. */
+  build(questionId: string): { pub: Record<string, unknown>; key: QuizKey };
+  /** Correct labels (for the whyHard / concept checks). */
+  correct: string[];
+}
+
+function choiceParts(
+  raw: Json,
+  explanation: string,
+  n: string,
+  warnings: string[],
+  truefalse: boolean,
+): QuestionParts {
+  const items = labelItems(raw.options, 120);
+  let labels: string[];
+  let correctIndex: number;
+  let whyWrongAt: (index: number) => string | undefined;
+  if (truefalse) {
+    const flagged = items.filter((o) => bool(o.raw.correct));
+    if (flagged.length > 1) reject('twoCorrect');
+    const word = flagged[0]?.label.toLowerCase() ?? str(raw.correct)?.toLowerCase() ?? '';
+    const value = /^(true|yes|richtig|wahr)/.test(word)
+      ? true
+      : /^(false|no|falsch)/.test(word)
+        ? false
+        : reject('noCorrect');
+    labels = ['True', 'False'];
+    correctIndex = value ? 0 : 1;
+    const wrong = items.find((o) => !bool(o.raw.correct));
+    whyWrongAt = (i) => (i === correctIndex ? undefined : str(wrong?.raw.whyWrong));
+  } else {
+    if (items.length < 2) reject('options');
+    if (items.length > 6) {
+      warnings.push(`${n}: kept the first 6 options.`);
+      items.length = 6;
+    }
+    assertUniqueIds(items);
+    const flagged = items.map((o, i) => (bool(o.raw.correct) ? i : -1)).filter((i) => i >= 0);
+    if (!flagged.length) reject('noCorrect');
+    if (flagged.length > 1) reject('twoCorrect');
+    labels = items.map((o) => o.label);
+    correctIndex = flagged[0] as number;
+    whyWrongAt = (i) => str(items[i]?.raw.whyWrong);
+  }
+  const correctLabel = labels[correctIndex] as string;
+  return {
+    kind: 'choice',
+    correct: [truefalse ? correctLabel.toLowerCase() : correctLabel],
+    build(qid) {
+      const ids = publicIds(qid, 'o', labels);
+      const options = labels.map((label, i) => ({ id: ids[i] as string, label }));
+      const whyWrong: Record<string, string> = {};
+      let dropped = false;
+      labels.forEach((_l, i) => {
+        if (i === correctIndex) return;
+        const text = whyWrongAt(i);
+        if (!text) return;
+        if (namesAny(text, [correctLabel])) {
+          dropped = true;
+          return;
+        }
+        whyWrong[ids[i] as string] = text.length > 200 ? `${text.slice(0, 199)}…` : text;
+      });
+      if (dropped) warnings.push(`${n}: dropped an explanation that gave the answer away.`);
+      return {
+        pub: {
+          kind: 'choice',
+          options: truefalse ? options : shuffleSeeded(options, `${qid}:o`),
+        },
+        key: { kind: 'choice', correct: ids[correctIndex] as string, whyWrong, explanation },
+      };
+    },
+  };
+}
+
+function multiParts(raw: Json, explanation: string, n: string, warnings: string[]): QuestionParts {
+  const items = labelItems(raw.options, 120);
+  if (items.length < 2) reject('options');
+  if (items.length > 8) {
+    warnings.push(`${n}: kept the first 8 options.`);
+    items.length = 8;
+  }
+  assertUniqueIds(items);
+  const correct = items.filter((o) => bool(o.raw.correct)).map((o) => o.label);
+  if (!correct.length) reject('noCorrect');
+  return {
+    kind: 'multi',
+    correct,
+    build(qid) {
+      const labels = items.map((o) => o.label);
+      const ids = publicIds(qid, 'o', labels);
+      const options = labels.map((label, i) => ({ id: ids[i] as string, label }));
+      return {
+        pub: { kind: 'multi', options: shuffleSeeded(options, `${qid}:o`) },
+        key: {
+          kind: 'multi',
+          correct: items.flatMap((o, i) => (bool(o.raw.correct) ? [ids[i] as string] : [])),
+          explanation,
+        },
+      };
+    },
+  };
+}
+
+/** Shuffle; if the result equals the correct order, rotate by one. */
+function shuffleAway<T extends { id: string }>(list: T[], seed: string, correct: string[]): T[] {
+  const out = shuffleSeeded(list, seed);
+  if (out.length > 1 && out.every((x, i) => x.id === correct[i])) out.push(out.shift() as T);
+  return out;
+}
+
+function orderParts(raw: Json, explanation: string): QuestionParts {
+  const items = labelItems(raw.items, 120);
+  if (items.length < 2 || items.length > 8) reject('order');
+  assertUniqueIds(items);
+  return {
+    kind: 'order',
+    correct: [],
+    build(qid) {
+      const labels = items.map((o) => o.label);
+      const ids = publicIds(qid, 'i', labels);
+      const list = labels.map((label, i) => ({ id: ids[i] as string, label }));
+      return {
+        pub: { kind: 'order', items: shuffleAway(list, `${qid}:i`, ids) },
+        key: { kind: 'order', order: ids, explanation },
+      };
+    },
+  };
+}
+
+function matchParts(raw: Json, explanation: string): QuestionParts {
+  const left = labelItems(raw.left, 80);
+  const right = labelItems(raw.right, 80);
+  if (left.length < 2 || left.length > 6 || right.length !== left.length) reject('match');
+  assertUniqueIds(left);
+  assertUniqueIds(right);
+  const leftOf = right.map((r) => str(pick(r.raw, ['matchesLeftId', 'matches', 'leftId'])));
+  const used = new Set(leftOf);
+  if (leftOf.some((l) => !l || !left.some((x) => x.agentId === l)) || used.size !== left.length)
+    reject('match');
+  return {
+    kind: 'match',
+    correct: [],
+    build(qid) {
+      const lIds = publicIds(
+        qid,
+        'l',
+        left.map((x) => x.label),
+      );
+      const rIds = publicIds(
+        qid,
+        'r',
+        right.map((x) => x.label),
+      );
+      const pairs: Record<string, string> = {};
+      right.forEach((_r, i) => {
+        const li = left.findIndex((x) => x.agentId === leftOf[i]);
+        pairs[lIds[li] as string] = rIds[i] as string;
+      });
+      const rightList = right.map((r, i) => ({ id: rIds[i] as string, label: r.label }));
+      // In left order, the right list in pair order would be the answer: shuffle it away from it.
+      const pairOrder = lIds.map((l) => pairs[l] as string);
+      return {
+        pub: {
+          kind: 'match',
+          left: left.map((l, i) => ({ id: lIds[i] as string, label: l.label })),
+          right: shuffleAway(rightList, `${qid}:r`, pairOrder),
+        },
+        key: { kind: 'match', pairs, explanation },
+      };
+    },
+  };
+}
+
+function diagramParts(
+  raw: Json,
+  explanation: string,
+  n: string,
+  warnings: string[],
+): QuestionParts {
+  const input = nonEmptyDiagram(raw.diagram)
+    ? raw.diagram
+    : nonEmptyDiagram(raw.spec)
+      ? raw.spec
+      : undefined;
+  if (!input) return reject('noBox');
+  const r = normalizeGraphSpec(input);
+  if (!r.ok) return reject('noBox');
+  if (r.warnings.length) warnings.push(`${n}: the diagram needed fixes.`);
+  const spec = strip(r.spec);
+  const want = str(pick(raw, ['correctNodeId', 'nodeId', 'correct']));
+  if (!want) return reject('noBox');
+  const rawNode = arr((input as Json).nodes).find((x) => isObj(x) && str(x.id) === want) as
+    Json | undefined;
+  const rawLabel = rawNode ? str(pick(rawNode, ['label', 'name', 'title'])) : undefined;
+  const node =
+    spec.nodes.find((x) => x.id === want) ??
+    (rawLabel ? spec.nodes.find((x) => x.label === rawLabel) : undefined) ??
+    spec.nodes.find((x) => x.label.toLowerCase() === want.toLowerCase());
+  if (!node) return reject('noBox');
+  return {
+    kind: 'diagram-click',
+    correct: [node.label],
+    build: () => ({
+      pub: { kind: 'diagram-click', spec },
+      key: { kind: 'diagram-click', nodeId: node.id, explanation },
+    }),
+  };
+}
+
+function freeTextParts(raw: Json, explanation: string): QuestionParts {
+  const rubric = str(raw.rubric);
+  const sample = str(pick(raw, ['sample', 'sampleAnswer', 'example'])) ?? '';
+  if (!rubric) reject('noRubric');
+  const maxChars = Math.min(STORY_LIMITS.freeTextChars, Math.max(50, int(raw.maxChars) ?? 800));
+  return {
+    kind: 'free-text',
+    correct: [],
+    build: () => ({
+      pub: { kind: 'free-text', maxChars },
+      key: {
+        kind: 'free-text',
+        rubric: (rubric as string).slice(0, 1000),
+        sample: sample.slice(0, 1000),
+        explanation,
+      },
+    }),
+  };
+}
+
+function parseWidgetValue(v: unknown): WidgetValue | undefined {
+  let value: unknown = v;
+  if (typeof v === 'string') {
+    try {
+      value = JSON.parse(v);
+    } catch {
+      return undefined;
+    }
+  }
+  const r = widgetValueSchema.safeParse(value);
+  return r.success ? r.data : undefined;
+}
+
+function widgetParts(raw: Json, explanation: string, warnings: string[], n: string): QuestionParts {
+  const source = rawText(pick(raw, ['html', 'markup', 'document']));
+  if (!source) return reject('noCheck');
+  const html = sanitizeAgentHtml(source);
+  if (utf8Bytes(html) > STORY_LIMITS.htmlBytes) return reject('noCheck');
+  const c = isObj(raw.check) ? raw.check : {};
+  const type = String(c.type ?? '').toLowerCase();
+  let check: WidgetCheck;
+  if (type === 'equals') {
+    const value = parseWidgetValue(c.value);
+    if (value === undefined || value === '') return reject('badCheck');
+    check = { type: 'equals', value };
+  } else if (type === 'range') {
+    const min = typeof c.min === 'number' ? c.min : Number(c.min);
+    const max = typeof c.max === 'number' ? c.max : Number(c.max);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) return reject('badCheck');
+    check = { type: 'range', min, max };
+  } else if (type === 'set') {
+    const value = parseWidgetValue(c.value);
+    if (!Array.isArray(value) || !value.length) return reject('badCheck');
+    const values = value.filter((x): x is string | number => typeof x !== 'boolean');
+    check = { type: 'set', values };
+  } else if (type === 'agent') {
+    const rubric = str(c.rubric) ?? str(raw.rubric);
+    if (!rubric) return reject('noCheck');
+    check = { type: 'agent', rubric: rubric.slice(0, 1000) };
+  } else return reject('noCheck');
+  const title = clipChars(
+    str(raw.title) ?? 'Widget',
+    STORY_LIMITS.htmlTitleChars,
+    `${n} title`,
+    warnings,
+  );
+  const instructions = str(raw.instructions);
+  return {
+    kind: 'interactive-html',
+    correct: [],
+    build: () => ({
+      pub: {
+        kind: 'interactive-html',
+        title,
+        html,
+        height: clampHeight(raw.height),
+        ...(instructions
+          ? {
+              instructions: clipChars(
+                instructions,
+                STORY_LIMITS.instructionsChars,
+                `${n} instructions`,
+                warnings,
+              ),
+            }
+          : {}),
+      },
+      key: { kind: 'interactive-html', check, explanation },
+    }),
+  };
+}
+
+/** A quiz illustration: a diagram (no highlights, no summary) or an html block; else none. */
+function illustrationOf(v: unknown, n: string, warnings: string[]) {
+  if (!isObj(v)) return undefined;
+  const type = inferType(v);
+  if (type !== 'diagram' && type !== 'html' && type !== 'playground') return undefined;
+  const inner: string[] = [];
+  const b = normalizeBlocks([type === 'playground' ? { ...v, type: 'html' } : v], 'catchUp');
+  inner.push(...b.warnings);
+  if (inner.length) warnings.push(`${n}: the illustration needed fixes.`);
+  const first = b.blocks[0];
+  if (first?.type === 'diagram') return { ...first, id: 'illustration', spec: strip(first.spec) };
+  if (first?.type === 'html') return { ...first, id: 'illustration' };
+  return undefined;
+}
+
+const QUIZ_LIST_KEYS = ['questions', 'quiz', 'items'];
+
+/**
+ * A quiz answer: 1-4 questions of the seven kinds (true/false becomes a two-option choice). Each
+ * question is split into its public part and its key; public ids come from content and the public
+ * lists are shuffled after the key was derived, so neither ids nor order give the answer away.
+ * Diagram questions and illustrations lose highlights and the summary; a `whyWrong` naming the
+ * correct option is dropped, a `whyHard` naming it replaced, and a concept overlapping the answer
+ * is marked hidden. Warnings and errors are fixed sentences with question numbers only.
+ */
+export function normalizeQuizAnswer(
+  raw: unknown,
+  context: StoryNormalizeContext,
+): NormalizeStoryResult<QuizDraft> {
+  const ctx = {
+    quiz: context.quiz ?? {
+      fallbackConcept: { key: 'chapter', label: 'This chapter' },
+      count: STORY_LIMITS.questionsPerQuiz,
+    },
+  };
+  const warnings: string[] = [];
+  const root = Array.isArray(raw) ? { questions: raw } : unwrap(raw, QUIZ_LIST_KEYS);
+  if (!root) return { ok: false, error: QUIZ_ERRORS.notObject, warnings };
+  const reasons: string[] = [];
+  type Built = {
+    parts: QuestionParts;
+    base: {
+      concept: Concept;
+      conceptHidden: boolean;
+      whyHard: string;
+      prompt: string;
+      illustration?: QuizQuestion['illustration'];
+    };
+  };
+  const built: Built[] = [];
+  let widgets = 0;
+  let diagrams = 0;
+  arr(pick(root, QUIZ_LIST_KEYS)).forEach((item, i) => {
+    const n = `Question ${i + 1}`;
+    try {
+      if (!isObj(item)) reject('noPrompt');
+      const q = item as Json;
+      const kindWord = String(q.kind ?? q.type ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_]+/g, '-');
+      const kind = QUIZ_KIND_SYNONYMS[kindWord] ?? QUIZ_KIND_SYNONYMS[kindWord.replace(/-/g, '')];
+      if (!kind) reject('kind');
+      const promptText = text(pick(q, ['prompt', 'question', 'text']));
+      if (!promptText) reject('noPrompt');
+      const explanationText = str(pick(q, ['explanation', 'why', 'reasoning']));
+      if (!explanationText) warnings.push(`${n}: had no explanation; used a default.`);
+      const explanation = clipChars(
+        explanationText ?? DEFAULT_EXPLANATION,
+        800,
+        `${n} explanation`,
+        warnings,
+      );
+      const local: string[] = [];
+      const parts =
+        kind === 'choice' || kind === 'truefalse'
+          ? choiceParts(q, explanation, n, local, kind === 'truefalse')
+          : kind === 'multi'
+            ? multiParts(q, explanation, n, local)
+            : kind === 'order'
+              ? orderParts(q, explanation)
+              : kind === 'match'
+                ? matchParts(q, explanation)
+                : kind === 'diagram-click'
+                  ? diagramParts(q, explanation, n, local)
+                  : kind === 'free-text'
+                    ? freeTextParts(q, explanation)
+                    : widgetParts(q, explanation, local, n);
+      if (parts.kind === 'interactive-html' && widgets >= 1) {
+        warnings.push(`${n}: dropped, a quiz has at most one interactive question.`);
+        return;
+      }
+      if (parts.kind === 'diagram-click' && diagrams >= 1) {
+        warnings.push(`${n}: dropped, a quiz has at most one diagram question.`);
+        return;
+      }
+      let concept = toConcept(q.concept);
+      if (!concept) {
+        concept = ctx.quiz.fallbackConcept;
+        warnings.push(`${n}: had no concept; used the chapter's.`);
+      }
+      let whyHard = str(pick(q, ['whyHard', 'why_hard', 'tricky', 'difficulty']));
+      if (!whyHard) {
+        whyHard = NEUTRAL_WHY_HARD;
+        warnings.push(`${n}: had no "why this is tricky"; used a default.`);
+      } else if (namesAny(whyHard, parts.correct)) {
+        whyHard = NEUTRAL_WHY_HARD;
+        warnings.push(`${n}: replaced a hint that gave the answer away.`);
+      }
+      whyHard = clipChars(whyHard, 160, `${n} hint`, warnings);
+      const label = concept.label;
+      const conceptHidden =
+        namesAny(label, parts.correct) || parts.correct.some((c) => namesAny(c, [label]));
+      const illustration = illustrationOf(q.illustration, n, local);
+      warnings.push(...local);
+      if (parts.kind === 'interactive-html') widgets++;
+      if (parts.kind === 'diagram-click') diagrams++;
+      built.push({
+        parts,
+        base: {
+          concept,
+          conceptHidden,
+          whyHard,
+          prompt: clipChars(promptText as string, 600, `${n} prompt`, warnings),
+          ...(illustration ? { illustration } : {}),
+        },
+      });
+    } catch (e) {
+      if (!(e instanceof QuizReject)) throw e;
+      reasons.push(`${n}: ${QUIZ_ERRORS.reasons[e.reason]}.`);
+    }
+  });
+  const max = Math.max(1, Math.min(STORY_LIMITS.questionsPerQuiz, ctx.quiz.count));
+  if (built.length > max) {
+    warnings.push(`Kept the first ${max} questions.`);
+    built.length = max;
+  }
+  if (!built.length)
+    return {
+      ok: false,
+      error: [QUIZ_ERRORS.none, ...reasons.slice(0, STORY_LIMITS.questionsPerQuiz)].join(' '),
+      warnings,
+    };
+  warnings.push(...reasons.map((r) => r.replace(/\.$/, '; dropped.')));
+  const questions: QuizQuestion[] = [];
+  const keys: Record<string, QuizKey> = {};
+  built.forEach((b, i) => {
+    const qid = `q${i + 1}`;
+    const { pub, key } = b.parts.build(qid);
+    questions.push({ id: qid, ...b.base, ...pub, attempts: [] } as unknown as QuizQuestion);
+    keys[qid] = key;
+  });
+  return { ok: true, value: { questions, keys }, warnings };
+}
+
+// ---- grading -------------------------------------------------------------------------------------
+
+export interface GradeDraft {
+  verdict: QuizVerdict;
+  score: number;
+  feedback: string;
+  blocks: DraftBlock[];
+  misconception?: string;
+}
+
+const VERDICT_SYNONYMS: Record<string, QuizVerdict> = {
+  correct: 'correct',
+  right: 'correct',
+  pass: 'correct',
+  passed: 'correct',
+  yes: 'correct',
+  partial: 'partial',
+  partially: 'partial',
+  'partially-correct': 'partial',
+  partly: 'partial',
+  incorrect: 'incorrect',
+  wrong: 'incorrect',
+  fail: 'incorrect',
+  failed: 'incorrect',
+  no: 'incorrect',
+};
+
+/** A grading answer: verdict, score (0..1), prose feedback (≤ 1200) + ≤ 2 diagram/snippet blocks. */
+export function normalizeGradeAnswer(
+  raw: unknown,
+  _ctx: StoryNormalizeContext,
+): NormalizeStoryResult<GradeDraft> {
+  const warnings: string[] = [];
+  const root = unwrap(raw, ['verdict', 'result', 'grade']);
+  if (!root) return { ok: false, error: GRADE_ERRORS.notObject, warnings };
+  const word = String(pick(root, ['verdict', 'result', 'grade']) ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  const verdict = VERDICT_SYNONYMS[word];
+  if (!verdict) return { ok: false, error: GRADE_ERRORS.verdict, warnings };
+  const scoreRaw = typeof root.score === 'number' ? root.score : Number(root.score);
+  const score = Number.isFinite(scoreRaw)
+    ? Math.min(1, Math.max(0, scoreRaw))
+    : verdict === 'correct'
+      ? 1
+      : verdict === 'partial'
+        ? 0.5
+        : 0;
+  const feedbackText = text(pick(root, ['feedback', 'explanation', 'comment']));
+  const { blocks: all } = normalizeBlocks(arr(root.blocks), 'answer');
+  const blocks = all.filter((b) => b.type === 'diagram' || b.type === 'snippet').slice(0, 2);
+  if (!feedbackText && !blocks.length) return { ok: false, error: GRADE_ERRORS.feedback, warnings };
+  const misconception = str(root.misconception);
+  return {
+    ok: true,
+    value: {
+      verdict,
+      score,
+      feedback: feedbackText ? clipAtParagraph(feedbackText, 1200) : '',
+      blocks,
+      ...(misconception
+        ? {
+            misconception: clipChars(
+              misconception,
+              STORY_LIMITS.misconceptionChars,
+              'Misconception',
+              warnings,
+            ),
+          }
+        : {}),
+    },
+    warnings,
+  };
 }

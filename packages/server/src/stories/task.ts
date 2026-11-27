@@ -3,7 +3,11 @@
  * offline mock read only this, so later mutations of the story never leak into a running job).
  */
 import {
+  answerText,
+  quizView,
   stripStoryForView,
+  type Concept,
+  type QuizQuestionView,
   type DetailLevel,
   type KnowledgeEntry,
   type Settings,
@@ -34,7 +38,36 @@ export type StoryTarget =
       variant?: 'different' | 'simpler';
     }
   | { purpose: 'story-followup'; chapterId: string; followUpId: string }
-  | { purpose: 'story-catchup'; chapterId: string; catchUpId: string };
+  | { purpose: 'story-catchup'; chapterId: string; catchUpId: string }
+  | { purpose: 'story-quiz'; chapterId: string; quizId: string; count: number; focus?: Concept }
+  | {
+      purpose: 'story-grade';
+      chapterId: string;
+      quizId: string;
+      questionId: string;
+      attemptId: string;
+    };
+
+/**
+ * What a grading run needs of the stored question: the public question, its rubric and sample
+ * (from the server-only key) and the learner's answer. Only the grading target's key is copied
+ * into a task; every other quiz is in the task as its view (no keys).
+ */
+export interface GradingContext {
+  question: QuizQuestionView;
+  rubric: string;
+  sample: string;
+  /** The learner's answer as text (free text, or the widget value as JSON). */
+  answer: string;
+}
+
+/** What a quiz-triggered catch-up quotes: never the key, the question may still be open. */
+export interface QuizCatchUpContext {
+  prompt: string;
+  /** The learner's last answer (answer labels for typed kinds). */
+  answer?: string;
+  misconception?: string;
+}
 
 /** An "Other" free-text answer the run should interpret (`inferences` with `otherOf`). */
 export interface OtherAnswer {
@@ -61,6 +94,60 @@ export interface StoryTask {
   calibrationQa: QaLine[];
   /** "Other" answers this run interprets. */
   otherAnswers: OtherAnswer[];
+  /** Grading runs only. */
+  grading?: GradingContext;
+  /** Quiz-triggered catch-ups only. */
+  quizCatchUp?: QuizCatchUpContext;
+}
+
+/** The stored question and attempt a grading run grades (with its key). */
+export function gradingContext(story: Story, target: StoryTarget): GradingContext | undefined {
+  if (target.purpose !== 'story-grade') return undefined;
+  const ch = story.chapters.find((c) => c.id === target.chapterId);
+  const quiz = ch?.quizzes.find((q) => q.id === target.quizId);
+  const question = quiz?.questions.find((q) => q.id === target.questionId);
+  const attempt = question?.attempts.find((a) => a.id === target.attemptId);
+  const key = question ? quiz?.keys[question.id] : undefined;
+  if (!ch || !quiz || !question || !attempt || !key) return undefined;
+  const rubric =
+    key.kind === 'free-text'
+      ? key.rubric
+      : key.kind === 'interactive-html' && key.check.type === 'agent'
+        ? key.check.rubric
+        : '';
+  const view = quizView(quiz, ch).questions.find((q) => q.id === question.id);
+  if (!view) return undefined;
+  return {
+    question: view,
+    rubric,
+    sample: key.kind === 'free-text' ? key.sample : '',
+    answer:
+      attempt.answer.kind === 'free-text'
+        ? attempt.answer.text
+        : answerText(question, attempt.answer, 4096),
+  };
+}
+
+/** The question a quiz-triggered catch-up is about (prompt, last answer, misconception). */
+export function quizCatchUpContext(
+  story: Story,
+  target: StoryTarget,
+): QuizCatchUpContext | undefined {
+  if (target.purpose !== 'story-catchup') return undefined;
+  const ch = story.chapters.find((c) => c.id === target.chapterId);
+  const cu = ch?.catchUps.find((c) => c.id === target.catchUpId);
+  if (!ch || !cu || cu.trigger !== 'quiz' || !cu.quizQuestionId) return undefined;
+  const [quizId, questionId] = cu.quizQuestionId.split('/');
+  const quiz = ch.quizzes.find((q) => q.id === quizId);
+  const question = quiz?.questions.find((q) => q.id === questionId);
+  if (!question)
+    return cu.misconception ? { prompt: '', misconception: cu.misconception } : undefined;
+  const last = question.attempts[question.attempts.length - 1];
+  return {
+    prompt: question.prompt,
+    ...(last ? { answer: answerText(question, last.answer) } : {}),
+    ...(cu.misconception ? { misconception: cu.misconception } : {}),
+  };
 }
 
 /** The "Other" answers a run should interpret (each is interpreted by the first run that sees it). */
@@ -113,6 +200,10 @@ export async function buildStoryTask(
     calibrationQa: calibrationQa(story),
     otherAnswers: otherAnswersFor(story, target),
   };
+  const grading = gradingContext(story, target);
+  if (grading) task.grading = grading;
+  const quizCatchUp = quizCatchUpContext(story, target);
+  if (quizCatchUp) task.quizCatchUp = quizCatchUp;
   if (opts.workspace && story.kind === 'code') {
     try {
       const scan = await opts.overview.get(opts.workspace);

@@ -9,7 +9,7 @@ import {
   hasContent,
   isRoundOpen,
   isRunPending,
-  type Chapter,
+  type ChapterView as Chapter,
   type StoryView,
 } from '@codesplainer/shared';
 import { BlockList } from '../../story/blocks/BlockList';

@@ -4,6 +4,8 @@ import {
   STORY_LIMITS,
   type KnowledgeEntry,
   type KnowledgeView,
+  type QuizAttempt,
+  type QuizQuestion,
   type UserProfile,
 } from '@codesplainer/shared';
 import { EventBus } from '../src/events';
@@ -149,6 +151,78 @@ describe('KnowledgeService', () => {
     expect(byKey(space, 'fresh')!.evidence[0]).toMatchObject({
       source: 'understood',
       chapterTitle: 'Chapter 1',
+    });
+    await space.knowledge.close();
+    await removeDir(dir);
+  });
+});
+
+describe('KnowledgeService.recordQuiz (FR-91)', () => {
+  const question = (label: string): QuizQuestion => ({
+    id: 'q1',
+    kind: 'choice',
+    concept: concept(label),
+    conceptHidden: false,
+    whyHard: 'Tricky.',
+    prompt: 'Which one?',
+    options: [
+      { id: 'a', label: 'yes' },
+      { id: 'b', label: 'no' },
+    ],
+    attempts: [],
+  });
+  const attempt = (verdict: 'correct' | 'incorrect' | 'partial', at: string): QuizAttempt => ({
+    id: `a-${at}`,
+    answer: { kind: 'choice', optionId: verdict === 'correct' ? 'a' : 'b' },
+    at,
+    recorded: false,
+    grading: {
+      status: 'graded',
+      result: {
+        verdict,
+        score: verdict === 'correct' ? 1 : 0,
+        feedback: [{ type: 'prose', id: 'f1', markdown: 'x' }],
+      },
+    },
+  });
+  it('creates an inferred idea entry, lowers inferred levels, keeps confirmed ones, one revision per call', async () => {
+    const { dir, space, service, events } = await setup();
+    const chapter = { title: 'Ch 1' };
+    service.recordQuiz(space, {
+      story,
+      chapter,
+      question: question('Hooks'),
+      attempts: [
+        attempt('incorrect', '2025-01-02T00:00:00.000Z'),
+        attempt('correct', '2025-01-03T00:00:00.000Z'),
+      ],
+    });
+    const hooks = byKey(space, 'hooks')!;
+    expect(hooks).toMatchObject({ status: 'inferred', level: 'idea', quiz: { state: 'passed' } });
+    expect(hooks.evidence.map((e) => [e.source, e.result, e.answer])).toEqual([
+      ['quiz', 'correct', 'yes'],
+      ['quiz', 'incorrect', 'no'],
+    ]);
+    expect(events).toHaveLength(1);
+    service.infer(space, [{ concept: concept('Effects'), level: 'expert', evidence: {} }]);
+    service.recordQuiz(space, {
+      story,
+      chapter,
+      question: question('Effects'),
+      attempts: [attempt('partial', '2025-01-04T00:00:00.000Z')],
+    });
+    expect(byKey(space, 'effects')).toMatchObject({ level: 'idea', quiz: { state: 'failed' } });
+    service.correct(space, story, concept('Refs'), 'expert');
+    service.recordQuiz(space, {
+      story,
+      chapter,
+      question: question('Refs'),
+      attempts: [attempt('incorrect', '2025-01-05T00:00:00.000Z')],
+    });
+    expect(byKey(space, 'refs')).toMatchObject({
+      level: 'expert',
+      status: 'confirmed',
+      quiz: { state: 'failed' },
     });
     await space.knowledge.close();
     await removeDir(dir);

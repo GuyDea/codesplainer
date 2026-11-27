@@ -73,6 +73,29 @@
  *  POST   /api/stories/:id/assumptions/:aid/confirm     -> StoryChangeSet  ("Yes, I know this")
  *  DELETE /api/stories/:id/catchups/:cuid               -> StoryChangeSet
  *
+ *  Control questions (answer keys never leave the server; see quiz.ts):
+ *  POST   /api/stories/:id/chapters/:cid/quizzes  CreateQuizBody -> StoryChangeSet
+ *                                                          ("Test my understanding"; `anotherOf` = "Try another
+ *                                                          question": one new question on the stored concept, and
+ *                                                          the source question is revealed in the same commit.
+ *                                                          409 while the chapter can't be used, a quiz is being
+ *                                                          written, or 5 quizzes with none evictable; anotherOf
+ *                                                          needs an answered source without a pending grading)
+ *  POST   /api/stories/:id/quizzes/:qid/questions/:qn/answer  QuizAnswerBody -> StoryChangeSet
+ *                                                          (400 malformed; 409 closed / grading pending / 3 graded
+ *                                                          attempts; an errored latest attempt is replaced)
+ *  POST   /api/stories/:id/quizzes/:qid/questions/:qn/reveal   -> StoryChangeSet  (also "Move on"; needs ≥ 1
+ *                                                          attempt of any status, 409 "Wait for the grading to
+ *                                                          finish." while the latest attempt is grading)
+ *  POST   /api/stories/:id/quizzes/:qid/questions/:qn/reexplain  StoryRunOptions -> StoryChangeSet
+ *                                                          (catch-up on the misconception; 409 without a wrong
+ *                                                          answer / at the cap)
+ *  Retrying a grading run (POST …/runs/:runId/retry) needs the question to be open (409 "This question is
+ *  closed.") and the errored attempt to be the latest. Raw output of a quiz or grading run is 409 while a
+ *  question it could give away is open or its concept is still secret. Secrets are per chapter: only that
+ *  question's quiz evidence is withheld from GET /api/knowledge; the same concept label can still reach the
+ *  profile through calibration, `explains` on mark understood, assumptions or quizzes of other chapters.
+ *
  *  Knowledge profile of the header's profile (every route needs `x-codesplainer-profile`):
  *  GET    /api/knowledge                                -> KnowledgeView
  *  POST   /api/knowledge/entries  KnowledgeEntryBody    -> KnowledgeEntry (manual; an existing key is updated)
@@ -100,6 +123,7 @@ import { DETAIL_LEVELS } from './kinds';
 import { levelSchema } from './knowledge';
 import { profileNameSchema, type UserProfile } from './profiles';
 import { effortSchema, providerIdSchema, type ProviderInfo } from './providers';
+import { quizAnswerSchema } from './quiz';
 import { STORY_KINDS, storyRunOptionsSchema, type StorySummary } from './story';
 import { STORY_LIMITS } from './story-limits';
 import type { Workspace } from './workspace';
@@ -360,3 +384,8 @@ export const listStoriesQuerySchema = z.object({
 export interface StoriesResponse {
   stories: StorySummary[];
 }
+
+// ---- control questions ----------------------------------------------------------------------------
+
+export const quizAnswerBodySchema = z.object({ answer: quizAnswerSchema });
+export type QuizAnswerBody = z.infer<typeof quizAnswerBodySchema>;

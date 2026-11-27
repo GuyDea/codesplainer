@@ -2,7 +2,7 @@
 import { ArrowRight, Check, RefreshCw, Undo2, Wand2 } from 'lucide-react';
 import {
   canUseChapter,
-  type Chapter,
+  type ChapterView as Chapter,
   type StoryChangeSet,
   type StoryView,
 } from '@codesplainer/shared';

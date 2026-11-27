@@ -1,6 +1,6 @@
 /** The questions asked about one chapter and their answers. */
 import { Trash2 } from 'lucide-react';
-import { isRunPending, type Chapter, type StoryView } from '@codesplainer/shared';
+import { isRunPending, type ChapterView as Chapter, type StoryView } from '@codesplainer/shared';
 import { BlockList } from '../../story/blocks/BlockList';
 import { deleteFollowUp, openCode, retryStoryRun, setAskDraft } from '../../store';
 import { Badge, IconButton } from '../../ui';

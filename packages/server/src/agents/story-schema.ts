@@ -151,3 +151,81 @@ const BLOCKS_ANSWER: Schema = object({
 
 export const FOLLOWUP_OUTPUT_SCHEMA: Schema = BLOCKS_ANSWER;
 export const CATCHUP_OUTPUT_SCHEMA: Schema = BLOCKS_ANSWER;
+
+const LABELLED = object({ id: str(), label: str('≤ 120 chars.') });
+
+export const QUIZ_OUTPUT_SCHEMA: Schema = object({
+  questions: list(
+    object({
+      kind: {
+        type: 'string',
+        enum: [
+          'choice',
+          'multi',
+          'truefalse',
+          'order',
+          'match',
+          'diagram-click',
+          'free-text',
+          'interactive-html',
+        ],
+      },
+      concept: CONCEPT_SCHEMA,
+      whyHard: str(
+        'Why this is the tricky part, ≤ 160 chars. Must not name or hint at the answer.',
+      ),
+      prompt: str('The question (markdown, ≤ 600 chars).'),
+      illustration: {
+        ...BLOCK_SCHEMA,
+        description:
+          'Optional diagram or html block shown with the question; type "prose" with empty fields when none.',
+      },
+      options: list(
+        object({
+          id: str(),
+          label: str('≤ 120 chars.'),
+          correct: { type: 'boolean' },
+          whyWrong: str(
+            'For a wrong option: why it is wrong, without naming or describing the right one. "" otherwise.',
+          ),
+        }),
+        'choice/multi/truefalse: the options; [] otherwise.',
+      ),
+      items: list(LABELLED, 'order: the items in the CORRECT order (the app shuffles them).'),
+      left: list(LABELLED, 'match: the left items.'),
+      right: list(
+        object({ id: str(), label: str('≤ 80 chars.'), matchesLeftId: str() }),
+        'match: the right items, each naming the left item it belongs to.',
+      ),
+      diagram: {
+        ...GRAPH_OUTPUT_SCHEMA,
+        description: 'diagram-click: the diagram (no highlights). Others: an empty diagram.',
+      },
+      correctNodeId: str('diagram-click: id of the correct box; "" otherwise.'),
+      rubric: str('free-text, or an "agent" widget check: what a correct answer must contain.'),
+      sample: str('free-text: a model answer.'),
+      html: str('interactive-html: the widget; it calls codesplainer.submit(value).'),
+      title: str('interactive-html: a short title.'),
+      instructions: str('interactive-html: one line of instructions.'),
+      height: { type: ['integer', 'null'] },
+      check: object({
+        type: { type: 'string', enum: ['equals', 'range', 'set', 'agent'] },
+        value: str('equals/set: the expected value as JSON text ("3", "[\\"a\\",\\"b\\"]").'),
+        min: { type: ['number', 'null'] },
+        max: { type: ['number', 'null'] },
+      }),
+      explanation: str('Why the answer is right (shown after the question closes), ≤ 800 chars.'),
+    }),
+    '1-4 questions.',
+  ),
+});
+
+export const GRADE_OUTPUT_SCHEMA: Schema = object({
+  verdict: { type: 'string', enum: ['correct', 'partial', 'incorrect'] },
+  score: { type: 'number', description: '0 to 1.' },
+  feedback: str(
+    'What is right or missing, ≤ 1200 chars. Never state, quote or paraphrase the expected answer, the rubric or the sample.',
+  ),
+  misconception: str('The misconception the answer shows in ≤ 200 chars, or "".'),
+  blocks: list(BLOCK_SCHEMA, '0-2 diagram or snippet blocks.'),
+});

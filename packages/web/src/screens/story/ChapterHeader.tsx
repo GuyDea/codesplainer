@@ -1,4 +1,4 @@
-import type { Assumption, Chapter } from '@codesplainer/shared';
+import type { Assumption, ChapterView as Chapter } from '@codesplainer/shared';
 import { formatRoute, routes } from '../../lib/router';
 import { AssumptionChips } from '../../story/AssumptionChip';
 

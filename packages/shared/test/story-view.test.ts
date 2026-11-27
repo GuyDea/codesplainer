@@ -11,10 +11,37 @@ import {
   type RunLocation,
   type Story,
 } from '../src';
-import { AT, chapter, followUp, prose, run, story } from './story-fixtures';
+import { AT, chapter, followUp, graded, prose, quiz, raw, run, story } from './story-fixtures';
 
 const session = { provider: 'mock' as const, id: 'sess' };
 const activity = [{ ts: AT, kind: 'status' as const, text: 'x' }];
+
+function quizWithGrading() {
+  const z = quiz([raw.choice(), raw.free()], {
+    id: 'qz1',
+    run: run({ id: 'quizrun', purpose: 'story-quiz', session, activity }),
+  });
+  const free = z.questions[1]!;
+  const gradeRun = run({ id: 'grade', purpose: 'story-grade', session, activity });
+  z.questions[1] = {
+    ...free,
+    attempts: [
+      graded({ kind: 'free-text', text: 'It imports it.' }, 'correct', {
+        id: 'att1',
+        grading: {
+          status: 'graded',
+          result: {
+            verdict: 'correct',
+            score: 1,
+            feedback: [{ type: 'prose', id: 'f1', markdown: 'Yes.' }],
+          },
+          run: gradeRun,
+        },
+      }),
+    ],
+  } as typeof free;
+  return z;
+}
 
 function fullStory(): Story {
   const recordRun = run({ id: 'record', session, activity });
@@ -45,7 +72,16 @@ function fullStory(): Story {
             run: run({ id: 'cu', purpose: 'story-catchup', session, activity, status: 'queued' }),
             blocks: undefined,
           },
+          {
+            id: 'cu2',
+            concept: { key: 'router', label: 'router' },
+            trigger: 'quiz',
+            quizQuestionId: 'q1',
+            run: run({ id: 'cu2', purpose: 'story-catchup', session, activity }),
+            blocks: [prose('Routers route.')],
+          },
         ],
+        quizzes: [quizWithGrading()],
       }),
     ],
   });
@@ -55,10 +91,26 @@ describe('mapRuns / findRun', () => {
   it('visits every run kind incl. records', () => {
     const seen: RunLocation['kind'][] = [];
     mapRuns(fullStory(), (_r, where) => void seen.push(where.kind));
-    expect(seen.sort()).toEqual(['catchUp', 'chapter', 'followUp', 'outline', 'record', 'round']);
+    expect([...new Set(seen)].sort()).toEqual([
+      'catchUp',
+      'chapter',
+      'followUp',
+      'grade',
+      'outline',
+      'quiz',
+      'record',
+      'round',
+    ]);
     expect(allRunIds(fullStory()).sort()).toEqual(
-      ['chapter', 'cu', 'fu', 'outline', 'record', 'round'].sort(),
+      ['chapter', 'cu', 'cu2', 'fu', 'grade', 'outline', 'quizrun', 'record', 'round'].sort(),
     );
+    expect(findRun(fullStory(), 'grade')?.where).toEqual({
+      kind: 'grade',
+      chapterId: 'c1',
+      quizId: 'qz1',
+      questionId: 'q2',
+      attemptId: 'att1',
+    });
   });
 
   it('findRun never returns a needsInput record', () => {
@@ -98,6 +150,8 @@ describe('stripStoryForExport', () => {
     expect(exp.chapters[0]?.run.error).toBe(NOT_FINISHED_WHEN_EXPORTED);
     expect(exp.chapters[0]?.catchUps[0]?.run.status).toBe('cancelled');
     expect(exp.chapters[0]?.quizzes).toEqual([]);
+    expect(exp.chapters[0]?.catchUps[1]?.quizQuestionId).toBeUndefined();
+    expect(exp.chapters[0]?.catchUps[1]?.blocks).toHaveLength(1);
     mapRuns(exp, (r) => {
       expect(r.session).toBeUndefined();
       expect(r.activity).toEqual([]);

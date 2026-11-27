@@ -7,6 +7,20 @@
 import {
   allRunIds,
   canUseChapter,
+  chapterSecretLabels,
+  conceptKey,
+  conceptSecret,
+  gradeTyped,
+  gradedAttempts,
+  isQuestionClosed,
+  latestChapterQuiz,
+  mapRuns,
+  revealOf,
+  typedFeedback,
+  type CreateQuizBody,
+  type Quiz,
+  type QuizAnswer,
+  type QuizAttempt,
   isRoundOpen,
   openRound,
   exportFileName,
@@ -55,6 +69,16 @@ import {
   startRound,
 } from './apply';
 import { lowerDetail, nextNotUnderstood } from './policy';
+import {
+  afterQuizChange,
+  closes,
+  flushQuizEvidence,
+  locateQuestion,
+  quizPending,
+  recordRemovedQuiz,
+  revealIfCapped,
+  touchQuiz,
+} from './quizzes';
 import type { StoryRunner } from './runner';
 
 /** General (non-code) stories ship with M4. */
@@ -533,6 +557,236 @@ export class StoryService {
     const concept = { key: a.key, label: a.label };
     const level = a.level;
     tx.afterCommit(() => this.deps.knowledge.confirmConcept(space, story, concept, level));
+    return tx.commit();
+  }
+
+  // ---- control questions (quizzes) ------------------------------------------------------------
+
+  private question(story: Story, quizId: string, questionId: string) {
+    const found = locateQuestion(story, quizId, questionId);
+    if (!found) throw notFound('Quiz');
+    const { chapter, quiz, question } = found;
+    if (!question) throw notFound('Question');
+    const key = quiz.keys[question.id];
+    if (!key) throw notFound('Question');
+    return { chapter, quiz, question, key };
+  }
+
+  /**
+   * The quiz to drop when a chapter has 5: never the latest 'chapter' quiz of the current version,
+   * a quiz with a pending run, or the "Try another" source. "Try another" quizzes and quizzes of
+   * older versions go first, then older chapter quizzes; finished quizzes before open ones;
+   * oldest first.
+   */
+  private evictable(chapter: Chapter, sourceQuizId?: string): Quiz | undefined {
+    const latest = latestChapterQuiz(
+      chapter.quizzes.filter((q) => q.chapterVersion === chapter.version),
+    );
+    const candidates = chapter.quizzes.filter(
+      (q) => q !== latest && !quizPending(q) && q.id !== sourceQuizId,
+    );
+    const rank = (q: Quiz) =>
+      (q.origin === 'another' || q.chapterVersion < chapter.version ? 0 : 2) +
+      (q.questions.every(isQuestionClosed) ? 0 : 1);
+    return candidates
+      .map((q, i) => ({ q, i, r: rank(q) }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)[0]?.q;
+  }
+
+  /** "Test my understanding" (or "Try another question" with `anotherOf`). */
+  createQuiz(
+    space: ProfileSpace,
+    id: string,
+    chapterId: string,
+    body: CreateQuizBody,
+  ): StoryChangeSet {
+    this.runner.assertOpen();
+    const story = this.get(space, id);
+    const ch = this.usable(story, chapterId);
+    if (ch.quizzes.some((q) => isRunPending(q.run)))
+      throw conflict('A quiz for this chapter is still being written.');
+    const { focus: wanted, anotherOf, count, ...opts } = body;
+    let source: ReturnType<StoryService['question']> | undefined;
+    if (anotherOf) {
+      source = this.question(story, anotherOf.quizId, anotherOf.questionId);
+      if (source.chapter !== ch) throw notFound('Question');
+      this.assertRevealable(source.question);
+    }
+    let evict: Quiz | undefined;
+    if (ch.quizzes.length >= STORY_LIMITS.quizzesPerChapter) {
+      evict = this.evictable(ch, source?.quiz.id);
+      if (!evict) throw conflict('Finish the running quiz first.');
+    }
+    const knowledge = this.deps.knowledge;
+    const tx = this.runner.begin(story);
+    if (evict) {
+      const gone = evict;
+      recordRemovedQuiz(tx, knowledge, story, ch, gone);
+      ch.quizzes = ch.quizzes.filter((q) => q !== gone);
+      for (const c of ch.catchUps)
+        if (c.quizQuestionId?.startsWith(`${gone.id}/`)) delete c.quizQuestionId;
+      const runIds: string[] = [];
+      mapRuns(
+        {
+          outline: { run: null },
+          calibration: { rounds: [] },
+          chapters: [{ ...ch, quizzes: [gone] }],
+        },
+        (r) => {
+          if (r.purpose === 'story-quiz' || r.purpose === 'story-grade') runIds.push(r.id);
+        },
+      );
+      for (const runId of runIds) tx.afterCommit(() => tx.space.runs.delete(runId));
+    }
+    if (source) {
+      // "Try another question" shows this question's answer (like Move on) and asks a new one.
+      source.question.revealed = revealOf(source.key);
+    }
+    const focus = source
+      ? source.question.concept
+      : wanted
+        ? { key: conceptKey(wanted.key || wanted.label), label: wanted.label }
+        : undefined;
+    const run = newRun('story-quiz', runDefaults(story));
+    this.runner.applyOptions(run, opts);
+    const quiz: Quiz = {
+      id: newId(),
+      run,
+      ...(focus ? { focus } : {}),
+      chapterVersion: ch.version,
+      questions: [],
+      origin: source ? 'another' : 'chapter',
+      keys: {},
+      ...(source ? { count: 1 } : count ? { count } : {}),
+    };
+    ch.quizzes.push(quiz);
+    tx.enqueue(run, 'user');
+    flushQuizEvidence(tx, knowledge, story, ch);
+    touchQuiz(tx, ch);
+    return tx.commit();
+  }
+
+  /** Reveal / Move on / Try another: needs an attempt and no grading in progress. */
+  private assertRevealable(question: { attempts: QuizAttempt[] }): void {
+    const last = question.attempts[question.attempts.length - 1];
+    if (!last) throw conflict('Answer the question first.');
+    if (last.grading.status === 'grading') throw conflict('Wait for the grading to finish.');
+  }
+
+  /**
+   * Answer a question. Typed kinds are graded here (non-revealing feedback while attempts
+   * remain); free text and agent-checked widgets start a grading run. An errored latest attempt
+   * is replaced, so a question never has more than 3 attempts.
+   */
+  answer(
+    space: ProfileSpace,
+    id: string,
+    quizId: string,
+    questionId: string,
+    answer: QuizAnswer,
+  ): StoryChangeSet {
+    this.runner.assertOpen();
+    const story = this.get(space, id);
+    const { chapter, quiz, question, key } = this.question(story, quizId, questionId);
+    if (isQuestionClosed(question)) throw conflict('This question is closed.');
+    const last = question.attempts[question.attempts.length - 1];
+    if (last?.grading.status === 'grading') throw conflict('Wait for the grading to finish.');
+    if (gradedAttempts(question) >= STORY_LIMITS.attemptsPerQuestion)
+      throw conflict('No attempts left for this question.');
+    const grade = gradeTyped(question, key, answer);
+    if ('error' in grade) throw badRequest(grade.error);
+    const knowledge = this.deps.knowledge;
+    const tx = this.runner.begin(story);
+    const base = { id: newId(), answer, at: nowIso(), recorded: false };
+    let attempt: QuizAttempt;
+    let gradingRun: ReturnType<typeof newRun> | undefined;
+    if ('agent' in grade) {
+      gradingRun = newRun('story-grade', runDefaults(story));
+      attempt = { ...base, grading: { status: 'grading', run: gradingRun } };
+    } else {
+      const closing = closes(question, grade.verdict);
+      const hideConcept = conceptSecret(question, quiz, chapter);
+      const feedback = typedFeedback(
+        question,
+        key,
+        answer,
+        grade.verdict,
+        closing,
+        hideConcept,
+        hideConcept ? chapterSecretLabels(question, quiz, chapter) : [],
+      );
+      attempt = {
+        ...base,
+        grading: {
+          status: 'graded',
+          result: { verdict: grade.verdict, score: grade.score, feedback },
+        },
+      };
+    }
+    if (last?.grading.status === 'error') {
+      const old = last.grading.run.id;
+      question.attempts[question.attempts.length - 1] = attempt;
+      tx.afterCommit(() => tx.space.runs.delete(old));
+    } else question.attempts.push(attempt);
+    if (gradingRun) tx.enqueue(gradingRun, 'user');
+    else revealIfCapped(quiz, question);
+    afterQuizChange(tx, knowledge, story, chapter);
+    return tx.commit();
+  }
+
+  /** Show the answer (also "Move on"): the only path that exposes key data, for this question only. */
+  reveal(space: ProfileSpace, id: string, quizId: string, questionId: string): StoryChangeSet {
+    const story = this.get(space, id);
+    const { chapter, question, key } = this.question(story, quizId, questionId);
+    this.assertRevealable(question);
+    if (isQuestionClosed(question)) return this.runner.snapshot(story);
+    const tx = this.runner.begin(story);
+    question.revealed = revealOf(key);
+    afterQuizChange(tx, this.deps.knowledge, story, chapter);
+    return tx.commit();
+  }
+
+  /** "Re-explain differently": a catch-up aimed at the misconception of the last wrong answer. */
+  reexplain(
+    space: ProfileSpace,
+    id: string,
+    quizId: string,
+    questionId: string,
+    opts: StoryRunOptions,
+  ): StoryChangeSet {
+    this.runner.assertOpen();
+    const story = this.get(space, id);
+    const { chapter, quiz, question } = this.question(story, quizId, questionId);
+    this.usable(story, chapter.id);
+    const wrong = [...question.attempts]
+      .reverse()
+      .find((a) => a.grading.status === 'graded' && a.grading.result.verdict !== 'correct');
+    if (!wrong || wrong.grading.status !== 'graded')
+      throw conflict('There is no wrong answer to re-explain yet.');
+    const own = chapter.catchUps.filter((c) => c.trigger === 'quiz').length;
+    if (
+      own >= STORY_LIMITS.quizCatchUpsPerChapter ||
+      chapter.catchUps.length >= STORY_LIMITS.catchUpsPerChapter
+    )
+      throw conflict(
+        `This chapter already has ${STORY_LIMITS.quizCatchUpsPerChapter} re-explanations. Delete one to add another.`,
+      );
+    const tx = this.runner.begin(story);
+    const run = newRun('story-catchup', runDefaults(story));
+    this.runner.applyOptions(run, opts);
+    const misconception = wrong.grading.result.misconception;
+    const unit = {
+      id: newId(),
+      concept: question.concept,
+      trigger: 'quiz' as const,
+      ...(misconception ? { misconception } : {}),
+      quizQuestionId: `${quiz.id}/${question.id}`,
+      run,
+    };
+    chapter.catchUps.push(unit);
+    tx.touch({ kind: 'catchUp', chapterId: chapter.id, id: unit.id });
+    tx.enqueue(run, 'user');
+    touchQuiz(tx, chapter);
     return tx.commit();
   }
 

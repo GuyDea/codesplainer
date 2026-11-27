@@ -1,6 +1,6 @@
 /** Highlighted "Catch-up: X" sections at the top of a chapter (after "I don't actually know this"). */
 import { Trash2 } from 'lucide-react';
-import { isRunPending, type Chapter, type StoryView } from '@codesplainer/shared';
+import { isRunPending, type ChapterView as Chapter, type StoryView } from '@codesplainer/shared';
 import { BlockList } from '../../story/blocks/BlockList';
 import { deleteCatchUp, openCode, retryStoryRun, setAskDraft } from '../../store';
 import { IconButton } from '../../ui';

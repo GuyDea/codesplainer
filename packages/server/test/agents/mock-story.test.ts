@@ -4,7 +4,9 @@ import {
   normalizeCalibrationAnswer,
   normalizeChapterAnswer,
   normalizeFollowUpAnswer,
+  normalizeGradeAnswer,
   normalizeOutline,
+  normalizeQuizAnswer,
   type CalibrationRound,
   type Story,
   type WorkspaceOverview,
@@ -358,5 +360,113 @@ describe('mock calibration', () => {
     if (!n.ok || n.value.status !== 'content') return;
     expect(n.value.content.blocks.map((b) => b.type)).toEqual(['prose', 'diagram']);
     expect(n.value.explains).toEqual([{ key: 'version-control', label: 'Git' }]);
+  });
+});
+
+describe('mock quizzes and grading (M3)', () => {
+  const qctx = {
+    kind: 'code' as const,
+    quiz: { fallbackConcept: { key: 'c', label: 'C' }, count: 4 },
+  };
+  const quizRun = (id: string) => run({ id, purpose: 'story-quiz', status: 'running' });
+  async function quizzes() {
+    const ch = chapter({ id: 'c1', title: 'The big picture' });
+    const out: {
+      kinds: string[];
+      value: NonNullable<ReturnType<typeof normalizeQuizAnswer> & { ok: true }>['value'];
+    }[] = [];
+    const quizList: Story['chapters'][number]['quizzes'] = [];
+    for (let i = 0; i < 3; i++) {
+      quizList.push({
+        id: `z${i}`,
+        run: quizRun(`zr${i}`),
+        chapterVersion: 1,
+        origin: 'chapter',
+        questions: [],
+        keys: {},
+      });
+      const s = story({ chapters: [{ ...ch, quizzes: [...quizList] }] });
+      const r = await mock.run(
+        request(s, { purpose: 'story-quiz', chapterId: 'c1', quizId: `z${i}`, count: 4 }),
+      );
+      const n = normalizeQuizAnswer(r.output, qctx);
+      expect(n.ok, n.ok ? '' : n.error).toBe(true);
+      if (!n.ok) throw new Error(n.error);
+      // Fixed warnings only (no "dropped" questions, no giveaway replacements).
+      expect(n.warnings.filter((w) => /dropped|gave the answer/.test(w))).toEqual([]);
+      out.push({ kinds: n.value.questions.map((q) => q.kind), value: n.value });
+    }
+    return out;
+  }
+  it('three rotating quizzes cover all seven kinds (AC 54)', async () => {
+    const [q1, q2, q3] = await quizzes();
+    expect(q1!.kinds).toEqual(['choice', 'order', 'interactive-html']);
+    expect(q2!.kinds).toEqual(['multi', 'match', 'diagram-click']);
+    expect(q3!.kinds).toEqual(['free-text', 'choice']);
+    // Distractor whyWrong texts survive the giveaway filter (R2#4).
+    const key = q1!.value.keys.q1!;
+    expect(key.kind === 'choice' && Object.keys(key.whyWrong).length).toBeGreaterThanOrEqual(2);
+    // The widget reports through codesplainer.submit and contains no answer.
+    const widget = q1!.value.questions[2]!;
+    const wkey = q1!.value.keys.q3!;
+    expect(widget.kind === 'interactive-html' && widget.html).toContain('codesplainer.submit(');
+    expect(wkey.kind === 'interactive-html' && wkey.check.type).toBe('equals');
+    // The diagram question has no highlight and no summary.
+    const d = q2!.value.questions[2]!;
+    expect(d.kind === 'diagram-click' && d.spec.nodes.some((n) => n.highlight)).toBe(false);
+  });
+  it('try another: one choice question on the focus', async () => {
+    const s = story({ chapters: [chapter({ id: 'c1' })] });
+    const focus = { key: 'module-connections', label: 'Module connections' };
+    const r = await mock.run(
+      request(s, { purpose: 'story-quiz', chapterId: 'c1', quizId: 'z', count: 1, focus }),
+    );
+    const n = normalizeQuizAnswer(r.output, qctx);
+    expect(n.ok && n.value.questions.map((q) => [q.kind, q.concept.key])).toEqual([
+      ['choice', 'module-connections'],
+    ]);
+  });
+  it('grading: keyword → correct, ≥ 20 chars → partial, else incorrect with the misconception', async () => {
+    const s = story({ chapters: [chapter({ id: 'c1' })] });
+    const target = {
+      purpose: 'story-grade' as const,
+      chapterId: 'c1',
+      quizId: 'z',
+      questionId: 'q1',
+      attemptId: 'a',
+    };
+    const grade = async (answer: string) => {
+      const r = await mock.run(
+        request(s, target, undefined, {
+          grading: {
+            question: {
+              id: 'q1',
+              kind: 'free-text',
+              maxChars: 600,
+              prompt: 'How?',
+              concept: { key: 'm', label: 'M' },
+              attempts: [],
+            },
+            rubric: 'mentions import or dependency',
+            sample: 'It imports it.',
+            answer,
+          },
+        }),
+      );
+      const n = normalizeGradeAnswer(r.output, ctx);
+      if (!n.ok) throw new Error(n.error);
+      return n.value;
+    };
+    expect(await grade('It imports the other file.')).toMatchObject({
+      verdict: 'correct',
+      score: 1,
+    });
+    const partial = await grade('It somehow uses the other file.');
+    expect(partial.verdict).toBe('partial');
+    expect(partial.feedback).not.toMatch(/import|depend/i);
+    expect(await grade('Files.')).toMatchObject({
+      verdict: 'incorrect',
+      misconception: 'Confuses files with modules',
+    });
   });
 });

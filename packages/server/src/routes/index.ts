@@ -10,6 +10,7 @@ import { registerImportRoutes } from './import';
 import { registerKnowledgeRoutes } from './knowledge';
 import { registerProfileRoutes } from './profiles';
 import { registerProviderRoutes } from './providers';
+import { registerQuizRoutes } from './quizzes';
 import { registerSettingsRoutes } from './settings';
 import { registerStoryRoutes } from './stories';
 import { registerStoryRunRoutes } from './story-runs';
@@ -28,5 +29,6 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext): void {
   registerProfileRoutes(app, ctx);
   registerStoryRoutes(app, ctx);
   registerStoryRunRoutes(app, ctx);
+  registerQuizRoutes(app, ctx);
   registerKnowledgeRoutes(app, ctx);
 }

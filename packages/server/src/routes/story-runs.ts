@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { storyRetryBodySchema, type RawOutputResponse } from '@codesplainer/shared';
 import type { AppContext } from '../context';
 import { requireProfile } from '../http/profile';
+import { HttpError } from '../errors';
 import { parseWith } from '../http/validate';
+import { QUIZ_RAW_LOCKED, rawAccess } from '../stories/policy';
 
 type RunParams = { Params: { id: string; runId: string } };
 
@@ -27,6 +29,8 @@ export function registerStoryRunRoutes(app: FastifyInstance, ctx: AppContext): v
       const space = requireProfile(request, ctx);
       const story = ctx.stories.get(space, request.params.id);
       const { run } = ctx.storyRunner.runOf(story, request.params.runId);
+      // Quiz and grading raw text holds the intended answers / the grader's view of the rubric.
+      if (rawAccess(story, run.id) !== 'ok') throw new HttpError(409, 'conflict', QUIZ_RAW_LOCKED);
       return { text: await space.runs.read(run.id) };
     },
   );

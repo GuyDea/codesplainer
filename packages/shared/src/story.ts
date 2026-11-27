@@ -1,15 +1,14 @@
 import { z } from 'zod';
-import {
-  activityItemSchema,
-  agentSessionSchema,
-  usageSchema,
-  type ActivityItem,
-} from './conversation';
+import type { ActivityItem } from './conversation';
 import { DETAIL_LEVELS } from './kinds';
 import { ASSUMPTION_CLASSES, conceptSchema, levelSchema } from './knowledge';
-import { effortSchema, providerIdSchema } from './providers';
+import { providerIdSchema } from './providers';
+import { catchUpView, isQuestionClosed, quizSchema, quizView, type QuizView } from './quiz';
 import { blockListSchema } from './story-blocks';
 import { STORY_LIMITS } from './story-limits';
+import { isRunPending, storyRunSchema, type StoryRun } from './story-run';
+
+export * from './story-run';
 
 /**
  * Story mode: one question turned into a guided, chapter-by-chapter lesson. A story is owned by a
@@ -21,77 +20,6 @@ import { STORY_LIMITS } from './story-limits';
  * a cross-field check exists twice: a plain `xxxObject` and a refined `xxxSchema`. Variants are
  * always derived from the plain object and get the same named check again.
  */
-
-// ---------------------------------------------------------------------------------------------
-// Runs
-// ---------------------------------------------------------------------------------------------
-
-export const STORY_PURPOSES = [
-  'story-calibration',
-  'story-outline',
-  'story-chapter',
-  'story-followup',
-  'story-catchup',
-  'story-quiz',
-  'story-grade',
-] as const;
-export type StoryPurpose = (typeof STORY_PURPOSES)[number];
-
-/**
- * 'idle' = not started (chapters only). Named 'idle', not 'pending', because `isPending()` already
- * means queued|running.
- */
-export const STORY_RUN_STATUSES = [
-  'idle',
-  'queued',
-  'running',
-  'done',
-  'error',
-  'cancelled',
-] as const;
-export type StoryRunStatus = (typeof STORY_RUN_STATUSES)[number];
-
-export const RUN_PRIORITIES = ['user', 'prefetch'] as const;
-export type RunPriority = (typeof RUN_PRIORITIES)[number];
-
-export const storyRunSchema = z.object({
-  /** Unique across the server; the job key is `${id}#${attempt}`. */
-  id: z.string().min(1),
-  purpose: z.enum(STORY_PURPOSES),
-  status: z.enum(STORY_RUN_STATUSES),
-  /** 0 while idle, ≥ 1 once enqueued. */
-  attempt: z.number().int().nonnegative().default(0),
-  provider: providerIdSchema,
-  model: z.string().optional(),
-  detail: z.enum(DETAIL_LEVELS),
-  effort: z.string().optional(),
-  fast: z.boolean().optional(),
-  error: z.string().optional(),
-  warnings: z.array(z.string()).default([]),
-  createdAt: z.string(),
-  startedAt: z.string().optional(),
-  completedAt: z.string().optional(),
-  /** Set on every enqueue: "queued for" is measured from here, not from createdAt. */
-  queuedAt: z.string().optional(),
-  priority: z.enum(RUN_PRIORITIES).optional(),
-  usage: usageSchema.optional(),
-  session: agentSessionSchema.optional(),
-  activity: z.array(activityItemSchema).default([]),
-});
-export type StoryRun = z.infer<typeof storyRunSchema>;
-
-export const isRunPending = (r: { status: StoryRunStatus }): boolean =>
-  r.status === 'queued' || r.status === 'running';
-
-/** Per-request overrides of the story's run defaults. */
-export const storyRunOptionsSchema = z.object({
-  provider: providerIdSchema.optional(),
-  model: z.string().max(200).optional(),
-  detail: z.enum(DETAIL_LEVELS).optional(),
-  effort: effortSchema.optional(),
-  fast: z.boolean().optional(),
-});
-export type StoryRunOptions = z.infer<typeof storyRunOptionsSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Calibration and assumptions (schemas complete from M1; the flows arrive with M2)
@@ -198,10 +126,6 @@ export const catchUpSchema = z.object({
 });
 export type CatchUp = z.infer<typeof catchUpSchema>;
 
-/** Quizzes arrive with M3; until then the list is always empty (and stays valid when widened). */
-export const quizPlaceholderSchema = z.never();
-export type StoryQuizView = never;
-
 export const chapterObject = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(STORY_LIMITS.chapterTitleChars),
@@ -222,7 +146,7 @@ export const chapterObject = z.object({
   verifiedAt: z.string().optional(),
   followUps: z.array(followUpSchema).max(STORY_LIMITS.followUpsPerChapter).default([]),
   catchUps: z.array(catchUpSchema).max(STORY_LIMITS.catchUpsPerChapter).default([]),
-  quizzes: z.array(quizPlaceholderSchema).max(STORY_LIMITS.quizzesPerChapter).default([]),
+  quizzes: z.array(quizSchema).max(STORY_LIMITS.quizzesPerChapter).default([]),
 });
 export const chapterSchema = chapterObject;
 export type Chapter = z.infer<typeof chapterSchema>;
@@ -305,10 +229,15 @@ export const storyHeadSchema = storyObject
   .superRefine(kindMatchesWorkspace);
 export type StoryHead = z.infer<typeof storyHeadSchema>;
 
-/** What clients receive: sessions removed everywhere, activity empty (or the live log). */
-export type StoryView = Story;
+/**
+ * What clients receive: sessions removed everywhere, activity empty (or the live log), quiz keys
+ * removed and secret hints hidden (`quizView`, `catchUpView`).
+ */
+export type ChapterView = Omit<Chapter, 'quizzes'> & { quizzes: QuizView[] };
+export type StoryView = Omit<Story, 'chapters'> & { chapters: ChapterView[] };
 export type FollowUpView = FollowUp;
 export type CatchUpView = CatchUp;
+export type { QuizView };
 
 // ---------------------------------------------------------------------------------------------
 // Status helpers
@@ -407,9 +336,12 @@ export type RunLocation =
   | { kind: 'chapter'; chapterId: string }
   | { kind: 'record'; chapterId: string }
   | { kind: 'followUp'; chapterId: string; id: string }
-  | { kind: 'catchUp'; chapterId: string; id: string };
+  | { kind: 'catchUp'; chapterId: string; id: string }
+  | { kind: 'quiz'; chapterId: string; quizId: string }
+  | { kind: 'grade'; chapterId: string; quizId: string; questionId: string; attemptId: string };
 
 type RunHost = { run: StoryRun };
+type AttemptLike = { id: string; grading: { status: string; run?: StoryRun } };
 type StoryLike = {
   outline: { run: StoryRun | null };
   calibration: { rounds: (RunHost & { id: string })[] };
@@ -419,6 +351,7 @@ type StoryLike = {
     needsInput?: RunHost;
     followUps?: (RunHost & { id: string })[];
     catchUps?: (RunHost & { id: string })[];
+    quizzes?: (RunHost & { id: string; questions: { id: string; attempts: AttemptLike[] }[] })[];
   }[];
 };
 
@@ -447,6 +380,23 @@ export function mapRuns(
     if (includeRecords && ch.needsInput) visit(ch.needsInput, { kind: 'record', chapterId: ch.id });
     for (const f of ch.followUps ?? []) visit(f, { kind: 'followUp', chapterId: ch.id, id: f.id });
     for (const c of ch.catchUps ?? []) visit(c, { kind: 'catchUp', chapterId: ch.id, id: c.id });
+    for (const quiz of ch.quizzes ?? []) {
+      visit(quiz, { kind: 'quiz', chapterId: ch.id, quizId: quiz.id });
+      for (const q of quiz.questions)
+        for (const a of q.attempts) {
+          // Grading and errored attempts have a run; agent-graded attempts keep theirs.
+          const run = a.grading.run;
+          if (!run) continue;
+          const next = fn(run, {
+            kind: 'grade',
+            chapterId: ch.id,
+            quizId: quiz.id,
+            questionId: q.id,
+            attemptId: a.id,
+          });
+          if (next) a.grading.run = next;
+        }
+    }
   }
 }
 
@@ -483,14 +433,11 @@ function stripRun(run: StoryRun, activity?: ActivityItem[]): StoryRun {
   return copy;
 }
 
-/** Placeholder until M3: quizzes are always empty. */
-export const quizView = <T>(quiz: T): T => quiz;
-/** Placeholder until M3: catch-ups are shown as stored. */
-export const catchUpView = (catchUp: CatchUp): CatchUpView => catchUp;
-
 /**
  * The client view: no sessions on any run, activity empty unless a live log is given for a
- * pending run. Every outbound path (responses, SSE, mutation results) uses this.
+ * pending run, no quiz keys, and every hint that could give an open question away hidden
+ * (`quizView`, `catchUpView` over the stored chapter). Every outbound path (responses, SSE,
+ * mutation results, agent task snapshots) uses this.
  */
 export function stripStoryForView(
   story: Story,
@@ -500,8 +447,14 @@ export function stripStoryForView(
   mapRuns(copy, (run) =>
     stripRun(run, isRunPending(run) ? opts.liveActivity?.(run.id) : undefined),
   );
-  for (const ch of copy.chapters) ch.catchUps = ch.catchUps.map(catchUpView);
-  return copy;
+  return {
+    ...copy,
+    chapters: copy.chapters.map((ch) => ({
+      ...ch,
+      catchUps: ch.catchUps.map((c) => catchUpView(c, ch)),
+      quizzes: ch.quizzes.map((q) => quizView(q, ch)),
+    })),
+  };
 }
 
 export const NOT_FINISHED_WHEN_EXPORTED = 'Not finished when exported.';
@@ -517,7 +470,11 @@ export function stripStoryForExport(story: Story): StoryExport {
     }
     return next;
   });
-  for (const ch of copy.chapters) ch.quizzes = [];
+  for (const ch of copy.chapters) {
+    // No answer key ever leaves in a file; the history of a quiz-triggered catch-up stays.
+    ch.quizzes = [];
+    for (const c of ch.catchUps) delete c.quizQuestionId;
+  }
   delete copy.profileId;
   return copy as StoryExport;
 }
@@ -547,7 +504,7 @@ export interface StorySummary {
   status: StorySummaryStatus;
 }
 
-export function summarizeStory(story: Story): StorySummary {
+export function summarizeStory(story: StoryView): StorySummary {
   let runningCount = 0;
   mapRuns(story, (run) => void (isRunPending(run) && runningCount++), { includeRecords: false });
   const chapters = story.chapters;
@@ -588,7 +545,8 @@ export type StoryChange =
   | { kind: 'head'; head: StoryHead }
   | { kind: 'content'; chapterId: string; version: number; content: ChapterContent | null }
   | { kind: 'followUp'; chapterId: string; followUp: FollowUpView }
-  | { kind: 'catchUp'; chapterId: string; catchUp: CatchUpView };
+  | { kind: 'catchUp'; chapterId: string; catchUp: CatchUpView }
+  | { kind: 'quiz'; chapterId: string; quiz: QuizView };
 
 export interface StoryChangeSet {
   profileId: string;
@@ -601,9 +559,12 @@ export interface StoryChangeSet {
 export type UnitRef =
   | { kind: 'content'; chapterId: string }
   | { kind: 'followUp'; chapterId: string; id: string }
-  | { kind: 'catchUp'; chapterId: string; id: string };
+  | { kind: 'catchUp'; chapterId: string; id: string }
+  | { kind: 'quiz'; chapterId: string; id: string };
 
-export function storyHeadOf(view: StoryView): StoryHead {
+export function storyHeadOf(
+  view: Pick<StoryView, 'chapters'> & Omit<Story, 'chapters'>,
+): StoryHead {
   const { chapters, ...rest } = view;
   return {
     ...rest,
@@ -613,7 +574,7 @@ export function storyHeadOf(view: StoryView): StoryHead {
         ...head,
         followUpIds: followUps.map((f) => f.id),
         catchUpIds: catchUps.map((u) => u.id),
-        quizIds: (quizzes as { id: string }[]).map((q) => q.id),
+        quizIds: quizzes.map((q) => q.id),
       };
     }),
   };
@@ -639,9 +600,12 @@ export function changeSetOf(view: StoryView, touched: UnitRef[]): StoryChangeSet
     else if (t.kind === 'followUp') {
       const followUp = ch.followUps.find((f) => f.id === t.id);
       if (followUp) changes.push({ kind: 'followUp', chapterId: ch.id, followUp });
-    } else {
+    } else if (t.kind === 'catchUp') {
       const catchUp = ch.catchUps.find((c) => c.id === t.id);
       if (catchUp) changes.push({ kind: 'catchUp', chapterId: ch.id, catchUp });
+    } else {
+      const quiz = ch.quizzes.find((q) => q.id === t.id);
+      if (quiz) changes.push({ kind: 'quiz', chapterId: ch.id, quiz });
     }
   }
   return { profileId: view.profileId, storyId: view.id, revision: view.revision, changes };
@@ -654,6 +618,7 @@ export function storyToChanges(view: StoryView): StoryChangeSet {
     touched.push({ kind: 'content', chapterId: c.id });
     for (const f of c.followUps) touched.push({ kind: 'followUp', chapterId: c.id, id: f.id });
     for (const u of c.catchUps) touched.push({ kind: 'catchUp', chapterId: c.id, id: u.id });
+    for (const q of c.quizzes) touched.push({ kind: 'quiz', chapterId: c.id, id: q.id });
   }
   return changeSetOf(view, touched);
 }
@@ -673,17 +638,19 @@ export function applyStoryChanges(prev: StoryView | null, set: StoryChangeSet): 
   const content = new Map<string, ChapterContent | null>();
   const followUps = new Map<string, FollowUpView>();
   const catchUps = new Map<string, CatchUpView>();
+  const quizzes = new Map<string, QuizView>();
   for (const c of set.changes) {
     if (c.kind === 'content') content.set(c.chapterId, c.content);
     else if (c.kind === 'followUp') followUps.set(c.followUp.id, c.followUp);
     else if (c.kind === 'catchUp') catchUps.set(c.catchUp.id, c.catchUp);
+    else if (c.kind === 'quiz') quizzes.set(c.quiz.id, c.quiz);
   }
   const prevChapters = new Map((prev?.chapters ?? []).map((c) => [c.id, c]));
   const { chapters, ...rest } = head;
   return {
     ...rest,
     chapters: chapters.map((h) => {
-      const { followUpIds, catchUpIds, quizIds: _q, ...chapterHead } = h;
+      const { followUpIds, catchUpIds, quizIds, ...chapterHead } = h;
       const old = prevChapters.get(h.id);
       const nextContent = content.has(h.id) ? content.get(h.id) : old?.content;
       const pick = <T extends { id: string }>(ids: string[], fresh: Map<string, T>, olds: T[]) => {
@@ -698,7 +665,7 @@ export function applyStoryChanges(prev: StoryView | null, set: StoryChangeSet): 
         ...(nextContent ? { content: nextContent } : {}),
         followUps: pick(followUpIds, followUps, old?.followUps ?? []),
         catchUps: pick(catchUpIds, catchUps, old?.catchUps ?? []),
-        quizzes: [],
+        quizzes: pick(quizIds, quizzes, old?.quizzes ?? []),
       };
     }),
   };
@@ -716,5 +683,15 @@ export function checkUnitInvariants(story: Story): void {
     for (const c of ch.catchUps)
       if (c.blocks && c.run.status !== 'done')
         throw new Error(`Catch-up ${c.id} has blocks but its run is ${c.run.status}.`);
+    for (const q of ch.quizzes) {
+      if (q.questions.length && q.run.status !== 'done')
+        throw new Error(`Quiz ${q.id} has questions but its run is ${q.run.status}.`);
+      for (const question of q.questions) {
+        if (!q.keys[question.id]) throw new Error(`Quiz ${q.id} has no key for ${question.id}.`);
+        const graded = question.attempts.filter((a) => a.grading.status === 'graded').length;
+        if (graded >= STORY_LIMITS.attemptsPerQuestion && !isQuestionClosed(question))
+          throw new Error(`Question ${question.id} of quiz ${q.id} is capped but not closed.`);
+      }
+    }
   }
 }

@@ -1,8 +1,13 @@
 /** Pure story policies: prefetch, next chapter, fork sources, detail steps. */
 import {
   DETAIL_LEVELS,
+  conceptSecret,
+  findRun,
   hasContent,
+  isQuestionClosed,
   isRunPending,
+  openSecrets,
+  revealsSecret,
   type AgentSession,
   type DetailLevel,
   type RunLocation,
@@ -54,12 +59,42 @@ export function forkSource(story: Story, where: RunLocation): AgentSession | und
         return chapter.needsInput.run.session;
       return story.outline.run?.session;
     }
+    // Grading forks the chapter, not the quiz run: that session has seen every question's key.
     case 'followUp':
     case 'catchUp':
+    case 'quiz':
+    case 'grade':
       return story.chapters.find((c) => c.id === where.chapterId)?.run.session;
     case 'record':
       return undefined;
   }
+}
+
+export const QUIZ_RAW_LOCKED =
+  'Raw output of a quiz is available once all its questions are closed.';
+
+/**
+ * Can the raw output of this run be read? A quiz run is locked while any of its questions is
+ * open or still secret, or its focus still names an open question's secret; a grading run while
+ * its question is open or secret (grader text can quote the rubric or the sample).
+ */
+export function rawAccess(story: Story, runId: string): 'ok' | 'quiz_open' {
+  const found = findRun(story, runId);
+  if (!found) return 'ok';
+  const { where } = found;
+  if (where.kind !== 'quiz' && where.kind !== 'grade') return 'ok';
+  const chapter = story.chapters.find((c) => c.id === where.chapterId);
+  const quiz = chapter?.quizzes.find((q) => q.id === where.quizId);
+  if (!chapter || !quiz) return 'ok';
+  const open = (q: (typeof quiz.questions)[number]) =>
+    !isQuestionClosed(q) || conceptSecret(q, quiz, chapter);
+  if (where.kind === 'quiz') {
+    if (quiz.questions.some(open)) return 'quiz_open';
+    if (quiz.focus && revealsSecret(quiz.focus, openSecrets(chapter))) return 'quiz_open';
+    return 'ok';
+  }
+  const question = quiz.questions.find((q) => q.id === where.questionId);
+  return question && open(question) ? 'quiz_open' : 'ok';
 }
 
 /** One detail level lower ("Explain more simply"). */

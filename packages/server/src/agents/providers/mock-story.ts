@@ -17,7 +17,16 @@
  *   concept and questions are allowed; else prose + key points (as chapters 4-5)
  * - nutshell / prerequisite chapters: prose + a small diagram
  * - follow-ups: prose quoting the question (+ a small diagram when the chapter has one)
- * - catch-ups: "X in a nutshell" prose + a 3-box diagram
+ * - catch-ups: "X in a nutshell" prose + a 3-box diagram; quiz-triggered ones name the misconception
+ * - quizzes (rotating per chapter): 1 = choice (the most connected part; distractors whose
+ *   whyWrong describes only the distractor) + order (how a program runs) + interactive-html slider
+ *   (check equals the number of top-level parts; codesplainer.submit on input); 2 = multi + match +
+ *   diagram-click (the overview diagram without highlights and summary; the most depended-on box);
+ *   3 = free text (rubric "mentions import or dependency") + true/false; "Try another" = one
+ *   choice question on the focus. Together they cover all seven kinds.
+ * - grading: correct when the answer mentions "import" or "depend", partial from 20 characters,
+ *   else incorrect with the misconception "Confuses files with modules"; feedback never names the
+ *   keyword. Any wrong option in quiz 1 question 1 is the deterministic wrong-answer path.
  * Every step calls scan.step() (activity + CODESPLAINER_MOCK_DELAY_MS) and honours abort.
  */
 import { basename, join, relative } from 'node:path';
@@ -26,8 +35,9 @@ import {
   LEVELS,
   LEVEL_LABELS,
   conceptKey,
+  namesAny,
   toPosixPath,
-  type Chapter,
+  type ChapterView as Chapter,
   type GraphSpec,
   type Level,
 } from '@codesplainer/shared';
@@ -644,8 +654,27 @@ async function followUpAnswer(scan: Scan, chapter: Chapter, question: string) {
   };
 }
 
-async function catchUpAnswer(scan: Scan, label: string) {
+async function catchUpAnswer(scan: Scan, label: string, task?: StoryTask) {
   await scan.step(`Explaining ${label}`);
+  const quiz = task?.quizCatchUp;
+  if (quiz)
+    return {
+      blocks: [
+        prose(
+          `**${label}, from another angle.** A common mix-up here: ${quiz.misconception ? `“${quiz.misconception}”` : 'reading the answer off the names alone'}. A file is just where code lives; a module is the unit other code imports. Follow the imports, not the folders, and the question becomes much easier.`,
+        ),
+        block({
+          type: 'diagram',
+          diagram: miniDiagram(`${label} again`, [
+            'A file',
+            'exports code',
+            'another file imports it',
+          ]),
+        }),
+      ],
+      assumes: [],
+      explains: [concept(label)],
+    };
   return {
     blocks: [
       prose(
@@ -658,6 +687,272 @@ async function catchUpAnswer(scan: Scan, label: string) {
     ],
     assumes: [],
     explains: [concept(label)],
+  };
+}
+
+// ---- quizzes and grading ---------------------------------------------------------------------
+
+type RawQuestion = Record<string, unknown>;
+
+/** A quiz question with every strict-schema field present. */
+function quizQuestion(patch: RawQuestion): RawQuestion {
+  return {
+    kind: 'choice',
+    concept: { key: '', label: '' },
+    whyHard: '',
+    prompt: '',
+    illustration: block({ type: 'prose' }),
+    options: [],
+    items: [],
+    left: [],
+    right: [],
+    diagram: EMPTY_DIAGRAM,
+    correctNodeId: '',
+    rubric: '',
+    sample: '',
+    html: '',
+    title: '',
+    instructions: '',
+    height: null,
+    check: { type: 'equals', value: '', min: null, max: null },
+    explanation: '',
+    ...patch,
+  };
+}
+
+const option = (label: string, correct: boolean, whyWrong = '') => ({
+  id: conceptKey(label),
+  label,
+  correct,
+  whyWrong,
+});
+
+/** Connections (in + out) and incoming edges per node of a raw spec. */
+function degrees(spec: RawSpec) {
+  const all = new Map(spec.nodes.map((n) => [n.id, 0]));
+  const incoming = new Map(spec.nodes.map((n) => [n.id, 0]));
+  for (const e of spec.edges) {
+    all.set(e.from, (all.get(e.from) ?? 0) + 1);
+    all.set(e.to, (all.get(e.to) ?? 0) + 1);
+    incoming.set(e.to, (incoming.get(e.to) ?? 0) + 1);
+  }
+  const best = (m: Map<string, number>) =>
+    [...spec.nodes].sort(
+      (a, b) => (m.get(b.id) ?? 0) - (m.get(a.id) ?? 0) || a.label.localeCompare(b.label),
+    )[0];
+  return { mostConnected: best(all), mostDependedOn: best(incoming), all };
+}
+
+const GENERIC_PARTS = ['The test folder', 'The build output', 'The docs folder'];
+
+/** Quiz 1 question 1: the most connected part (the deterministic wrong-answer path). */
+function connectionsQuestion(spec: RawSpec, name: string): RawQuestion {
+  const { mostConnected, all } = degrees(spec);
+  const correct = mostConnected?.label ?? name;
+  const others = spec.nodes
+    .filter((n) => n.label !== correct && !namesAny(n.label, [correct]))
+    .map((n) => n.label);
+  const distractors = [...others, ...GENERIC_PARTS.filter((g) => !namesAny(g, [correct]))].slice(
+    0,
+    3,
+  );
+  return quizQuestion({
+    kind: 'choice',
+    concept: { key: 'module-connections', label: 'Module connections' },
+    whyHard: 'The biggest part is not always the most connected one.',
+    prompt: `Which part of **${name}** is connected to the most other parts?`,
+    options: [
+      option(correct, true),
+      ...distractors.map((d) => option(d, false, `${d} has few connections to other parts.`)),
+    ],
+    explanation: `${correct} has ${mostConnected ? (all.get(mostConnected.id) ?? 0) : 0} import connections, more than any other part, so changes there ripple furthest.`,
+  });
+}
+
+/** A slider widget (no answer inside; it only reports its value). */
+function sliderWidget(max: number): string {
+  return [
+    '<style>',
+    'body{padding:12px;font:14px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
+    'label{display:block;margin-bottom:8px}',
+    'input{width:100%;accent-color:var(--cs-accent)}',
+    'output{display:inline-block;margin-top:8px;font:600 18px var(--cs-mono)}',
+    'input:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}',
+    '</style>',
+    `<label for="s">Number of top-level parts</label><input id="s" type="range" min="0" max="${max}" step="1" value="0">`,
+    '<output id="v" for="s" aria-live="polite">0</output>',
+    '<script>',
+    'var s=document.getElementById("s");var v=document.getElementById("v");',
+    'function report(){v.textContent=s.value;codesplainer.submit(Number(s.value));}',
+    's.addEventListener("input",report);',
+    '</script>',
+  ].join('');
+}
+
+function quizOne(spec: RawSpec, name: string): RawQuestion[] {
+  const parts = spec.nodes.length;
+  return [
+    connectionsQuestion(spec, name),
+    quizQuestion({
+      kind: 'order',
+      concept: { key: 'program-flow', label: 'Program flow' },
+      whyHard: 'Imports run before the code that uses them, which feels backwards.',
+      prompt: 'Put these steps of starting the program in order.',
+      items: [
+        'The entry file is loaded',
+        'Its imports are loaded first',
+        'The imported modules run their top-level code',
+        'The entry file runs its own code',
+      ].map((label, i) => ({ id: `s${i + 1}`, label })),
+      explanation:
+        'Loading the entry file triggers its imports; they finish loading before the entry file continues.',
+    }),
+    quizQuestion({
+      kind: 'interactive-html',
+      concept: { key: 'project-structure', label: 'Project structure' },
+      whyHard: 'Folders inside folders make it easy to count too many parts.',
+      prompt: `Set the slider to the number of top-level parts of **${name}** in the first chapter's diagram, then press Check answer.`,
+      title: 'Count the parts',
+      html: sliderWidget(Math.max(10, parts + 4)),
+      instructions: 'Drag the slider (or use the arrow keys).',
+      height: 140,
+      check: { type: 'equals', value: JSON.stringify(parts), min: null, max: null },
+      explanation: `The overview diagram shows ${parts} top-level parts.`,
+    }),
+  ];
+}
+
+function quizTwo(spec: RawSpec): RawQuestion[] {
+  const { mostDependedOn } = degrees(spec);
+  const questions: RawQuestion[] = [
+    quizQuestion({
+      kind: 'multi',
+      concept: { key: 'source-files', label: 'Source files' },
+      whyHard: 'Config files sit next to code but are not code.',
+      prompt: 'Which of these are source code files?',
+      options: [
+        option('index.ts', true),
+        option('main.py', true),
+        option('README.md', false),
+        option('.gitignore', false),
+      ],
+      explanation:
+        'index.ts and main.py contain code; README.md and .gitignore are documentation and configuration.',
+    }),
+    quizQuestion({
+      kind: 'match',
+      concept: { key: 'file-roles', label: 'File roles' },
+      whyHard: 'Every project has these files, so nobody explains them.',
+      prompt: 'Match each file to its job.',
+      left: [
+        { id: 'readme', label: 'README.md' },
+        { id: 'pkg', label: 'package.json' },
+        { id: 'ignore', label: '.gitignore' },
+      ],
+      right: [
+        { id: 'docs', label: 'explains the project', matchesLeftId: 'readme' },
+        { id: 'deps', label: 'lists dependencies and scripts', matchesLeftId: 'pkg' },
+        { id: 'skip', label: 'tells git which files to skip', matchesLeftId: 'ignore' },
+      ],
+      explanation:
+        'README.md explains, package.json lists dependencies and scripts, .gitignore keeps files out of git.',
+    }),
+  ];
+  if (spec.nodes.length >= 2 && mostDependedOn)
+    questions.push(
+      quizQuestion({
+        kind: 'diagram-click',
+        concept: { key: 'dependencies', label: 'Dependencies' },
+        whyHard: 'Arrows point from the part that uses to the part that is used.',
+        prompt: 'Click the part that most other parts depend on.',
+        diagram: {
+          ...spec,
+          summary: '',
+          nodes: spec.nodes.map((n) => ({ ...n, highlight: false })),
+        },
+        correctNodeId: mostDependedOn.id,
+        explanation: `${mostDependedOn.label} has the most incoming import arrows.`,
+      }),
+    );
+  return questions;
+}
+
+function quizThree(): RawQuestion[] {
+  return [
+    quizQuestion({
+      kind: 'free-text',
+      concept: MODULES,
+      whyHard: 'Files and modules are easy to confuse.',
+      prompt: 'In your own words: how does one file use code from another file?',
+      rubric: 'mentions import or dependency',
+      sample:
+        'It imports the other file, which becomes its dependency, and then calls what that file exports.',
+      explanation: 'Files use each other through imports; the imported file becomes a dependency.',
+    }),
+    quizQuestion({
+      kind: 'truefalse',
+      concept: { key: 'entry-points', label: 'Entry points' },
+      whyHard: 'Most tutorials only ever show one.',
+      prompt: 'A project can only have one entry point.',
+      options: [
+        option('True', false, 'Tests, scripts and tools often start from their own entry files.'),
+        option('False', true),
+      ],
+      explanation: 'Apps, tests, build scripts and CLIs can each have their own entry point.',
+    }),
+  ];
+}
+
+function anotherQuestion(focus: { key: string; label: string }): RawQuestion {
+  return quizQuestion({
+    kind: 'choice',
+    concept: focus,
+    whyHard: 'It is easy to recognise the name without knowing how it works.',
+    prompt: `Quick check: what is the best way to really understand this part of the chapter?`,
+    options: [
+      option('Trace it through the code with the diagram', true),
+      option('Memorise the names', false, 'Names alone do not show how the parts work together.'),
+      option('Skip it for now', false, 'The next chapters build on it.'),
+    ],
+    explanation:
+      'Following the real code (and the diagram) shows how the idea works in this project.',
+  });
+}
+
+async function quizAnswer(task: StoryTask, scan: Scan) {
+  const t = task.target;
+  if (t.purpose !== 'story-quiz') throw new AgentError('unknown', 'Not a quiz task.');
+  await scan.step('Picking the hardest concepts');
+  if (t.focus && t.count === 1) return { questions: [anotherQuestion(t.focus)] };
+  const chapter = task.story.chapters.find((c) => c.id === t.chapterId);
+  const own = chapter?.quizzes.filter((q) => q.origin === 'chapter') ?? [];
+  const index = Math.max(
+    0,
+    own.findIndex((q) => q.id === t.quizId),
+  );
+  const name = task.workspace?.name ?? 'the project';
+  const spec = await overviewDiagram(scan, Math.min(DETAIL_LEVEL_INFO[task.detail].max, 8), name);
+  await scan.step('Writing the questions');
+  const questions = [quizOne(spec, name), quizTwo(spec), quizThree()][index % 3] as RawQuestion[];
+  return { questions: questions.slice(0, t.count) };
+}
+
+async function gradeAnswer(task: StoryTask, scan: Scan) {
+  await scan.step('Reading your answer');
+  const answer = task.grading?.answer ?? '';
+  const hit = /import|depend/i.test(answer);
+  const verdict = hit ? 'correct' : answer.trim().length >= 20 ? 'partial' : 'incorrect';
+  return {
+    verdict,
+    score: verdict === 'correct' ? 1 : verdict === 'partial' ? 0.5 : 0,
+    feedback:
+      verdict === 'correct'
+        ? 'That is it: you described how one file gets at the code of another.'
+        : verdict === 'partial'
+          ? 'Partly there. Think about how one file uses another.'
+          : 'Not yet. Think about how one file uses another.',
+    misconception: verdict === 'incorrect' ? 'Confuses files with modules' : '',
+    blocks: [],
   };
 }
 
@@ -703,9 +998,15 @@ export async function runMockStory(
       const chapter = story.chapters.find((c) => c.id === target.chapterId);
       const cu = chapter?.catchUps.find((c) => c.id === target.catchUpId);
       if (!cu) throw new AgentError('unknown', 'Catch-up not found.');
-      output = await catchUpAnswer(scan, cu.concept.label);
+      output = await catchUpAnswer(scan, cu.concept.label, task);
       break;
     }
+    case 'story-quiz':
+      output = await quizAnswer(task, scan);
+      break;
+    case 'story-grade':
+      output = await gradeAnswer(task, scan);
+      break;
   }
   scan.check();
   return {

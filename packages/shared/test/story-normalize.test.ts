@@ -12,7 +12,10 @@ import {
   normalizeOutline,
   sanitizeAgentHtml,
   type StoryNormalizeContext,
+  normalizeGradeAnswer,
+  normalizeQuizAnswer,
 } from '../src';
+import { raw } from './story-fixtures';
 
 const ctx: StoryNormalizeContext = { kind: 'code', detail: 'balanced' };
 const chapters = (n: number) =>
@@ -528,5 +531,217 @@ describe('normalizeCalibrationAnswer (AC 39)', () => {
         confirmedKeys: new Set(['a']),
       }),
     ).toMatchObject({ ok: false, error: expect.stringMatching(/already confirmed/) });
+  });
+});
+
+describe('normalizeQuizAnswer (M3)', () => {
+  const CTX = {
+    kind: 'code' as const,
+    quiz: { fallbackConcept: { key: 'chapter', label: 'This chapter' }, count: 4 },
+  };
+  it('accepts every kind, truefalse → choice, ids q1…, keys split from the public part', () => {
+    const r = normalizeQuizAnswer(
+      {
+        result: {
+          questions: [
+            raw.choice(),
+            raw.multi(),
+            raw.order(),
+            raw.match(),
+            {
+              ...raw.choice(),
+              kind: 'true-false',
+              options: [{ label: 'True', correct: true }, { label: 'False' }],
+            },
+          ],
+        },
+      },
+      CTX,
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.questions.map((q) => q.id)).toEqual(['q1', 'q2', 'q3', 'q4']);
+    expect(r.warnings).toContain('Kept the first 4 questions.');
+    const text = JSON.stringify(r.value.questions);
+    expect(text).not.toContain('maps every path');
+    expect(text).not.toContain('"correct"');
+    expect(Object.keys(r.value.keys)).toEqual(['q1', 'q2', 'q3', 'q4']);
+  });
+  it('widget check values are parsed as JSON', () => {
+    const ok = normalizeQuizAnswer({ questions: [raw.widget()] }, CTX);
+    expect(ok.ok && ok.value.keys.q1).toMatchObject({ check: { type: 'equals', value: 3 } });
+    const bad = normalizeQuizAnswer(
+      {
+        questions: [
+          raw.widget({ check: { type: 'equals', value: '{not json', min: null, max: null } }),
+        ],
+      },
+      CTX,
+    );
+    expect(bad).toMatchObject({
+      ok: false,
+      error: 'No valid question. Question 1: the check value is not valid.',
+    });
+  });
+  it('at most one widget and one diagram question', () => {
+    const r = normalizeQuizAnswer(
+      { questions: [raw.widget(), raw.widget(), raw.diagram(), raw.diagram()] },
+      CTX,
+    );
+    expect(r.ok && r.value.questions.map((q) => q.kind)).toEqual([
+      'interactive-html',
+      'diagram-click',
+    ]);
+  });
+  it('fixed error sentences never quote the agent (R4#1)', () => {
+    const fixtures: [unknown, string][] = [
+      [
+        {
+          questions: [
+            raw.choice({
+              options: [
+                { id: 'a', label: 'router' },
+                { id: 'b', label: 'database' },
+              ],
+            }),
+          ],
+        },
+        'the correct option is missing',
+      ],
+      [
+        {
+          questions: [
+            raw.choice({
+              options: [
+                { id: 'a', label: 'router', correct: true },
+                { id: 'b', label: 'database', correct: true },
+              ],
+            }),
+          ],
+        },
+        'more than one option is marked correct',
+      ],
+      [
+        { questions: [raw.diagram({ correctNodeId: 'ghost-node' })] },
+        'the correct box is missing from the diagram',
+      ],
+      [
+        { questions: [raw.order({ items: [{ id: 'x', label: 'Only step' }] })] },
+        'the order needs 2 to 8 items',
+      ],
+      [
+        {
+          questions: [
+            raw.match({ right: [{ id: 'R0', label: 'serves requests', matchesLeftId: 'L0' }] }),
+          ],
+        },
+        'every right item needs exactly one match',
+      ],
+      [
+        { questions: [raw.widget({ check: { type: 'bogus', value: '', min: null, max: null } })] },
+        'the widget has no check',
+      ],
+      [
+        {
+          questions: [
+            raw.choice({
+              options: [
+                { id: 'a', label: 'router', correct: true },
+                { id: 'a', label: 'database' },
+              ],
+            }),
+          ],
+        },
+        'an id is used twice',
+      ],
+      [{ questions: [raw.choice({ prompt: '' })] }, 'the question has no prompt'],
+      [{ questions: [{ ...raw.choice(), kind: 'essay-poem' }] }, 'unknown question kind'],
+    ];
+    const secrets = [
+      'router',
+      'database',
+      'Which module',
+      'maps every path',
+      'ghost-node',
+      'Only step',
+      'serves requests',
+      'L0',
+      'R0',
+    ];
+    for (const [input, reason] of fixtures) {
+      const r = normalizeQuizAnswer(input, CTX);
+      expect(r.ok).toBe(false);
+      if (r.ok) continue;
+      expect(r.error).toBe(`No valid question. Question 1: ${reason}.`);
+      for (const s of secrets) expect(r.error).not.toContain(s);
+      for (const w of r.warnings) for (const s of secrets) expect(w).not.toContain(s);
+    }
+    expect(normalizeQuizAnswer('nope', CTX)).toMatchObject({
+      ok: false,
+      error: 'Not a JSON object.',
+    });
+  });
+  it('a dropped question is a fixed warning when others survive', () => {
+    const r = normalizeQuizAnswer(
+      {
+        questions: [
+          raw.choice({
+            options: [
+              { id: 'a', label: 'router' },
+              { id: 'b', label: 'x' },
+            ],
+          }),
+          raw.multi(),
+        ],
+      },
+      CTX,
+    );
+    expect(r.ok).toBe(true);
+    expect(r.warnings).toContain('Question 1: the correct option is missing; dropped.');
+  });
+});
+
+describe('normalizeGradeAnswer (M3)', () => {
+  it('synonyms, clamping, defaults and blocks', () => {
+    const r = normalizeGradeAnswer(
+      {
+        verdict: 'Partially',
+        score: 7,
+        feedback: 'Half right.',
+        misconception: 'Confuses files with modules',
+        blocks: [
+          { type: 'snippet', code: 'x', language: 'ts' },
+          { type: 'prose', markdown: 'dropped' },
+        ],
+      },
+      { kind: 'code' },
+    );
+    expect(r).toMatchObject({
+      ok: true,
+      value: { verdict: 'partial', score: 1, feedback: 'Half right.' },
+    });
+    expect(r.ok && r.value.blocks.map((b) => b.type)).toEqual(['snippet']);
+    expect(
+      normalizeGradeAnswer({ verdict: 'wrong', feedback: 'No.' }, { kind: 'code' }),
+    ).toMatchObject({
+      ok: true,
+      value: { verdict: 'incorrect', score: 0 },
+    });
+    expect(
+      normalizeGradeAnswer(
+        { verdict: 'maybe', feedback: 'the sample answer is X' },
+        { kind: 'code' },
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'The verdict is missing or unknown.',
+      warnings: [],
+    });
+    expect(
+      normalizeGradeAnswer({ verdict: 'right', feedback: '' }, { kind: 'code' }),
+    ).toMatchObject({
+      ok: false,
+      error: 'The feedback is empty.',
+    });
   });
 });

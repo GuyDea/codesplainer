@@ -13,7 +13,15 @@ import {
   normalizeCatchUpAnswer,
   normalizeChapterAnswer,
   normalizeFollowUpAnswer,
+  normalizeGradeAnswer,
   normalizeOutline,
+  normalizeQuizAnswer,
+  conceptKey,
+  revealOf,
+  truncate,
+  type GradeDraft,
+  type QuizDraft,
+  type QuizQuestion,
   type AssumptionDecl,
   type Assumption,
   type Block,
@@ -37,7 +45,9 @@ import {
   CATCHUP_OUTPUT_SCHEMA,
   CHAPTER_OUTPUT_SCHEMA,
   FOLLOWUP_OUTPUT_SCHEMA,
+  GRADE_OUTPUT_SCHEMA,
   OUTLINE_OUTPUT_SCHEMA,
+  QUIZ_OUTPUT_SCHEMA,
 } from '../agents/story-schema';
 import { newId } from '../ids';
 import { storyEvidence, type InferenceInput } from '../knowledge/service';
@@ -45,6 +55,14 @@ import { nowIso } from '../time';
 import { nextPrefetch } from './policy';
 import { StoryRunError } from './errors';
 import type { StoryRunner, StoryTx } from './runner';
+import {
+  afterQuizChange,
+  closes,
+  gradedFeedback,
+  recordRemovedQuiz,
+  revealIfCapped,
+  touchQuiz,
+} from './quizzes';
 import { otherAnswersFor, type OtherAnswer, type StoryTarget } from './task';
 import { verifyBlocks } from './verify';
 
@@ -352,6 +370,8 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
     story.phase = 'reading';
     delete story.completedAt;
     for (const old of discarded)
+      for (const quiz of old.quizzes) recordRemovedQuiz(tx, runner.knowledge, story, old, quiz);
+    for (const old of discarded)
       for (const id of allRunIds({
         outline: { run: null },
         calibration: { rounds: [] },
@@ -514,6 +534,136 @@ const catchUp: Handler<BlocksAnswerDraft, Block[]> = {
   },
 };
 
+// ---- quizzes ----------------------------------------------------------------------------------
+
+function quizOf(story: Story, where: RunLocation) {
+  if (where.kind !== 'quiz' && where.kind !== 'grade') return undefined;
+  const chapter = chapterOf(story, where.chapterId);
+  const quiz = chapter?.quizzes.find((q) => q.id === where.quizId);
+  return chapter && quiz ? { chapter, quiz } : undefined;
+}
+
+/** Diagrams of quiz questions go through the ref checks like diagram blocks (fixed warnings). */
+async function verifyQuiz(value: QuizDraft, workspace: Workspace | null) {
+  const warnings: string[] = [];
+  const questions: QuizQuestion[] = [];
+  for (const [i, q] of value.questions.entries()) {
+    let next = q;
+    let fixed = false;
+    if (q.kind === 'diagram-click') {
+      const r = await verifyBlocks([{ type: 'diagram', id: 'q', spec: q.spec }], workspace);
+      const b = r.blocks[0];
+      if (b?.type === 'diagram') next = { ...next, spec: b.spec } as QuizQuestion;
+      fixed ||= r.warnings.length > 0;
+    }
+    if (q.illustration?.type === 'diagram') {
+      const r = await verifyBlocks([q.illustration], workspace);
+      const b = r.blocks[0];
+      if (b?.type === 'diagram') next = { ...next, illustration: { ...b, id: 'illustration' } };
+      fixed ||= r.warnings.length > 0;
+    }
+    if (fixed) warnings.push(`Question ${i + 1}: the diagram needed fixes.`);
+    questions.push(next);
+  }
+  return { value: { ...value, questions }, warnings };
+}
+
+const quiz: Handler<QuizDraft, QuizDraft> = {
+  name: 'quiz',
+  schema: QUIZ_OUTPUT_SCHEMA,
+  target(story, where) {
+    const found = quizOf(story, where);
+    const count =
+      found?.quiz.origin === 'another' ? 1 : (found?.quiz.count ?? STORY_LIMITS.questionsPerQuiz);
+    return {
+      purpose: 'story-quiz',
+      chapterId: found?.chapter.id ?? '',
+      quizId: found?.quiz.id ?? '',
+      count,
+      ...(found?.quiz.focus ? { focus: found.quiz.focus } : {}),
+    };
+  },
+  context(story, target) {
+    const chapter = 'chapterId' in target ? chapterOf(story, target.chapterId) : undefined;
+    const focus = target.purpose === 'story-quiz' ? target.focus : undefined;
+    const title = truncate(chapter?.title ?? 'This chapter', STORY_LIMITS.conceptLabelChars);
+    return {
+      ...ctxOf(story),
+      quiz: {
+        fallbackConcept: focus ?? chapter?.explains[0] ?? { key: conceptKey(title), label: title },
+        count: target.purpose === 'story-quiz' ? target.count : STORY_LIMITS.questionsPerQuiz,
+      },
+    };
+  },
+  normalize: normalizeQuizAnswer,
+  verify: verifyQuiz,
+  apply(tx, story, where, value) {
+    const found = quizOf(story, where);
+    if (!found) return;
+    const { chapter, quiz: q } = found;
+    q.questions = value.questions;
+    q.keys = value.keys;
+    q.chapterVersion = chapter.version;
+    touchQuiz(tx, chapter);
+  },
+};
+
+const grade: Handler<GradeDraft, { draft: GradeDraft; blocks: Block[] }> = {
+  name: 'grading',
+  schema: GRADE_OUTPUT_SCHEMA,
+  target: (_story, where) =>
+    where.kind === 'grade'
+      ? {
+          purpose: 'story-grade',
+          chapterId: where.chapterId,
+          quizId: where.quizId,
+          questionId: where.questionId,
+          attemptId: where.attemptId,
+        }
+      : { purpose: 'story-grade', chapterId: '', quizId: '', questionId: '', attemptId: '' },
+  context: ctxOf,
+  normalize: normalizeGradeAnswer,
+  async verify(value, workspace) {
+    const { blocks } = await verifyBlocks(value.blocks, workspace);
+    return { value: { draft: value, blocks }, warnings: [] };
+  },
+  apply(tx, story, where, value, runner) {
+    if (where.kind !== 'grade') return;
+    const found = quizOf(story, where);
+    const question = found?.quiz.questions.find((q) => q.id === where.questionId);
+    const index = question?.attempts.findIndex((a) => a.id === where.attemptId) ?? -1;
+    const attempt = question?.attempts[index];
+    if (!found || !question || !attempt || attempt.grading.status !== 'grading') return;
+    const { chapter, quiz: z } = found;
+    const { draft } = value;
+    const closing = closes(question, draft.verdict);
+    // Secrets are evaluated now, before this attempt changes what is open.
+    const feedback = gradedFeedback(
+      z,
+      question,
+      chapter,
+      { verdict: draft.verdict, feedback: draft.feedback, blocks: value.blocks },
+      closing,
+    );
+    attempt.grading = {
+      status: 'graded',
+      result: {
+        verdict: draft.verdict,
+        score: draft.score,
+        feedback,
+        ...(draft.misconception ? { misconception: draft.misconception } : {}),
+      },
+      run: attempt.grading.run,
+    };
+    if (closing && draft.verdict !== 'correct') {
+      const key = z.keys[question.id];
+      if (key) question.revealed = revealOf(key);
+    }
+    revealIfCapped(z, question);
+    afterQuizChange(tx, runner.knowledge, story, chapter);
+  },
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const HANDLERS: Partial<Record<StoryPurpose, Handler<any, any>>> = {
   'story-calibration': calibration,
@@ -521,4 +671,6 @@ export const HANDLERS: Partial<Record<StoryPurpose, Handler<any, any>>> = {
   'story-chapter': chapter,
   'story-followup': followUp,
   'story-catchup': catchUp,
+  'story-quiz': quiz,
+  'story-grade': grade,
 };

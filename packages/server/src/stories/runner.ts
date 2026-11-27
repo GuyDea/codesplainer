@@ -20,8 +20,10 @@ import {
   checkUnitInvariants,
   findRun,
   followUpSchema,
+  isQuestionClosed,
   isRunPending,
   mapRuns,
+  quizSchema,
   squish,
   storyHeadOf,
   storyHeadSchema,
@@ -35,6 +37,7 @@ import {
   type Settings,
   type Story,
   type StoryChangeSet,
+  type StoryPurpose,
   type StoryRetryBody,
   type StoryRun,
   type StoryRunOptions,
@@ -43,7 +46,12 @@ import {
 } from '@codesplainer/shared';
 import type { z } from 'zod';
 import { buildStoryPrompt } from '../agents/story-prompt';
-import { AgentError, type ActivityInput, type ProviderRegistry } from '../agents/types';
+import {
+  AgentError,
+  type ActivityInput,
+  type AgentErrorCode,
+  type ProviderRegistry,
+} from '../agents/types';
 import { HttpError, conflict, notFound } from '../errors';
 import type { EventBus } from '../events';
 import type { OverviewCache } from '../fs/overview';
@@ -58,6 +66,7 @@ import { laterIso, nowIso } from '../time';
 import { HANDLERS } from './apply';
 import { StoryCommitError, StoryRunError } from './errors';
 import { forkSource } from './policy';
+import { locateQuestion, syncAttempts, touchQuiz, touchRun } from './quizzes';
 import { buildStoryTask } from './task';
 
 const MAX_ERROR_CHARS = 1200;
@@ -68,6 +77,63 @@ const unique = (items: string[]) => [...new Set(items.filter(Boolean))];
 const repaired = (warnings: string[]) =>
   warnings.some((w) => /asked for a fix|repair round|parsed (?:its|the) text answer/i.test(w));
 const lockKey = (story: Pick<Story, 'profileId' | 'id'>) => `${story.profileId}/${story.id}`;
+
+/** Quiz and grading runs see answer keys: their agent-written texts never reach a view. */
+export const isSecretPurpose = (purpose: StoryPurpose) =>
+  purpose === 'story-quiz' || purpose === 'story-grade';
+
+/** Provider repair warnings quote the validator's error; for quiz and grading runs only the gist stays. */
+const SECRET_SAFE_WARNINGS: [RegExp, string][] = [
+  [
+    /^First answer was invalid \(.*\); asked for a fix\.$/s,
+    'First answer was invalid; asked for a fix.',
+  ],
+  [
+    /^Answer still invalid after the repair round: .*$/s,
+    'Answer still invalid after the repair round.',
+  ],
+];
+export const maskWarning = (w: string): string =>
+  SECRET_SAFE_WARNINGS.find(([re]) => re.test(w))?.[1] ?? w;
+
+/**
+ * Messages of these codes are built from locate/spawn/timer/abort code, never from model text
+ * (registry, util, ACP client, the providers' locate/spawn paths).
+ */
+const SAFE_ERROR_CODES = new Set<AgentErrorCode>(['timeout', 'cancelled', 'unavailable']);
+const CODE_TEXT: Record<AgentErrorCode | 'internal', string> = {
+  process: 'failed',
+  parse: 'returned an unreadable answer',
+  auth: 'needs you to sign in again',
+  rate_limit: 'hit a rate limit',
+  unknown: 'failed',
+  internal: 'failed',
+  timeout: 'timed out',
+  cancelled: 'was cancelled',
+  unavailable: 'is unavailable',
+};
+
+/**
+ * The public error of a failed run. Quiz and grading runs replace provider errors (which can carry
+ * agent text: the intended answers, the rubric, the sample) with a fixed sentence; the runner's
+ * own fixed messages and the safe codes pass through.
+ */
+export const maskRunError = (purpose: StoryPurpose, e: unknown, providerLabel: string): string => {
+  const msg = oneLine(e instanceof Error ? e.message : String(e));
+  if (!isSecretPurpose(purpose)) return msg;
+  if (e instanceof AgentError && SAFE_ERROR_CODES.has(e.code)) return msg;
+  if (e instanceof StoryRunError) return msg;
+  const code = e instanceof AgentError ? e.code : 'internal';
+  return `${providerLabel} ${CODE_TEXT[code]} (${code}). Retry, or try another provider.`;
+};
+
+/** Thinking and message items of quiz and grading runs would think aloud about the answers. */
+function maskActivity(purpose: StoryPurpose, input: ActivityInput): ActivityInput {
+  if (!isSecretPurpose(purpose)) return input;
+  if (input.kind === 'thinking') return { ...input, text: 'Thinking…' };
+  if (input.kind === 'message') return { ...input, text: 'Writing…' };
+  return input;
+}
 
 interface PendingJob {
   key: string;
@@ -170,9 +236,12 @@ export class StoryTx {
       } else if (t.kind === 'followUp') {
         const f = ch.followUps.find((x) => x.id === t.id);
         if (f) check(followUpSchema, f, 'follow-up');
-      } else {
+      } else if (t.kind === 'catchUp') {
         const c = ch.catchUps.find((x) => x.id === t.id);
         if (c) check(catchUpSchema, c, 'catch-up');
+      } else {
+        const q = ch.quizzes.find((x) => x.id === t.id);
+        if (q) check(quizSchema, q, 'quiz');
       }
     }
     check(storyHeadSchema, storyHeadOf(this.story), 'story');
@@ -349,11 +418,21 @@ export class StoryRunner {
   }
 
   cancel(story: Story, runId: string): StoryChangeSet {
-    const { run } = this.runOf(story, runId);
+    const { run, where } = this.runOf(story, runId);
     if (!isRunPending(run)) return this.snapshot(story);
     const tx = this.begin(story);
     this.stopRun(run);
+    this.afterRunChange(tx, story, where);
     return tx.commit();
+  }
+
+  /** The unit that owns a run is re-emitted; a grading that ended becomes an errored attempt. */
+  afterRunChange(tx: StoryTx, story: Story, where: RunLocation): void {
+    if ('chapterId' in where) {
+      const chapter = story.chapters.find((c) => c.id === where.chapterId);
+      if (chapter) syncAttempts(chapter);
+    }
+    touchRun(tx, story, where);
   }
 
   /** Apply retry options exactly like GenerationService.retry. */
@@ -401,9 +480,26 @@ export class StoryRunner {
         throw conflict('Only the latest unanswered warm-up round can be retried.');
       if (run.status === 'done') throw conflict('This round already finished.');
     } else if (run.status === 'done') {
-      throw conflict('Use Explain differently to regenerate.');
+      throw conflict(
+        where.kind === 'quiz' || where.kind === 'grade'
+          ? 'This run already finished.'
+          : 'Use Explain differently to regenerate.',
+      );
     } else if (run.status === 'idle') {
       throw conflict("This chapter hasn't been generated yet.");
+    }
+    let regrade: (() => void) | undefined;
+    if (where.kind === 'grade') {
+      const found = locateQuestion(story, where.quizId, where.questionId);
+      const question = found?.question;
+      const attempt = question?.attempts[question.attempts.length - 1];
+      if (!question || !attempt || attempt.id !== where.attemptId)
+        throw conflict('Only the latest answer can be graded again.');
+      if (isQuestionClosed(question)) throw conflict('This question is closed.');
+      if (attempt.grading.status !== 'error')
+        throw conflict('This answer is not waiting for a grade.');
+      const errored = attempt.grading;
+      regrade = () => (attempt.grading = { status: 'grading', run: errored.run });
     }
     const tx = this.begin(story);
     if (where.kind === 'outline' && body.discardChapters) {
@@ -412,6 +508,8 @@ export class StoryRunner {
     }
     this.applyOptions(run, body);
     tx.enqueue(run, 'user', { fresh: body.fresh === true });
+    regrade?.();
+    touchRun(tx, story, where);
     return tx.commit();
   }
 
@@ -444,6 +542,7 @@ export class StoryRunner {
         );
         if (!changed) continue;
         count += changed;
+        for (const chapter of story.chapters) syncAttempts(chapter);
         const tx = new StoryTx(this, space, story);
         tx.commit({ silent: true });
       }
@@ -466,6 +565,10 @@ export class StoryRunner {
           mapRuns(story, (run) => this.stopRun(run, 'shutdown', 'Server stopped'), {
             includeRecords: false,
           });
+          for (const chapter of story.chapters) {
+            syncAttempts(chapter);
+            if (chapter.quizzes.length) touchQuiz(tx, chapter);
+          }
           tx.commit();
         } catch (e) {
           this.warn(`Could not stop story ${story.id}`, e);
@@ -487,14 +590,15 @@ export class StoryRunner {
 
   /** Commit a terminal state in a fresh transaction (when the story still has this attempt). */
   private finishRun(
-    located: { story: Story; run: StoryRun },
+    located: { story: Story; run: StoryRun; where: RunLocation },
     attempt: number,
     patch: (run: StoryRun) => void,
   ): void {
-    const { story, run } = located;
+    const { story, run, where } = located;
     if (run.attempt !== attempt || run.status !== 'running') return;
     const tx = this.begin(story);
     patch(run);
+    this.afterRunChange(tx, story, where);
     tx.commit();
   }
 
@@ -533,6 +637,7 @@ export class StoryRunner {
       first.run.status = 'running';
       first.run.startedAt = nowIso();
       this.live.set(runId, live);
+      touchRun(tx, first.story, first.where);
       tx.commit();
     }
 
@@ -544,9 +649,12 @@ export class StoryRunner {
       const item = pushActivity(live, input);
       this.deps.bus.emit({ type: 'story.activity', profileId, storyId, runId, item });
     };
+    const purpose = first.run.purpose;
+    const secret = isSecretPurpose(purpose);
     const onActivity = (input: ActivityInput) => {
-      if (current()) emitActivity(input);
+      if (current()) emitActivity(maskActivity(purpose, input));
     };
+    const providerLabel = StoryRunner.providerLabel(first.run.provider);
     const finalize = (run: StoryRun) => {
       run.completedAt = nowIso();
       run.activity = live.items.slice(-STORED_ACTIVITY_LIMIT);
@@ -642,7 +750,8 @@ export class StoryRunner {
         r.status = 'done';
         r.usage = { ...result.usage, durationMs: result.usage?.durationMs ?? Date.now() - started };
         if (result.session) r.session = result.session;
-        r.warnings = unique([...normalized.warnings, ...verified.warnings, ...result.warnings]);
+        const providerWarnings = secret ? result.warnings.map(maskWarning) : result.warnings;
+        r.warnings = unique([...normalized.warnings, ...verified.warnings, ...providerWarnings]);
         finalize(r);
         delete r.error;
         const extra = handler.apply(tx, done.story, where, verified.value, this);
@@ -662,6 +771,7 @@ export class StoryRunner {
           again.run.status = 'error';
           again.run.error = e.message;
           finalize(again.run);
+          this.afterRunChange(tx, again.story, again.where);
           tx.commit();
         }
       }
@@ -669,9 +779,19 @@ export class StoryRunner {
       if (!current()) return;
       const partial =
         e instanceof AgentError ? e.partial : e instanceof StoryRunError ? e.partial : undefined;
-      if (partial?.rawText) {
+      const reasonNow = signal.aborted ? (signal.reason as AbortReason | undefined) : undefined;
+      const errorCode = e instanceof AgentError ? e.code : undefined;
+      const plain = reasonNow === undefined && errorCode !== 'timeout' && errorCode !== 'cancelled';
+      const fullMessage = oneLine(e instanceof Error ? e.message : String(e));
+      const publicMessage = maskRunError(purpose, e, providerLabel);
+      const masked = plain && publicMessage !== fullMessage;
+      if (masked || partial?.rawText) {
+        // A masked failure keeps its full message in the raw output (behind the raw gate).
+        const text = masked
+          ? `Error: ${fullMessage}\n\n${partial?.rawText ?? ''}`
+          : (partial?.rawText as string);
         const space = this.deps.profiles.space(profileId);
-        await space?.runs.save(runId, partial.rawText).catch(() => undefined);
+        await space?.runs.save(runId, text).catch(() => undefined);
       }
       const located = current();
       if (!located) return;
@@ -680,7 +800,8 @@ export class StoryRunner {
       this.finishRun(located, attempt, (run) => {
         if (partial?.usage) run.usage = { ...partial.usage };
         if (partial?.session) run.session = partial.session;
-        if (partial?.warnings?.length) run.warnings = unique(partial.warnings);
+        if (partial?.warnings?.length)
+          run.warnings = unique(secret ? partial.warnings.map(maskWarning) : partial.warnings);
         if (reason === 'timeout' || code === 'timeout') {
           const message = `Timed out after ${timeoutSec} s`;
           emitActivity({ kind: 'error', text: message });
@@ -691,7 +812,7 @@ export class StoryRunner {
           this.markCancelled(run, reason === 'shutdown' ? 'Server stopped' : undefined);
           finalize(run);
         } else {
-          const message = oneLine(e instanceof Error ? e.message : String(e));
+          const message = publicMessage;
           if (!(e instanceof AgentError || e instanceof StoryRunError))
             this.deps.log.error(`Story run ${runId} failed unexpectedly`, e);
           emitActivity({ kind: 'error', text: message });

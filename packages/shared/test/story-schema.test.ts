@@ -11,7 +11,7 @@ import {
   stripStoryForExport,
   stripStoryForView,
 } from '../src';
-import { chapter, followUp, prose, story } from './story-fixtures';
+import { chapter, followUp, graded, prose, quiz, raw, story } from './story-fixtures';
 
 describe('story schemas load and parse', () => {
   it('parses a minimal story, its export and its head', () => {
@@ -93,9 +93,38 @@ describe('limits', () => {
     expect(followUpSchema.safeParse(followUp({ answer: { blocks: [] } })).success).toBe(false);
   });
 
-  it('quizzes stay empty until M3', () => {
+  it('quizzes: shape and caps; M1-shaped files with quizzes: [] still parse', () => {
     expect(STORY_LIMITS.quizzesPerChapter).toBe(5);
     const bad = story({ chapters: [{ ...chapter(), quizzes: [{} as never] }] });
     expect(storySchema.safeParse(bad).success).toBe(false);
+    const legacy = JSON.parse(JSON.stringify(story({ chapters: [chapter()] })));
+    expect(storySchema.safeParse(legacy).success).toBe(true);
+    const five = Array.from({ length: 5 }, () => quiz([raw.choice()]));
+    expect(storySchema.safeParse(story({ chapters: [chapter({ quizzes: five })] })).success).toBe(
+      true,
+    );
+    const six = [...five, quiz([raw.choice()])];
+    expect(storySchema.safeParse(story({ chapters: [chapter({ quizzes: six })] })).success).toBe(
+      false,
+    );
+    const z = quiz([raw.choice()]);
+    const q = z.questions[0]!;
+    const attempts = Array.from({ length: 4 }, () =>
+      graded({ kind: 'choice', optionId: 'x' }, 'incorrect'),
+    );
+    const tooMany = { ...z, questions: [{ ...q, attempts }] };
+    expect(
+      storySchema.safeParse(story({ chapters: [chapter({ quizzes: [tooMany] })] })).success,
+    ).toBe(false);
+    // A stored attempt without `recorded` (older shape) gets the default.
+    const { recorded: _r, ...old } = graded({ kind: 'choice', optionId: 'x' }, 'incorrect');
+    const parsed = storySchema.parse(
+      story({
+        chapters: [
+          chapter({ quizzes: [{ ...z, questions: [{ ...q, attempts: [old as never] }] }] }),
+        ],
+      }),
+    );
+    expect(parsed.chapters[0]?.quizzes[0]?.questions[0]?.attempts[0]?.recorded).toBe(false);
   });
 });

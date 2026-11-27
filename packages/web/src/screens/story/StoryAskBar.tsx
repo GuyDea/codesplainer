@@ -1,5 +1,5 @@
 /** "Ask about this chapter…": a follow-up question with the usual provider pickers. */
-import { canUseChapter, type Chapter, type StoryView } from '@codesplainer/shared';
+import { canUseChapter, type ChapterView as Chapter, type StoryView } from '@codesplainer/shared';
 import { AskBar } from '../../panels/AskBar';
 import {
   askChapter,

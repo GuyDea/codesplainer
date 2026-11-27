@@ -1,0 +1,319 @@
+/** StoryRunner / StoryService intents: retry table, setCurrent, gating with kept content, priorities. */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared';
+import { AgentError } from '../src/agents/types';
+import {
+  call,
+  createStory,
+  createWorkspace,
+  expectStatus,
+  fakeProvider,
+  getStory,
+  hang,
+  makeProject,
+  removeDir,
+  startServer,
+  storyAnswer,
+  storyCall,
+  waitForStory,
+  type TestServer,
+} from './support';
+
+const claude = fakeProvider('claude', { fork: false });
+let server: TestServer;
+let project: string;
+let ws: Workspace;
+
+beforeAll(async () => {
+  project = await makeProject();
+  server = await startServer({ fakes: { claude } });
+  ws = await createWorkspace(server, [project]);
+});
+
+afterEach(async () => {
+  claude.reset();
+  server.ctx.queue.cancelAll('cancelled');
+  await server.ctx.queue.drain(2000);
+  await call(server, 'PUT', '/api/settings', { maxConcurrentJobs: 2 });
+});
+
+afterAll(async () => {
+  await server.close();
+  await removeDir(server.dataDir);
+  await removeDir(project);
+});
+
+const newStory = () =>
+  createStory(server, { workspaceId: ws.id, question: 'How?', provider: 'claude' });
+const url = (s: StoryView, rest: string) => `/api/stories/${s.id}${rest}`;
+const ready = async () =>
+  waitForStory(server, (await newStory()).id, (v) => v.chapters[1]?.run.status === 'done');
+type ErrorBody = { error: { code: string; message: string } };
+
+describe('retry rules', () => {
+  it('a done chapter → 409; the outline needs discardChapters when chapters exist', async () => {
+    const s = await ready();
+    const ch = s.chapters[0]!;
+    const res = await storyCall<ErrorBody>(server, 'POST', url(s, `/runs/${ch.run.id}/retry`), {});
+    expect(res.status).toBe(409);
+    expect(res.json.error.message).toBe('Use Explain differently to regenerate.');
+    const outline = await storyCall<ErrorBody>(
+      server,
+      'POST',
+      url(s, `/runs/${s.outline.run!.id}/retry`),
+      {},
+    );
+    expect(outline.status).toBe(409);
+    expect(outline.json.error.code).toBe('chapters_exist');
+    expect((await storyCall(server, 'POST', url(s, '/runs/nope/retry'), {})).status).toBe(404);
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/runs/${s.outline.run!.id}/retry`), {
+        discardChapters: true,
+      }),
+      200,
+    );
+    const after = await waitForStory(
+      server,
+      s.id,
+      (v) => v.outline.run?.attempt === 2 && v.outline.run.status === 'done',
+    );
+    expect(after.chapters.map((c) => c.id)).not.toContain(ch.id);
+    expect(after.currentChapterId).toBe(after.chapters[0]!.id);
+  });
+
+  it('a failed follow-up retries and gets its answer; a done one → 409', async () => {
+    const s = await ready();
+    let fail = true;
+    claude.behaveStory(async (req) => {
+      if (req.purpose === 'story-followup' && fail) {
+        fail = false;
+        throw new AgentError('process', 'nope');
+      }
+      return storyAnswer(req, 9, 'claude');
+    });
+    const ch = s.chapters[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), { question: 'Why?' }),
+      200,
+    );
+    const failed = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]!.followUps[0]?.run.status === 'error',
+    );
+    const fu = failed.chapters[0]!.followUps[0]!;
+    expect(fu.answer).toBeUndefined();
+    expectStatus(await storyCall(server, 'POST', url(s, `/runs/${fu.run.id}/retry`), {}), 200);
+    const done = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]!.followUps[0]?.run.status === 'done',
+    );
+    expect(done.chapters[0]!.followUps[0]!.answer?.blocks.length).toBe(1);
+    expect((await storyCall(server, 'POST', url(s, `/runs/${fu.run.id}/retry`), {})).status).toBe(
+      409,
+    );
+  });
+
+  it('regenerate: allowed for a failed chapter without content, 409 for an idle one', async () => {
+    claude.behaveStory(async (req) => {
+      if (req.purpose === 'story-chapter') throw new AgentError('process', 'nope');
+      return storyAnswer(req, 1, 'claude');
+    });
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'error',
+    );
+    const noContent = await storyCall<ErrorBody>(
+      server,
+      'PATCH',
+      url(s, `/chapters/${s.chapters[0]!.id}`),
+      {
+        understood: true,
+      },
+    );
+    expect(noContent.status).toBe(409);
+    expect(noContent.json.error.message).toBe('This chapter has no content yet.');
+    const idle = await storyCall<ErrorBody>(
+      server,
+      'POST',
+      url(s, `/chapters/${s.chapters[2]!.id}/regenerate`),
+      {
+        variant: 'different',
+      },
+    );
+    expect(idle.status).toBe(409);
+    expect(idle.json.error.message).toBe("This chapter hasn't been generated yet.");
+    claude.reset();
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${s.chapters[0]!.id}/regenerate`), {
+        variant: 'simpler',
+      }),
+      200,
+    );
+    const done = await waitForStory(server, s.id, (v) => v.chapters[0]!.run.status === 'done');
+    expect(done.chapters[0]!.run.detail).toBe('simple');
+    const last = claude.storyRequests
+      .filter(
+        (r) =>
+          'chapterId' in r.storyTask.target && r.storyTask.target.chapterId === s.chapters[0]!.id,
+      )
+      .pop()!;
+    expect(last.prompt.user).toContain('# Previous version\nExplain it more simply');
+  });
+});
+
+describe('moving the reader', () => {
+  it('PATCH to an idle chapter enqueues it; PATCH to the current one is a no-op; {} → 400', async () => {
+    const s = await ready();
+    const same = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'PATCH', url(s, ''), {
+        currentChapterId: s.chapters[0]!.id,
+      }),
+      200,
+    );
+    expect(same.revision).toBe((await getStory(server, s.id)).revision);
+    const res = await storyCall<ErrorBody>(server, 'PATCH', url(s, ''), {});
+    expect(res.status).toBe(400);
+    expect(res.json.error.message).toMatch(/Nothing to change/);
+    expect(
+      (await storyCall(server, 'PATCH', url(s, ''), { currentChapterId: 'nope' })).status,
+    ).toBe(404);
+    const moved = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'PATCH', url(s, ''), {
+        currentChapterId: s.chapters[2]!.id,
+      }),
+      200,
+    );
+    const head = moved.changes[0];
+    expect(head?.kind === 'head' && head.head.chapters[2]!.run.status).toBe('queued');
+    expect(head?.kind === 'head' && head.head.chapters[2]!.run.priority).toBe('user');
+    await waitForStory(server, s.id, (v) => v.chapters[2]!.run.status === 'done');
+  });
+
+  it('mark understood → the next chapter that is not understood; undo', async () => {
+    const s = await ready();
+    const res = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'PATCH', url(s, `/chapters/${s.chapters[0]!.id}`), {
+        understood: true,
+      }),
+      200,
+    );
+    const head = res.changes[0];
+    expect(head?.kind === 'head' && head.head.currentChapterId).toBe(s.chapters[1]!.id);
+    expectStatus(
+      await storyCall(server, 'PATCH', url(s, `/chapters/${s.chapters[0]!.id}`), {
+        understood: false,
+      }),
+      200,
+    );
+    expect((await getStory(server, s.id)).chapters[0]!.understoodAt).toBeUndefined();
+  });
+
+  it('a waiting prefetch job is promoted when its chapter becomes current', async () => {
+    await call(server, 'PUT', '/api/settings', { maxConcurrentJobs: 1 });
+    let block = false;
+    claude.behaveStory(async (req) => {
+      if (block) return hang(req);
+      return storyAnswer(req, 1, 'claude');
+    });
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[1]?.run.status === 'done',
+    );
+    block = true;
+    // Occupy the only slot, then queue chapter 3 as prefetch behind it.
+    const other = await newStory();
+    await waitForStory(server, other.id, (v) => v.outline.run?.status === 'running');
+    expectStatus(
+      await storyCall(server, 'PATCH', url(s, `/chapters/${s.chapters[0]!.id}`), {
+        understood: true,
+      }),
+      200,
+    );
+    const queued = await getStory(server, s.id);
+    expect(queued.chapters[2]!.run).toMatchObject({ status: 'queued', priority: 'prefetch' });
+    expect(queued.chapters[2]!.run.queuedAt).toBeDefined();
+    expectStatus(
+      await storyCall(server, 'PATCH', url(s, ''), { currentChapterId: s.chapters[2]!.id }),
+      200,
+    );
+    expect((await getStory(server, s.id)).chapters[2]!.run.priority).toBe('user');
+  });
+});
+
+describe('gating while a rewrite is pending', () => {
+  it('blocks chapter actions while rewriting, keeps old content and allows them after a failure', async () => {
+    const s = await ready();
+    const ch = s.chapters[0]!;
+    const before = ch.content;
+    claude.behaveStory(hang);
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/regenerate`), {
+        variant: 'different',
+      }),
+      200,
+    );
+    const pending = await getStory(server, s.id);
+    expect(pending.chapters[0]!.content).toEqual(before);
+    const u = await storyCall<ErrorBody>(server, 'PATCH', url(s, `/chapters/${ch.id}`), {
+      understood: true,
+    });
+    expect(u.status).toBe(409);
+    expect(u.json.error.message).toBe('This chapter is being rewritten.');
+    expect(
+      (await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), { question: 'Q' })).status,
+    ).toBe(409);
+    expect(
+      (
+        await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/regenerate`), {
+          variant: 'simpler',
+        })
+      ).status,
+    ).toBe(409);
+    claude.behaveStory(async () => {
+      throw new AgentError('process', 'rewrite failed');
+    });
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/runs/${pending.chapters[0]!.run.id}/cancel`)),
+      200,
+    );
+    const failed = await getStory(server, s.id);
+    expect(failed.chapters[0]!.run.status).toBe('cancelled');
+    expect(failed.chapters[0]!.content).toEqual(before);
+    expectStatus(
+      await storyCall(server, 'PATCH', url(s, `/chapters/${ch.id}`), { understood: true }),
+      200,
+    );
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), { question: 'Q' }),
+      200,
+    );
+  });
+
+  it('caps follow-ups at 50 and rejects empty questions', async () => {
+    const s = await ready();
+    const ch = s.chapters[0]!;
+    expect(
+      (await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), { question: '  ' }))
+        .status,
+    ).toBe(400);
+    const story = server.ctx.stores.profiles.space('default')!.stories.get(s.id)!;
+    const tx = server.ctx.storyRunner.begin(story);
+    for (let i = 0; i < 50; i++)
+      story.chapters[0]!.followUps.push({
+        id: `f${i}`,
+        question: 'Q',
+        run: { ...story.chapters[0]!.run, id: `fr${i}`, purpose: 'story-followup' },
+        answer: { blocks: [{ type: 'prose', id: 'b1', markdown: 'A' }] },
+        chapterVersion: 1,
+      });
+    tx.commit();
+    const res = await storyCall<ErrorBody>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+      question: 'One more',
+    });
+    expect(res.status).toBe(409);
+  });
+});

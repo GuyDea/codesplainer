@@ -229,3 +229,49 @@ describe('web UI', () => {
     }
   });
 });
+
+describe('story mode and sandboxed frames', () => {
+  it('rejects requests from an opaque origin (sandboxed frame) with 403 forbidden_origin', async () => {
+    const headers = { origin: 'null', 'x-codesplainer-profile': 'default' };
+    const get = await call<{ error: { code: string } }>(
+      server,
+      'GET',
+      '/api/stories',
+      undefined,
+      headers,
+    );
+    expect(get.status).toBe(403);
+    expect(get.json.error.code).toBe('forbidden_origin');
+    const post = await call<{ error: { code: string } }>(
+      server,
+      'POST',
+      '/api/stories',
+      { question: 'x' },
+      headers,
+    );
+    expect(post.status).toBe(403);
+    expect(post.json.error.code).toBe('forbidden_origin');
+    const ws = await call(server, 'GET', '/api/workspaces', undefined, { origin: 'null' });
+    expect(ws.status).toBe(403);
+  });
+
+  it('story and profile mutations require the client header', async () => {
+    for (const [method, url] of [
+      ['POST', '/api/stories'],
+      ['PATCH', '/api/stories/x'],
+      ['DELETE', '/api/stories/x'],
+      ['POST', '/api/stories/x/runs/y/retry'],
+      ['POST', '/api/profiles'],
+      ['DELETE', '/api/profiles/default'],
+    ] as const) {
+      const res = await call(
+        server,
+        method,
+        url,
+        {},
+        { [CLIENT_HEADER]: '', 'x-codesplainer-profile': 'default' },
+      );
+      expect(res.status, `${method} ${url}`).toBe(403);
+    }
+  });
+});

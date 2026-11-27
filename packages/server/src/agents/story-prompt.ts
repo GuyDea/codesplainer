@@ -35,6 +35,20 @@ import type { BuiltPrompt } from './types';
 const CSS_VARS =
   '--cs-bg --cs-surface --cs-surface-2 --cs-fg --cs-muted --cs-border --cs-accent --cs-accent-fg --cs-ok --cs-warn --cs-danger --cs-font --cs-mono --cs-radius';
 
+/**
+ * General stories share this system prompt, so the diagram rules that only make sense with a
+ * codebase are marked "In code stories" (the general # Mode says those don't apply).
+ */
+const CODE_LABEL = 'label: 1-3 words, the name used in the code ("AuthService", "jobs/").';
+const FEW_WORDS = HARD_RULES.fewWords.replace(
+  CODE_LABEL,
+  'label: 1-3 words (in code stories: the name used in the code, "AuthService", "jobs/").',
+);
+const [ALTITUDE_HEAD = '', ...ALTITUDE_BULLETS] = ALTITUDE_LINES;
+const STORY_ALTITUDE_LINES = [
+  `In code stories: ${ALTITUDE_HEAD.charAt(0).toLowerCase()}${ALTITUDE_HEAD.slice(1)}`,
+  ...ALTITUDE_BULLETS,
+];
 /** Chapters per outline, by detail level. */
 export const OUTLINE_TARGET: Record<DetailLevel, string> = {
   simple: '3-5',
@@ -50,7 +64,7 @@ function buildStorySystemPrompt(): string {
     'Answers are lists of blocks. Types:',
     '- prose: short, skimmable markdown (≤ 1500 chars per block; headings, lists, `code`, **bold**). Every answer has at least one prose block.',
     '- diagram: one small diagram (boxes and arrows) when structure or flow matters.',
-    '- code: an excerpt of a real file of the workspace (verified path and line range, ≤ 80 lines), with an optional caption and highlighted lines.',
+    '- code (code stories only): an excerpt of a real file of the workspace (verified path and line range, ≤ 80 lines), with an optional caption and highlighted lines.',
     '- snippet: short illustrative code that is not from the workspace (≤ 60 lines), with its language.',
     '- html: a small self-contained visualisation (SVG, CSS, a little script).',
     '- playground: an interactive html document the learner can play with, plus one line of instructions.',
@@ -63,14 +77,14 @@ function buildStorySystemPrompt(): string {
     '- In code stories: be efficient: start from the tree in the task, search for names instead of reading whole directories, and read only what this answer needs.',
     '',
     '## Diagrams',
-    `- ${HARD_RULES.fewWords}`,
+    `- ${FEW_WORDS}`,
     `- ${HARD_RULES.size}`,
     `- ${HARD_RULES.altitude}`,
     "- highlight: true for the 1-3 boxes that carry this lesson's point, false for all others.",
     `- ${HARD_RULES.groups}`,
     `- In code stories: ${HARD_RULES.verified}`,
     '- expandable: false for every box (lesson diagrams are not expanded).',
-    ...ALTITUDE_LINES,
+    ...STORY_ALTITUDE_LINES,
     'Diagram kinds:',
     ...DIAGRAM_KIND_LINES,
     ...VOCABULARY_LINES,

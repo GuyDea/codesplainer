@@ -520,8 +520,38 @@ function cutSnippet(code: string, warnings: string[]): string {
   return out.trimEnd();
 }
 
+/** The one warning of a general story's answer whose diagrams carried code refs. */
+export const GENERAL_REFS_WARNING = 'Removed code refs (general story)';
+
+/** A diagram without node and edge refs (general stories have no codebase to point at). */
+export function clearSpecRefs(spec: GraphSpec): { spec: GraphSpec; removed: boolean } {
+  let removed = false;
+  const nodes = spec.nodes.map((n) => {
+    if (!n.refs.length) return n;
+    removed = true;
+    return { ...n, refs: [] };
+  });
+  const edges = spec.edges.map((e) => {
+    if (e.refs === undefined) return e;
+    removed = true;
+    const { refs: _refs, ...rest } = e;
+    return rest;
+  });
+  return { spec: { ...spec, nodes, edges }, removed };
+}
+
+/** Per-list state of normalizeBlocks: the story kind and whether refs were removed. */
+interface BlockState {
+  general: boolean;
+  refsRemoved: boolean;
+}
+
 /** One raw block → a draft block without id (or a warning). */
-function normalizeBlock(item: unknown, warnings: string[]): DraftBlockNoId | undefined {
+function normalizeBlock(
+  item: unknown,
+  warnings: string[],
+  state: BlockState = { general: false, refsRemoved: false },
+): DraftBlockNoId | undefined {
   if (typeof item === 'string') {
     const md = text(item);
     return md ? { type: 'prose', markdown: md } : undefined;
@@ -551,9 +581,32 @@ function normalizeBlock(item: unknown, warnings: string[]): DraftBlockNoId | und
         return undefined;
       }
       warnings.push(...r.warnings.map((w) => `Diagram: ${w}`));
-      return { type: 'diagram', spec: r.spec };
+      if (!state.general) return { type: 'diagram', spec: r.spec };
+      const cleared = clearSpecRefs(r.spec);
+      if (cleared.removed) state.refsRemoved = true;
+      return { type: 'diagram', spec: cleared.spec };
     }
     case 'code': {
+      if (state.general) {
+        // General stories have no codebase: inline code becomes an illustrative snippet.
+        const code = rawText(pick(item, ['code', 'source']));
+        if (!code) {
+          warnings.push('Code block: dropped, a general story has no codebase.');
+          return undefined;
+        }
+        warnings.push(
+          'Code block: shown as an illustrative snippet, a general story has no codebase.',
+        );
+        const caption = str(item.caption);
+        return {
+          type: 'snippet',
+          language: toSnippetLanguage(pick(item, ['language', 'lang'])),
+          code: cutSnippet(code.replace(/\r\n?/g, '\n').replace(/^\n+/, ''), warnings),
+          ...(caption
+            ? { caption: clipChars(caption, STORY_LIMITS.captionChars, 'Caption', warnings) }
+            : {}),
+        };
+      }
       const ref = parseRefs(item.ref ?? item, 1)[0];
       if (!ref || !ref.path) {
         warnings.push('Code block: no file path; dropped.');
@@ -642,14 +695,16 @@ const TYPE_NAMES = {
 export function normalizeBlocks(
   raw: unknown,
   scope: BlockScopeLimits,
+  kind: StoryKind = 'code',
 ): { blocks: DraftBlock[]; warnings: string[] } {
   const warnings: string[] = [];
   const caps = blockCaps(scope);
   const counts = { prose: 0, diagram: 0, code: 0, snippet: 0, html: 0 };
   const dropped = new Set<keyof typeof counts>();
   const kept: DraftBlockNoId[] = [];
+  const state: BlockState = { general: kind === 'general', refsRemoved: false };
   for (const item of arr(raw)) {
-    const b = normalizeBlock(item, warnings);
+    const b = normalizeBlock(item, warnings, state);
     if (!b) continue;
     const k = capKind(b.type);
     if (k !== 'prose' && counts[k] >= caps[k]) {
@@ -659,6 +714,7 @@ export function normalizeBlocks(
     counts[k]++;
     kept.push(b);
   }
+  if (state.refsRemoved) warnings.push(GENERAL_REFS_WARNING);
   for (const k of dropped)
     warnings.push(`Dropped surplus ${TYPE_NAMES[k]} blocks (max ${caps[k]}).`);
   if (kept.length > caps.blocks) {
@@ -967,7 +1023,7 @@ export function normalizeChapterAnswer(
       warnings,
     };
   }
-  const { blocks, warnings: blockWarnings } = normalizeBlocks(rawBlocks, 'chapter');
+  const { blocks, warnings: blockWarnings } = normalizeBlocks(rawBlocks, 'chapter', ctx.kind);
   warnings.push(...blockWarnings);
   if (!blocks.length) return { ok: false, error: 'No usable block.', warnings };
   const summary = str(root.summary);
@@ -999,11 +1055,12 @@ export interface BlocksAnswerDraft {
 function blocksAnswer(
   raw: unknown,
   scope: 'answer' | 'catchUp',
+  kind: StoryKind,
 ): NormalizeStoryResult<BlocksAnswerDraft> {
   const warnings: string[] = [];
   const root = Array.isArray(raw) ? { blocks: raw } : unwrap(raw, BLOCK_LIST_KEYS);
   if (!root) return { ok: false, error: 'Not a JSON object.', warnings };
-  const { blocks, warnings: blockWarnings } = normalizeBlocks(blockListOf(root), scope);
+  const { blocks, warnings: blockWarnings } = normalizeBlocks(blockListOf(root), scope, kind);
   warnings.push(...blockWarnings);
   if (!blocks.length) return { ok: false, error: 'No usable block.', warnings };
   const { assumes, explains } = declarations(root, []);
@@ -1012,16 +1069,16 @@ function blocksAnswer(
 
 export function normalizeFollowUpAnswer(
   raw: unknown,
-  _ctx: StoryNormalizeContext,
+  ctx: StoryNormalizeContext,
 ): NormalizeStoryResult<BlocksAnswerDraft> {
-  return blocksAnswer(raw, 'answer');
+  return blocksAnswer(raw, 'answer', ctx.kind);
 }
 
 export function normalizeCatchUpAnswer(
   raw: unknown,
-  _ctx: StoryNormalizeContext,
+  ctx: StoryNormalizeContext,
 ): NormalizeStoryResult<BlocksAnswerDraft> {
-  return blocksAnswer(raw, 'catchUp');
+  return blocksAnswer(raw, 'catchUp', ctx.kind);
 }
 
 // ---- quizzes -----------------------------------------------------------------------------------
@@ -1334,6 +1391,7 @@ function diagramParts(
   explanation: string,
   n: string,
   warnings: string[],
+  kind: StoryKind,
 ): QuestionParts {
   const input = nonEmptyDiagram(raw.diagram)
     ? raw.diagram
@@ -1343,8 +1401,9 @@ function diagramParts(
   if (!input) return reject('noBox');
   const r = normalizeGraphSpec(input);
   if (!r.ok) return reject('noBox');
-  if (r.warnings.length) warnings.push(`${n}: the diagram needed fixes.`);
-  const spec = strip(r.spec);
+  const cleared = kind === 'general' ? clearSpecRefs(r.spec) : { spec: r.spec, removed: false };
+  if (r.warnings.length || cleared.removed) warnings.push(`${n}: the diagram needed fixes.`);
+  const spec = strip(cleared.spec);
   const want = str(pick(raw, ['correctNodeId', 'nodeId', 'correct']));
   if (!want) return reject('noBox');
   const rawNode = arr((input as Json).nodes).find((x) => isObj(x) && str(x.id) === want) as
@@ -1458,12 +1517,12 @@ function widgetParts(raw: Json, explanation: string, warnings: string[], n: stri
 }
 
 /** A quiz illustration: a diagram (no highlights, no summary) or an html block; else none. */
-function illustrationOf(v: unknown, n: string, warnings: string[]) {
+function illustrationOf(v: unknown, n: string, warnings: string[], kind: StoryKind) {
   if (!isObj(v)) return undefined;
   const type = inferType(v);
   if (type !== 'diagram' && type !== 'html' && type !== 'playground') return undefined;
   const inner: string[] = [];
-  const b = normalizeBlocks([type === 'playground' ? { ...v, type: 'html' } : v], 'catchUp');
+  const b = normalizeBlocks([type === 'playground' ? { ...v, type: 'html' } : v], 'catchUp', kind);
   inner.push(...b.warnings);
   if (inner.length) warnings.push(`${n}: the illustration needed fixes.`);
   const first = b.blocks[0];
@@ -1541,7 +1600,7 @@ export function normalizeQuizAnswer(
               : kind === 'match'
                 ? matchParts(q, explanation)
                 : kind === 'diagram-click'
-                  ? diagramParts(q, explanation, n, local)
+                  ? diagramParts(q, explanation, n, local, context.kind)
                   : kind === 'free-text'
                     ? freeTextParts(q, explanation)
                     : widgetParts(q, explanation, local, n);
@@ -1570,7 +1629,7 @@ export function normalizeQuizAnswer(
       const label = concept.label;
       const conceptHidden =
         namesAny(label, parts.correct) || parts.correct.some((c) => namesAny(c, [label]));
-      const illustration = illustrationOf(q.illustration, n, local);
+      const illustration = illustrationOf(q.illustration, n, local, context.kind);
       warnings.push(...local);
       if (parts.kind === 'interactive-html') widgets++;
       if (parts.kind === 'diagram-click') diagrams++;
@@ -1642,7 +1701,7 @@ const VERDICT_SYNONYMS: Record<string, QuizVerdict> = {
 /** A grading answer: verdict, score (0..1), prose feedback (≤ 1200) + ≤ 2 diagram/snippet blocks. */
 export function normalizeGradeAnswer(
   raw: unknown,
-  _ctx: StoryNormalizeContext,
+  ctx: StoryNormalizeContext,
 ): NormalizeStoryResult<GradeDraft> {
   const warnings: string[] = [];
   const root = unwrap(raw, ['verdict', 'result', 'grade']);
@@ -1662,7 +1721,7 @@ export function normalizeGradeAnswer(
         ? 0.5
         : 0;
   const feedbackText = text(pick(root, ['feedback', 'explanation', 'comment']));
-  const { blocks: all } = normalizeBlocks(arr(root.blocks), 'answer');
+  const { blocks: all } = normalizeBlocks(arr(root.blocks), 'answer', ctx.kind);
   const blocks = all.filter((b) => b.type === 'diagram' || b.type === 'snippet').slice(0, 2);
   if (!feedbackText && !blocks.length) return { ok: false, error: GRADE_ERRORS.feedback, warnings };
   const misconception = str(root.misconception);

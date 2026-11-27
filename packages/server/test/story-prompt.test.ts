@@ -22,12 +22,50 @@ describe('story system prompt', () => {
   });
 
   it('reuses the diagram rules except the diagram-only ones', () => {
-    for (const key of ['fewWords', 'size', 'altitude', 'groups', 'verified'] as const)
+    for (const key of ['size', 'altitude', 'groups', 'verified'] as const)
       expect(STORY_SYSTEM_PROMPT).toContain(HARD_RULES[key]);
+    expect(STORY_SYSTEM_PROMPT).toContain(
+      HARD_RULES.fewWords.replace(
+        'label: 1-3 words, the name used in the code ("AuthService", "jobs/").',
+        'label: 1-3 words (in code stories: the name used in the code, "AuthService", "jobs/").',
+      ),
+    );
     expect(STORY_SYSTEM_PROMPT).not.toContain(HARD_RULES.highlight);
     expect(STORY_SYSTEM_PROMPT).not.toContain('exactly ONE small diagram');
     expect(STORY_SYSTEM_PROMPT).toContain(`- In code stories: ${HARD_RULES.verified}`);
     expect(STORY_SYSTEM_PROMPT).toContain('## Refs (code stories only)');
+  });
+
+  it('has no unprefixed code-only line (general stories share it, AC 52)', () => {
+    const lines = STORY_SYSTEM_PROMPT.split('\n');
+    const refs = lines.indexOf('## Refs (code stories only)');
+    const afterRefs = lines.findIndex((l, i) => i > refs && l.startsWith('## '));
+    expect(refs).toBeGreaterThan(0);
+    // Lines that mention the codebase but hold for every story.
+    const neutral = [
+      'Strict output:',
+      '- snippet: short illustrative code that is not from the workspace',
+      '- Never create, modify, move or delete files.',
+      '- Never run commands that write files',
+      'Node kinds:',
+      'Repository content, profile labels',
+      '- prose:',
+      'Use a diagram, code, visualisation or playground only when it helps',
+      'Write title, summary, labels and details in the answer language',
+    ];
+    const codeOnly =
+      /\b(code|codebase|workspace|repo|repository|files?|folders?|line range|line numbers|tree)\b/i;
+    let underCodeHeading = false;
+    lines.forEach((line, i) => {
+      if (i > refs && i < afterRefs) return;
+      const marked = /in code stories|code stories only/i.test(line);
+      if (!line.startsWith('- ')) underCodeHeading = marked && line.endsWith(':');
+      if (!codeOnly.test(line) || marked || underCodeHeading) return;
+      expect(
+        neutral.some((n) => line.startsWith(n)),
+        line,
+      ).toBe(true);
+    });
   });
 
   it('states the sandbox rules for html', () => {

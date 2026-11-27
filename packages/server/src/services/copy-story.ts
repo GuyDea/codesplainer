@@ -2,10 +2,12 @@
  * Copying an exported story into a profile (import): new ids for the story and every unit and
  * run, every reference rewritten through one id map per kind, sessions dropped, pending runs
  * cancelled, quizzes emptied, folder aliases of diagram and code refs remapped, agent HTML
- * sanitised again (zod limits don't strip markup).
+ * sanitised again (zod limits don't strip markup). General stories (no workspace) lose code blocks
+ * and diagram refs, as their normaliser would remove them.
  */
 import {
   STORY_LIMITS,
+  clearSpecRefs,
   isRunPending,
   mapRuns,
   sanitizeAgentHtml,
@@ -46,8 +48,16 @@ function copyBlocks(
 ): { blocks: Block[]; dropped: number } {
   let dropped = 0;
   const out: Block[] = [];
+  const general = opts.workspaceId === null;
   for (const b of blocks) {
-    if (b.type === 'diagram') {
+    if (general && b.type === 'code') {
+      // A general story has no codebase to show code from.
+      dropped++;
+      continue;
+    }
+    if (b.type === 'diagram' && general) {
+      out.push({ ...b, spec: clearSpecRefs(b.spec).spec });
+    } else if (b.type === 'diagram') {
       const spec = structuredClone(b.spec);
       for (const n of spec.nodes) n.refs = n.refs.map((r) => mapRef(r, opts.aliasMap));
       for (const e of spec.edges) if (e.refs) e.refs = e.refs.map((r) => mapRef(r, opts.aliasMap));

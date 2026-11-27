@@ -27,6 +27,15 @@
  * - grading: correct when the answer mentions "import" or "depend", partial from 20 characters,
  *   else incorrect with the misconception "Confuses files with modules"; feedback never names the
  *   keyword. Any wrong option in quiz 1 question 1 is the deterministic wrong-answer path.
+ * - general stories (no workspace, nothing is read from disk): topic = the question without
+ *   "how does…", calibration "How well do you know <topic>?" + "Which of these sound familiar?"
+ *   (three generic sub-topics), round 2 "cause and effect" after none/idea; outline "The big
+ *   idea", "The moving parts", "Watch it work", "Common pitfalls" (+ the nutshell rule); every
+ *   chapter has prose + an animated SVG visualisation of input → process → output + feedback + a
+ *   slider playground (not in the simpler variant); "The moving parts" adds a diagram without refs
+ *   and suggests a quiz, "Watch it work" may ask about cause and effect first, "Common pitfalls"
+ *   adds a pseudo-code snippet; no code blocks, no refs; quizzes 1-3 on the four parts cover the
+ *   seven kinds again; grading looks for cause/effect/because.
  * Every step calls scan.step() (activity + CODESPLAINER_MOCK_DELAY_MS) and honours abort.
  */
 import { basename, join, relative } from 'node:path';
@@ -657,6 +666,24 @@ async function followUpAnswer(scan: Scan, chapter: Chapter, question: string) {
 async function catchUpAnswer(scan: Scan, label: string, task?: StoryTask) {
   await scan.step(`Explaining ${label}`);
   const quiz = task?.quizCatchUp;
+  if (quiz && task?.kind === 'general')
+    return {
+      blocks: [
+        prose(
+          `**${label}, from another angle.** A common mix-up here: ${quiz.misconception ? `“${quiz.misconception}”` : 'looking at one part on its own'}. The parts don't act alone: a change in one flows on to the next. Follow one change step by step and the question becomes much easier.`,
+        ),
+        block({
+          type: 'diagram',
+          diagram: miniDiagram(`${label} again`, [
+            'One part changes',
+            'the next reacts',
+            'the result shifts',
+          ]),
+        }),
+      ],
+      assumes: [],
+      explains: [concept(label)],
+    };
   if (quiz)
     return {
       blocks: [
@@ -770,7 +797,7 @@ function connectionsQuestion(spec: RawSpec, name: string): RawQuestion {
 }
 
 /** A slider widget (no answer inside; it only reports its value). */
-function sliderWidget(max: number): string {
+function sliderWidget(max: number, label = 'Number of top-level parts'): string {
   return [
     '<style>',
     'body{padding:12px;font:14px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
@@ -779,7 +806,7 @@ function sliderWidget(max: number): string {
     'output{display:inline-block;margin-top:8px;font:600 18px var(--cs-mono)}',
     'input:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}',
     '</style>',
-    `<label for="s">Number of top-level parts</label><input id="s" type="range" min="0" max="${max}" step="1" value="0">`,
+    `<label for="s">${escapeHtml(label)}</label><input id="s" type="range" min="0" max="${max}" step="1" value="0">`,
     '<output id="v" for="s" aria-live="polite">0</output>',
     '<script>',
     'var s=document.getElementById("s");var v=document.getElementById("v");',
@@ -903,7 +930,20 @@ function quizThree(): RawQuestion[] {
   ];
 }
 
-function anotherQuestion(focus: { key: string; label: string }): RawQuestion {
+function anotherQuestion(focus: { key: string; label: string }, general = false): RawQuestion {
+  if (general)
+    return quizQuestion({
+      kind: 'choice',
+      concept: focus,
+      whyHard: 'It is easy to recognise the name without knowing how it works.',
+      prompt: 'Quick check: what is the best way to really understand this part of the chapter?',
+      options: [
+        option('Follow one change through every part', true),
+        option('Memorise the names', false, 'Names alone do not show how the parts work together.'),
+        option('Skip it for now', false, 'The next chapters build on it.'),
+      ],
+      explanation: 'Following one change from part to part shows how the idea really works.',
+    });
   return quizQuestion({
     kind: 'choice',
     concept: focus,
@@ -923,7 +963,8 @@ async function quizAnswer(task: StoryTask, scan: Scan) {
   const t = task.target;
   if (t.purpose !== 'story-quiz') throw new AgentError('unknown', 'Not a quiz task.');
   await scan.step('Picking the hardest concepts');
-  if (t.focus && t.count === 1) return { questions: [anotherQuestion(t.focus)] };
+  if (t.focus && t.count === 1)
+    return { questions: [anotherQuestion(t.focus, task.kind === 'general')] };
   const chapter = task.story.chapters.find((c) => c.id === t.chapterId);
   const own = chapter?.quizzes.filter((q) => q.origin === 'chapter') ?? [];
   const index = Math.max(
@@ -940,39 +981,563 @@ async function quizAnswer(task: StoryTask, scan: Scan) {
 async function gradeAnswer(task: StoryTask, scan: Scan) {
   await scan.step('Reading your answer');
   const answer = task.grading?.answer ?? '';
-  const hit = /import|depend/i.test(answer);
+  const general = task.kind === 'general';
+  const hit = (general ? /cause|effect|because/i : /import|depend/i).test(answer);
   const verdict = hit ? 'correct' : answer.trim().length >= 20 ? 'partial' : 'incorrect';
+  const hint = general
+    ? 'Think about what happens to the output when the input changes.'
+    : 'Think about how one file uses another.';
   return {
     verdict,
     score: verdict === 'correct' ? 1 : verdict === 'partial' ? 0.5 : 0,
     feedback:
       verdict === 'correct'
-        ? 'That is it: you described how one file gets at the code of another.'
+        ? general
+          ? 'That is it: a change in what goes in flows through to what comes out.'
+          : 'That is it: you described how one file gets at the code of another.'
         : verdict === 'partial'
-          ? 'Partly there. Think about how one file uses another.'
-          : 'Not yet. Think about how one file uses another.',
-    misconception: verdict === 'incorrect' ? 'Confuses files with modules' : '',
+          ? `Partly there. ${hint}`
+          : `Not yet. ${hint}`,
+    misconception:
+      verdict === 'incorrect'
+        ? general
+          ? 'Treats the parts as independent'
+          : 'Confuses files with modules'
+        : '',
     blocks: [],
   };
 }
 
-export async function runMockStory(
-  req: StoryRunRequest,
-  scan: Scan,
-  started: number,
-): Promise<AgentRunResult> {
-  const task = req.storyTask;
-  if (task.kind !== 'code')
-    throw new AgentError('unknown', 'The demo provider has no general stories yet.');
+// ---- general stories (no codebase) -------------------------------------------------------------
+
+const TOPIC_LEAD =
+  /^(?:(?:please\s+)?(?:explain|teach me|tell me about|help me understand|show me)\s+(?:about\s+)?(?:how\s+)?|(?:how|what|why)\s+(?:does|do|did|is|are|was|were|can|could)\s+)/i;
+
+/** "How does a jet engine work?" → subject "a jet engine", topic "jet engine" (≤ 4 words). */
+function topicOf(question: string): { subject: string; topic: string } {
+  const cleaned = question
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(TOPIC_LEAD, '')
+    .replace(/\s+(?:works?|happens?)$/i, '')
+    .trim();
+  const subject = words(cleaned || question, 5).replace(/…$/, '');
+  const topic =
+    words(subject.replace(/^(?:a|an|the)\s+/i, ''), 4).replace(/…$/, '') || 'this topic';
+  return { subject: subject || topic, topic };
+}
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const topicConcept = (topic: string) => ({
+  key: conceptKey(topic),
+  label: words(capitalize(topic), 6),
+});
+const CAUSE_AND_EFFECT = { key: 'cause-and-effect', label: 'Cause and effect chains' };
+const READING_PICTURES = {
+  key: 'reading-diagrams',
+  label: 'Reading simple diagrams',
+  level: 'used',
+  treatment: 'abbreviated',
+};
+const PARTS = ['Input', 'Process', 'Output', 'Feedback'];
+
+const GENERAL_CHAPTERS = [
+  {
+    title: 'The big idea',
+    goal: 'See what {topic} does as a whole, in one picture',
+    why: 'Every later chapter fills in one part of this picture',
+    explains: 'overview',
+  },
+  {
+    title: 'The moving parts',
+    goal: 'Name the parts of {topic} and what each one does',
+    why: 'You can only follow the action once you know the players',
+    explains: 'parts',
+  },
+  {
+    title: 'Watch it work',
+    goal: 'Follow one change through every part, step by step',
+    why: 'Seeing cause and effect is what makes the idea click',
+    explains: 'in action',
+  },
+  {
+    title: 'Common pitfalls',
+    goal: 'Spot the mistakes people usually make about {topic}',
+    why: 'Knowing the traps keeps the picture from going wrong later',
+    explains: 'pitfalls',
+  },
+];
+
+const chapterConcept = (topic: string, what: string) =>
+  concept(words(`${capitalize(topic)} ${what}`, 6));
+
+async function generalCalibration(task: StoryTask, scan: Scan) {
+  const t = task.target;
+  const rounds = task.story.calibration.rounds;
+  const index = t.purpose === 'story-calibration' ? rounds.findIndex((r) => r.id === t.roundId) : 0;
+  const { subject, topic } = topicOf(task.story.question);
+  const inferences = otherInferences(task);
+  await scan.step('Thinking about what you already know');
+  if (index <= 0) {
+    const subtopics = [
+      { label: 'Its basic terms', concept: chapterConcept(topic, 'terms') },
+      { label: 'How its parts fit together', concept: chapterConcept(topic, 'parts') },
+      { label: 'Where it is used', concept: chapterConcept(topic, 'uses') },
+    ];
+    return {
+      status: 'ask',
+      questions: [
+        question({
+          id: 'q1',
+          concept: topicConcept(topic),
+          text: `How much do you already know about ${subject}?`,
+          why: `So I know how much of ${topic} to explain`,
+        }),
+        question({
+          id: 'q2',
+          concept: {
+            key: conceptKey(`${topic} basics`),
+            label: words(`${capitalize(topic)} basics`, 6),
+          },
+          kind: 'multi',
+          text: 'Which of these sound familiar?',
+          why: 'So I can skip what you already know',
+          options: [
+            ...subtopics.map((o, i) => ({
+              id: `t${i + 1}`,
+              label: o.label,
+              level: 'idea',
+              conceptKey: o.concept.key,
+              conceptLabel: o.concept.label,
+            })),
+            {
+              id: 'none',
+              label: 'None of these',
+              level: null,
+              conceptKey: null,
+              conceptLabel: null,
+            },
+          ],
+        }),
+      ],
+      inferences,
+    };
+  }
+  const first = rounds[0]?.questions[0];
+  const level = first ? knownLevel(task, first.concept.key) : undefined;
+  if (index === 1 && first && (level === 'none' || level === 'idea'))
+    return {
+      status: 'ask',
+      questions: [
+        question({
+          id: 'q1',
+          concept: CAUSE_AND_EFFECT,
+          text: 'How comfortable are you with cause and effect chains (one change leading to the next)?',
+          parentQuestionId: first.id,
+          why: 'The lesson follows changes from one part to the next',
+        }),
+      ],
+      inferences,
+    };
+  return { status: 'ready', questions: [], inferences };
+}
+
+async function generalOutline(task: StoryTask, scan: Scan) {
+  await scan.step('Planning the chapters');
+  const { subject, topic } = topicOf(task.story.question);
+  const main = topicConcept(topic);
+  const level = knownLevel(task, main.key);
+  const gap = level === 'none' || level === 'idea';
+  const nutshell = gap
+    ? [
+        {
+          title: `${words(capitalize(topic), 5).replace(/…$/, '')} in a nutshell`,
+          goal: `Learn the basics of ${topic} the rest of this story relies on`,
+          why: 'The later chapters build on these basics',
+          assumes: [],
+          explains: [main],
+        },
+      ]
+    : [];
+  const topicAssumption = level && !gap ? [{ ...main, level: 'used', treatment: 'skipped' }] : [];
+  return {
+    title: words(`How ${subject} works`, 7),
+    summary: `A short lesson on ${subject}: the big idea, its parts, how they work together and the usual mistakes.`,
+    prerequisites: [READING_PICTURES, ...topicAssumption],
+    chapters: [
+      ...nutshell,
+      ...GENERAL_CHAPTERS.map((c, i) => ({
+        title: c.title,
+        goal: c.goal.replace('{topic}', subject),
+        why: c.why,
+        assumes: i === 0 ? [READING_PICTURES] : [],
+        explains: [chapterConcept(topic, c.explains)],
+      })),
+    ],
+    inferences: otherInferences(task),
+  };
+}
+
+/** Animated SVG of the four parts with a dot travelling through them (< 6 KB, no script). */
+function partsAnimation(topic: string, focus: number): string {
+  const boxes = PARTS.slice(0, 3)
+    .map((label, i) => {
+      const x = 10 + i * 160;
+      return `<rect x="${x}" y="20" width="140" height="44" rx="8" class="${i === focus ? 'box on' : 'box'}"/><text x="${x + 70}" y="47" text-anchor="middle">${label}</text>`;
+    })
+    .join('');
+  return [
+    '<style>',
+    'body{margin:0;padding:12px;font:13px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
+    'h3{margin:0 0 8px;font-size:13px;color:var(--cs-muted);font-weight:500}',
+    '.box{fill:var(--cs-surface);stroke:var(--cs-border)}.on{fill:var(--cs-accent);stroke:var(--cs-accent)}',
+    'text{fill:var(--cs-fg);font:12px var(--cs-font)}.line{stroke:var(--cs-muted);fill:none;stroke-width:1.5}',
+    '.dot{fill:var(--cs-warn)}',
+    '@media (prefers-reduced-motion: reduce){.dot{display:none}}',
+    '</style>',
+    `<h3>The parts of ${escapeHtml(topic)}, and a change moving through them</h3>`,
+    `<svg role="img" aria-label="Input, Process and Output in a row, with Feedback looping from Output back to Process; a dot moves from input to output" viewBox="0 0 480 150" width="100%">`,
+    boxes,
+    '<path class="line" d="M150 42H170M310 42H330"/>',
+    `<rect x="170" y="96" width="140" height="40" rx="8" class="${focus === 3 ? 'box on' : 'box'}"/><text x="240" y="121" text-anchor="middle">Feedback</text>`,
+    '<path class="line" d="M400 64V116H310M170 116H150V80"/>',
+    '<circle class="dot" r="6" cx="0" cy="0"><animateMotion dur="4s" repeatCount="indefinite" path="M80 42H400V116H240"/></circle>',
+    '</svg>',
+  ].join('');
+}
+
+/** A slider (how much goes in) and a feedback switch with their visual effect (< 4 KB). */
+function partsPlayground(): string {
+  return [
+    '<style>',
+    'body{margin:0;padding:12px;font:14px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
+    'label{display:flex;align-items:center;gap:8px;margin:6px 0}',
+    'input[type=range]{flex:1;accent-color:var(--cs-accent)}',
+    'input:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}',
+    '.track{height:18px;border-radius:var(--cs-radius);background:var(--cs-surface-2);border:1px solid var(--cs-border);overflow:hidden}',
+    '.bar{height:100%;background:var(--cs-accent);transition:width .2s}',
+    '.in{background:var(--cs-muted)}',
+    '</style>',
+    '<label for="amount">How much goes in <input id="amount" type="range" min="0" max="10" step="1" value="5"></label>',
+    '<label><input id="loop" type="checkbox"> Feedback keeps the output in check</label>',
+    '<p>Input</p><div class="track"><div id="inBar" class="bar in"></div></div>',
+    '<p>Output</p><div class="track"><div id="outBar" class="bar"></div></div>',
+    '<p id="caption" aria-live="polite"></p>',
+    '<script>',
+    'var a=document.getElementById("amount");var loop=document.getElementById("loop");',
+    'var inBar=document.getElementById("inBar");var outBar=document.getElementById("outBar");var cap=document.getElementById("caption");',
+    'function show(){var v=Number(a.value);var out=loop.checked?Math.round(20*v/(v+5)):v*2;',
+    'inBar.style.width=(v*10)+"%";outBar.style.width=Math.min(100,out*5)+"%";',
+    'cap.textContent="Input "+v+" gives output "+out+(loop.checked?": feedback flattens the curve.":": the output follows the input.");}',
+    'a.addEventListener("input",show);loop.addEventListener("change",show);show();',
+    '</script>',
+  ].join('');
+}
+
+/** The four-part picture as a diagram (no refs: a general story has no code to point at). */
+function partsDiagram(topic: string): RawSpec {
+  const kinds = ['data', 'component', 'data', 'step'] as const;
+  const nodes = PARTS.map((label, i) => ({
+    id: label.toLowerCase(),
+    label,
+    kind: kinds[i] ?? 'step',
+    detail: ['what goes in', 'what changes it', 'what comes out', 'adjusts the process'][i] ?? '',
+    group: null,
+    expandable: false,
+    highlight: label === 'Process',
+    refs: [],
+  }));
+  const edge = (from: string, to: string, label: string, kind: 'flow' | 'data' | 'event') => ({
+    from,
+    to,
+    label,
+    kind,
+    step: null,
+    refs: [],
+  });
+  return {
+    title: words(`The parts of ${topic}`, 6),
+    summary: 'A change flows from input to output; feedback adjusts the process.',
+    kind: 'flow',
+    direction: 'LR',
+    nodes,
+    edges: [
+      edge('input', 'process', 'feeds', 'flow'),
+      edge('process', 'output', 'produces', 'flow'),
+      edge('output', 'feedback', 'is measured by', 'data'),
+      edge('feedback', 'process', 'adjusts', 'event'),
+    ],
+    groups: [],
+  };
+}
+
+const PITFALL_SNIPPET = [
+  '# Pitfall: change one part, expect one effect',
+  'input  = more',
+  'output = process(input)       # the output changes too',
+  'feedback(output) -> process   # ...and feedback changes the process',
+  '',
+  '# Better: follow the change through every part',
+  'for part in [input, process, output, feedback]:',
+  '    ask("what does this change here?")',
+].join('\n');
+
+async function generalChapter(task: StoryTask, scan: Scan, chapter: Chapter, index: number) {
+  const { subject, topic } = topicOf(task.story.question);
+  const intro = variantIntro(task);
+  const simpler = task.target.purpose === 'story-chapter' && task.target.variant === 'simpler';
+  const spec = GENERAL_CHAPTERS[index];
+  const base = {
+    status: 'content',
+    summary: `${chapter.title}: ${chapter.goal}.`,
+    keyPoints: [] as string[],
+    blocks: [] as RawBlock[],
+    assumes: index === 0 ? [READING_PICTURES] : [],
+    explains: [chapterConcept(topic, spec?.explains ?? chapter.title)],
+    suggestQuiz: index === 1,
+    questions: [] as unknown[],
+    inferences: otherInferences(task),
+  };
+  const allowQuestions = task.target.purpose === 'story-chapter' && task.target.allowQuestions;
+  if (
+    index === 2 &&
+    allowQuestions &&
+    !task.knowledge.some((k) => k.key === CAUSE_AND_EFFECT.key)
+  ) {
+    await scan.step('Checking what you know about cause and effect');
+    return {
+      ...base,
+      status: 'questions',
+      blocks: [],
+      keyPoints: [],
+      questions: [
+        question({
+          id: 'q1',
+          concept: CAUSE_AND_EFFECT,
+          text: 'How comfortable are you with cause and effect chains (one change leading to the next)?',
+          why: 'This chapter follows one change through every part',
+        }),
+      ],
+    };
+  }
+  await scan.step(`Writing "${chapter.title}"`);
+  await scan.step('Drawing the picture');
+  const visual = block({
+    type: 'html',
+    title: index === 0 ? 'The whole picture' : `${chapter.title}: the picture`,
+    html: partsAnimation(topic, index % PARTS.length),
+    height: 200,
+  });
+  const playground = simpler
+    ? []
+    : [
+        block({
+          type: 'playground',
+          title: 'Turn the input up and down',
+          html: partsPlayground(),
+          instructions: 'Drag the slider, then switch feedback on and watch the output bar.',
+          height: 260,
+        }),
+      ];
+  const texts = [
+    `${intro}**The big idea.** Think of ${subject} as a small system: something goes in, a process changes it, something comes out, and feedback keeps it in check. The picture below shows the four parts; the playground lets you change what goes in.`,
+    `${intro}**Four parts.** Every explanation of ${topic} comes back to the same players: the **input**, the **process** that changes it, the **output**, and the **feedback** that adjusts the process. The diagram shows how they connect.`,
+    `${intro}**One change, step by step.** Turn up the input and the process has more to work with, so the output grows. Feedback then measures the output and nudges the process. Watch the dot travel through the parts.`,
+    `${intro}**The usual traps.** The most common mistake is to change one part and expect only one effect. In ${topic} every change flows on: through the process, into the output and back through feedback.`,
+  ];
+  base.blocks = [
+    prose(texts[index] ?? `${intro}${chapter.goal}.\n\n${chapter.why}.`),
+    ...(index === 1 ? [block({ type: 'diagram', diagram: partsDiagram(topic) })] : []),
+    visual,
+    ...(index === 3
+      ? [
+          block({
+            type: 'snippet',
+            language: 'text',
+            code: PITFALL_SNIPPET,
+            caption: 'Illustrative pseudo-code: follow a change through every part',
+          }),
+        ]
+      : []),
+    ...playground,
+  ];
+  base.keyPoints = [
+    [
+      `${capitalize(topic)} can be pictured as input, process, output and feedback`,
+      'Look at what goes in, what changes it and what comes out',
+    ],
+    ['The process turns input into output', 'Feedback measures the output and adjusts the process'],
+    ['A change in the input flows on to the output', 'Feedback can flatten the effect'],
+    ['One change rarely has only one effect', 'Follow the change through every part'],
+  ][index] ?? [chapter.goal, chapter.why];
+  return base;
+}
+
+function generalQuizOne(topic: string): RawQuestion[] {
+  return [
+    quizQuestion({
+      kind: 'choice',
+      concept: chapterConcept(topic, 'parts'),
+      whyHard: 'The parts sound alike until you ask what each one does.',
+      prompt: 'Which part turns what goes in into what comes out?',
+      options: [
+        option('Process', true),
+        option('Input', false, 'Input is only what goes in; it changes nothing by itself.'),
+        option('Feedback', false, 'Feedback only adjusts the system after the result is out.'),
+      ],
+      explanation: 'The process is where the input is changed into the output.',
+    }),
+    quizQuestion({
+      kind: 'order',
+      concept: chapterConcept(topic, 'in action'),
+      whyHard: 'Feedback comes last but affects what happens next, which feels circular.',
+      prompt: 'Put these steps in the order they happen.',
+      items: [
+        'Something goes in',
+        'The process changes it',
+        'The result comes out',
+        'Feedback adjusts the process',
+      ].map((label, i) => ({ id: `s${i + 1}`, label })),
+      explanation: 'Input, then the process, then the output; feedback acts on the output last.',
+    }),
+    quizQuestion({
+      kind: 'interactive-html',
+      concept: chapterConcept(topic, 'overview'),
+      whyHard: 'The loop at the bottom makes it easy to miscount the parts.',
+      prompt:
+        "Set the slider to the number of parts in the first chapter's picture, then press Check answer.",
+      title: 'Count the parts',
+      html: sliderWidget(8, 'Number of parts'),
+      instructions: 'Drag the slider (or use the arrow keys).',
+      height: 140,
+      check: { type: 'equals', value: JSON.stringify(PARTS.length), min: null, max: null },
+      explanation: `The picture has ${PARTS.length} parts: input, process, output and feedback.`,
+    }),
+  ];
+}
+
+function generalQuizTwo(topic: string): RawQuestion[] {
+  const spec = partsDiagram(topic);
+  const { mostDependedOn } = degrees(spec);
+  return [
+    quizQuestion({
+      kind: 'multi',
+      concept: chapterConcept(topic, 'overview'),
+      whyHard: 'Everyday words sound like parts but are not in the picture.',
+      prompt: 'Which of these are parts of the four-part picture?',
+      options: [
+        option('Input', true),
+        option('Feedback', true),
+        option('Decoration', false),
+        option('Luck', false),
+      ],
+      explanation: 'Input and feedback are two of the four parts; the others are not.',
+    }),
+    quizQuestion({
+      kind: 'match',
+      concept: chapterConcept(topic, 'parts'),
+      whyHard: 'Each part is easy to name and easy to mix up.',
+      prompt: 'Match each part to its job.',
+      left: [
+        { id: 'input', label: 'Input' },
+        { id: 'process', label: 'Process' },
+        { id: 'output', label: 'Output' },
+      ],
+      right: [
+        { id: 'in', label: 'what goes in', matchesLeftId: 'input' },
+        { id: 'change', label: 'what changes it', matchesLeftId: 'process' },
+        { id: 'out', label: 'what comes out', matchesLeftId: 'output' },
+      ],
+      explanation: 'Input goes in, the process changes it, the output comes out.',
+    }),
+    quizQuestion({
+      kind: 'diagram-click',
+      concept: chapterConcept(topic, 'in action'),
+      whyHard: 'Arrows point from the part that acts to the part that is affected.',
+      prompt: 'Click the part that the most other parts feed into.',
+      diagram: { ...spec, summary: '', nodes: spec.nodes.map((n) => ({ ...n, highlight: false })) },
+      correctNodeId: mostDependedOn?.id ?? 'process',
+      explanation: `${mostDependedOn?.label ?? 'Process'} has the most incoming arrows: input and feedback both feed it.`,
+    }),
+  ];
+}
+
+function generalQuizThree(topic: string): RawQuestion[] {
+  return [
+    quizQuestion({
+      kind: 'free-text',
+      concept: CAUSE_AND_EFFECT,
+      whyHard: 'It is easy to describe the parts without saying how they affect each other.',
+      prompt: 'In your own words: why does the output change when the input changes?',
+      rubric: 'mentions cause, effect or because',
+      sample:
+        'Because the process acts on the input, a change in what goes in causes a change in what comes out.',
+      explanation: 'The output is the effect of the process acting on the input.',
+    }),
+    quizQuestion({
+      kind: 'truefalse',
+      concept: chapterConcept(topic, 'pitfalls'),
+      whyHard: 'Feedback acts after the fact, so it is easy to think it changes nothing.',
+      prompt: 'Feedback can change how the process behaves.',
+      options: [
+        option('True', true),
+        option('False', false, 'Feedback exists to adjust the process.'),
+      ],
+      explanation: 'Feedback measures the output and adjusts the process.',
+    }),
+  ];
+}
+
+async function generalQuiz(task: StoryTask, scan: Scan) {
+  const t = task.target;
+  if (t.purpose !== 'story-quiz') throw new AgentError('unknown', 'Not a quiz task.');
+  await scan.step('Picking the hardest concepts');
+  if (t.focus && t.count === 1) return { questions: [anotherQuestion(t.focus, true)] };
+  const chapter = task.story.chapters.find((c) => c.id === t.chapterId);
+  const own = chapter?.quizzes.filter((q) => q.origin === 'chapter') ?? [];
+  const index = Math.max(
+    0,
+    own.findIndex((q) => q.id === t.quizId),
+  );
+  const { topic } = topicOf(task.story.question);
+  await scan.step('Writing the questions');
+  const questions = [generalQuizOne(topic), generalQuizTwo(topic), generalQuizThree(topic)][
+    index % 3
+  ] as RawQuestion[];
+  return { questions: questions.slice(0, t.count) };
+}
+
+/** Answers of a general story: the same purposes, no file reads, no code blocks, no refs. */
+async function generalOutput(task: StoryTask, scan: Scan): Promise<unknown> {
   const { target, story } = task;
-  let output: unknown;
   switch (target.purpose) {
     case 'story-calibration':
-      output = await calibrationAnswer(task, scan);
-      break;
+      return generalCalibration(task, scan);
     case 'story-outline':
-      output = await outline(task, scan);
-      break;
+      return generalOutline(task, scan);
+    case 'story-chapter': {
+      const chapter = story.chapters.find((c) => c.id === target.chapterId);
+      if (!chapter) throw new AgentError('unknown', 'Chapter not found.');
+      const index = GENERAL_CHAPTERS.findIndex((c) => c.title === chapter.title);
+      return index < 0
+        ? nutshellAnswer(task, scan, chapter)
+        : generalChapter(task, scan, chapter, index);
+    }
+    case 'story-quiz':
+      return generalQuiz(task, scan);
+    default:
+      return codeOutput(task, scan);
+  }
+}
+
+/** Answers of a code story (follow-ups, catch-ups and grading are shared with general stories). */
+async function codeOutput(task: StoryTask, scan: Scan): Promise<unknown> {
+  const { target, story } = task;
+  switch (target.purpose) {
+    case 'story-calibration':
+      return calibrationAnswer(task, scan);
+    case 'story-outline':
+      return outline(task, scan);
     case 'story-chapter': {
       const chapter = story.chapters.find((c) => c.id === target.chapterId);
       if (!chapter) throw new AgentError('unknown', 'Chapter not found.');
@@ -981,33 +1546,37 @@ export async function runMockStory(
       );
       const known = CHAPTERS.findIndex((c) => c.title === chapter.title);
       const index = known >= 0 ? known : regular.indexOf(chapter);
-      output =
-        index < 0
-          ? await nutshellAnswer(task, scan, chapter)
-          : await chapterAnswer(task, scan, chapter, index);
-      break;
+      return index < 0
+        ? nutshellAnswer(task, scan, chapter)
+        : chapterAnswer(task, scan, chapter, index);
     }
     case 'story-followup': {
       const chapter = story.chapters.find((c) => c.id === target.chapterId);
       const fu = chapter?.followUps.find((f) => f.id === target.followUpId);
       if (!chapter || !fu) throw new AgentError('unknown', 'Question not found.');
-      output = await followUpAnswer(scan, chapter, fu.question);
-      break;
+      return followUpAnswer(scan, chapter, fu.question);
     }
     case 'story-catchup': {
       const chapter = story.chapters.find((c) => c.id === target.chapterId);
       const cu = chapter?.catchUps.find((c) => c.id === target.catchUpId);
       if (!cu) throw new AgentError('unknown', 'Catch-up not found.');
-      output = await catchUpAnswer(scan, cu.concept.label, task);
-      break;
+      return catchUpAnswer(scan, cu.concept.label, task);
     }
     case 'story-quiz':
-      output = await quizAnswer(task, scan);
-      break;
+      return quizAnswer(task, scan);
     case 'story-grade':
-      output = await gradeAnswer(task, scan);
-      break;
+      return gradeAnswer(task, scan);
   }
+}
+
+export async function runMockStory(
+  req: StoryRunRequest,
+  scan: Scan,
+  started: number,
+): Promise<AgentRunResult> {
+  const task = req.storyTask;
+  const output =
+    task.kind === 'general' ? await generalOutput(task, scan) : await codeOutput(task, scan);
   scan.check();
   return {
     output,

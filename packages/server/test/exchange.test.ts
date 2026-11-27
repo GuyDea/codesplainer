@@ -1,4 +1,5 @@
 /** Story export / import and bundles with stories. */
+import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   allRunIds,
@@ -21,6 +22,7 @@ import {
   storyCall,
   type TestServer,
 } from './support';
+import { scratchDir } from '../src/stories/scratch';
 import { chapter, followUp, run, story } from './story-fixtures';
 
 let server: TestServer;
@@ -236,20 +238,63 @@ describe('story import', () => {
     );
     expect(res.status).toBe(400);
     expect(res.json.error.message).toMatch(/Invalid story file/);
-    const general = {
+  });
+});
+describe('general story files', () => {
+  /** The seeded story as a general story file (no workspace). */
+  const generalFile = async () => {
+    const file = toStoryExport(await seed(), wsA);
+    return {
       ...file,
       workspace: null,
-      story: { ...file.story, kind: 'general', workspaceId: null },
+      story: { ...file.story, kind: 'general' as const, workspaceId: null },
     };
-    const g = await call<{ error: { message: string } }>(
-      server,
-      'POST',
-      '/api/import',
-      { data: general },
-      profileHeaders(),
+  };
+  it('import without a workspace: new general story, no code blocks or refs, a scratch folder', async () => {
+    const before = server.ctx.stores.workspaces.list().length;
+    const res = expectStatus(
+      await call<ImportResponse>(
+        server,
+        'POST',
+        '/api/import',
+        { data: await generalFile() },
+        profileHeaders(),
+      ),
+      200,
     );
-    expect(g.status).toBe(400);
-    expect(g.json.error.message).toBe('General stories are not available yet.');
+    expect(res.workspace).toBeNull();
+    expect(res.conversations).toEqual([]);
+    expect(res.stories).toHaveLength(1);
+    expect(res.stories[0]).toMatchObject({ kind: 'general', workspaceId: null });
+    expect(server.ctx.stores.workspaces.list()).toHaveLength(before);
+    const view = await getStory(server, res.stories[0]!.id);
+    expect(view.kind).toBe('general');
+    const blocks = view.chapters[0]!.content!.blocks;
+    expect(blocks.some((b) => b.type === 'code')).toBe(false);
+    const diagram = blocks.find((b) => b.type === 'diagram');
+    expect(diagram?.type === 'diagram' && diagram.spec.nodes.every((n) => !n.refs.length)).toBe(
+      true,
+    );
+    const space = server.ctx.stores.profiles.space('default')!;
+    expect(await readdir(scratchDir(space, view.id))).toEqual(['README.md']);
+    // Exported again it has no workspace.
+    const again = await storyCall<StoryExportFile>(server, 'GET', `/api/stories/${view.id}/export`);
+    expect(expectStatus(again, 200).workspace).toBeNull();
+    expect(again.json.story.kind).toBe('general');
+  });
+  it('400 when a general story file names a workspace or a folder map', async () => {
+    const data = await generalFile();
+    for (const extra of [{ workspaceId: wsA.id }, { folderMap: { a: projectA } }]) {
+      const res = await call<{ error: { message: string } }>(
+        server,
+        'POST',
+        '/api/import',
+        { data, ...extra },
+        profileHeaders(),
+      );
+      expect(res.status).toBe(400);
+      expect(res.json.error.message).toBe("A general story doesn't belong to a workspace.");
+    }
   });
 });
 

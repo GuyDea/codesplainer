@@ -96,16 +96,17 @@ describe('creating stories', () => {
       { 'x-codesplainer': '', 'x-codesplainer-profile': 'default' },
     );
     expect(noHeader.status).toBe(403);
-    const general = await storyCall<{ error: { message: string } }>(
-      server,
-      'POST',
-      '/api/stories',
-      {
-        question: 'How does a jet engine work?',
-      },
-    );
+    const general = await storyCall(server, 'POST', '/api/stories', {
+      kind: 'general',
+      workspaceId: ws.id,
+      question: 'How does a jet engine work?',
+    });
     expect(general.status).toBe(400);
-    expect(general.json.error.message).toBe('General stories are not available yet.');
+    const code = await storyCall(server, 'POST', '/api/stories', {
+      kind: 'code',
+      question: 'How does saving work?',
+    });
+    expect(code.status).toBe(400);
     const after = expectStatus(await storyCall<StoriesResponse>(server, 'GET', '/api/stories'), 200)
       .stories.length;
     expect(after).toBe(before);

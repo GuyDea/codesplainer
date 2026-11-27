@@ -67,6 +67,7 @@ import { HANDLERS } from './apply';
 import { StoryCommitError, StoryRunError } from './errors';
 import { forkSource } from './policy';
 import { locateQuestion, syncAttempts, touchQuiz, touchRun } from './quizzes';
+import { SCRATCH_ALIAS, ensureScratch } from './scratch';
 import { buildStoryTask } from './task';
 
 const MAX_ERROR_CHARS = 1200;
@@ -666,11 +667,26 @@ export class StoryRunner {
       const handler = HANDLERS[run.purpose];
       if (!handler) throw new StoryRunError(`Runs of type ${run.purpose} are not supported yet.`);
       let workspace: Workspace | null = null;
+      let folders: { alias: string; path: string }[];
       if (story.kind === 'code') {
         workspace = story.workspaceId
           ? (this.deps.workspaces.get(story.workspaceId) ?? null)
           : null;
         if (!workspace) throw new StoryRunError('The workspace of this story no longer exists.');
+        folders = workspace.folders.map((f) => ({ alias: f.alias, path: f.path }));
+      } else {
+        // General stories: the agent runs in the story's empty scratch folder (read-only tools).
+        let path: string;
+        try {
+          path = await ensureScratch(first.space, story.id);
+        } catch (e) {
+          this.deps.log.warn(
+            `Scratch folder of story ${story.id} failed (${e instanceof Error ? e.message : String(e)}).`,
+          );
+          throw new StoryRunError("The story's working folder couldn't be created.");
+        }
+        if (!current()) return;
+        folders = [{ alias: SCRATCH_ALIAS, path }];
       }
       const info = await this.deps.registry.info(run.provider, settings);
       if (!info.enabled)
@@ -715,7 +731,7 @@ export class StoryRunner {
         storyTask: task,
         prompt: buildStoryPrompt(task),
         outputSchema: handler.schema,
-        folders: workspace ? workspace.folders.map((f) => ({ alias: f.alias, path: f.path })) : [],
+        folders,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
         fast,

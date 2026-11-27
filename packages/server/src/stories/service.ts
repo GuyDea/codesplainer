@@ -80,10 +80,7 @@ import {
   touchQuiz,
 } from './quizzes';
 import type { StoryRunner } from './runner';
-
-/** General (non-code) stories ship with M4. */
-export const GENERAL_STORIES_ENABLED = false;
-export const GENERAL_NOT_AVAILABLE = 'General stories are not available yet.';
+import { ensureScratch, removeScratch } from './scratch';
 
 export interface StoryServiceDeps {
   profiles: ProfileStore;
@@ -189,8 +186,6 @@ export class StoryService {
 
   async create(space: ProfileSpace, body: CreateInput): Promise<StoryView> {
     this.runner.assertOpen();
-    if (body.kind === 'general' && !GENERAL_STORIES_ENABLED)
-      throw badRequest(GENERAL_NOT_AVAILABLE);
     const workspace = body.workspaceId ? this.deps.workspaces.get(body.workspaceId) : undefined;
     if (body.kind === 'code' && !workspace) throw notFound('Workspace');
     const settings = this.deps.settings.get();
@@ -223,6 +218,8 @@ export class StoryService {
       assumptions: [],
       currentChapterId: null,
     };
+    // General stories run in an empty scratch folder (created before anything is stored).
+    if (story.kind === 'general') await ensureScratch(space, story.id);
     await space.stories.add(story);
     this.runner.emitSummary(story);
     const tx = this.runner.begin(story);
@@ -800,6 +797,12 @@ export class StoryService {
     await Promise.all(
       allRunIds(story).map((runId) => space.runs.delete(runId).catch(() => undefined)),
     );
+    if (story.kind === 'general')
+      await removeScratch(space, story.id).catch((e: unknown) =>
+        this.deps.log.warn(
+          `Could not delete the scratch folder of story ${story.id} (${e instanceof Error ? e.message : String(e)}).`,
+        ),
+      );
     this.deps.bus.emit({
       type: 'story.deleted',
       profileId: space.id,

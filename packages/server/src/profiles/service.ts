@@ -5,6 +5,7 @@
  * Delete order (so nothing recreates the directory): detach the space (requests and running jobs
  * stop finding it) → stop its jobs in memory → close its stores (RunStore.close() awaits writes in
  * flight) → rm -r → drop it from the registry. If rm fails the space is reopened from disk.
+ * The rm also removes the scratch folders of the profile's general stories (profiles/<id>/scratch).
  */
 import { rm } from 'node:fs/promises';
 import { relative, isAbsolute } from 'node:path';

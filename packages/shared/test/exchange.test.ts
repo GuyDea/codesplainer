@@ -3,6 +3,7 @@ import {
   createStoryBodySchema,
   exportFileName,
   importedConversations,
+  isGeneralStoryImport,
   parseImportPayload,
   toStoryExport,
   toWorkspaceBundle,
@@ -35,6 +36,19 @@ describe('story export files', () => {
   });
 });
 
+describe('general story files (M4)', () => {
+  it('a story file without a workspace (or of a general story) is a general import', () => {
+    const general = toStoryExport(story({ kind: 'general', workspaceId: null }), null);
+    expect(general.workspace).toBeNull();
+    const r = parseImportPayload(JSON.parse(JSON.stringify(general)));
+    if (!r.ok) throw new Error(r.error);
+    expect(isGeneralStoryImport(r.payload)).toBe(true);
+    const code = parseImportPayload(toStoryExport(story(), workspace));
+    expect(code.ok && isGeneralStoryImport(code.payload)).toBe(false);
+    const bundle = parseImportPayload(toWorkspaceBundle([], workspace));
+    expect(bundle.ok && isGeneralStoryImport(bundle.payload)).toBe(false);
+  });
+});
 describe('bundles', () => {
   it('with and without stories', () => {
     const without = toWorkspaceBundle([], workspace);

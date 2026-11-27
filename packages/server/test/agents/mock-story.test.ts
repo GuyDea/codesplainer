@@ -470,3 +470,202 @@ describe('mock quizzes and grading (M3)', () => {
     });
   });
 });
+
+describe('mock general story (M4, AC 53)', () => {
+  const gctx = { kind: 'general' as const, detail: 'balanced' as const };
+  const QUESTION = 'How does a jet engine work?';
+  function generalRequest(
+    s: Story,
+    target: StoryTarget,
+    patch: Partial<StoryTask> = {},
+  ): StoryRunRequest {
+    const t = task(s, target, { workspace: null, tree: undefined, ...patch });
+    const settings = makeSettings();
+    return {
+      purpose: target.purpose,
+      storyTask: t,
+      prompt: buildStoryPrompt(t),
+      outputSchema: {},
+      // The scratch folder: nothing in it is read.
+      folders: [{ alias: 'notes', path: '/nonexistent/scratch' }],
+      providerSettings: settings.providers.mock,
+      settings,
+      timeoutMs: 10_000,
+      signal: new AbortController().signal,
+      onActivity: () => undefined,
+      validate: () => ({ ok: true }),
+    };
+  }
+  const general = (patch: Partial<Story> = {}) =>
+    story({ kind: 'general', workspaceId: null, question: QUESTION, ...patch });
+
+  it('outline: the four general chapters, the topic from the question', async () => {
+    const r = await mock.run(generalRequest(general(), { purpose: 'story-outline' }));
+    const n = normalizeOutline(r.output, gctx);
+    if (!n.ok) throw new Error(n.error);
+    expect(n.warnings).toEqual([]);
+    expect(n.value.title).toBe('How a jet engine works');
+    expect(n.value.chapters.map((c) => c.title)).toEqual([
+      'The big idea',
+      'The moving parts',
+      'Watch it work',
+      'Common pitfalls',
+    ]);
+    expect(n.value.chapters[0]!.goal).toBe('See what a jet engine does as a whole, in one picture');
+  });
+
+  it('chapters: prose + visualisation + playground, a snippet in "Common pitfalls", no code or refs', async () => {
+    const titles = ['The big idea', 'The moving parts', 'Watch it work', 'Common pitfalls'];
+    const chapters = titles.map((title, i) => chapter({ id: `c${i}`, title, calibrated: true }));
+    const s = general({ chapters });
+    const types: string[][] = [];
+    for (const c of chapters) {
+      const r = await mock.run(
+        generalRequest(s, { purpose: 'story-chapter', chapterId: c.id, allowQuestions: false }),
+      );
+      expect(JSON.stringify(r.output)).not.toMatch(/"path":"[^"]/);
+      const n = normalizeChapterAnswer(r.output, gctx);
+      if (!n.ok || n.value.status !== 'content') throw new Error('no content');
+      expect(n.warnings).toEqual([]);
+      const { blocks, warnings } = await verifyBlocks(n.value.content.blocks, null);
+      expect(warnings).toEqual([]);
+      types.push(blocks.map((b) => b.type));
+      for (const b of blocks) {
+        if (b.type === 'diagram') expect(b.spec.nodes.every((x) => !x.refs.length)).toBe(true);
+        if (b.type === 'html' || b.type === 'playground')
+          expect(b.html).not.toMatch(/https?:|eval\(|Function\(|localStorage/);
+      }
+    }
+    expect(types).toEqual([
+      ['prose', 'html', 'playground'],
+      ['prose', 'diagram', 'html', 'playground'],
+      ['prose', 'html', 'playground'],
+      ['prose', 'html', 'snippet', 'playground'],
+    ]);
+  });
+
+  it('warm-up: topic level + "sound familiar", a drill-down after "never heard of it", a nutshell chapter', async () => {
+    const r1 = await mock.run(
+      generalRequest(general(), { purpose: 'story-calibration', roundId: 'r1' }),
+    );
+    const n1 = normalizeCalibrationAnswer(r1.output, { ...gctx, questionIdPrefix: 'r1' });
+    if (!n1.ok) throw new Error(n1.error);
+    expect(n1.value.questions.map((q) => q.text)).toEqual([
+      'How much do you already know about a jet engine?',
+      'Which of these sound familiar?',
+    ]);
+    const round: CalibrationRound = {
+      id: 'r1',
+      scope: 'story',
+      run: run({ purpose: 'story-calibration' }),
+      outcome: 'ask',
+      questions: n1.value.questions,
+      answers: [
+        {
+          questionId: n1.value.questions[0]!.id,
+          optionIds: [n1.value.questions[0]!.options.find((o) => o.level === 'none')!.id],
+          skipped: false,
+          at: 'x',
+        },
+      ],
+    };
+    const s = general({
+      calibration: {
+        rounds: [
+          round,
+          {
+            id: 'r2',
+            scope: 'story',
+            run: run({ purpose: 'story-calibration' }),
+            questions: [],
+          },
+        ],
+        skipped: false,
+      },
+    });
+    const r2 = await mock.run(generalRequest(s, { purpose: 'story-calibration', roundId: 'r2' }));
+    const n2 = normalizeCalibrationAnswer(r2.output, {
+      ...gctx,
+      questionIdPrefix: 'r2',
+      knownQuestionIds: new Set(n1.value.questions.map((q) => q.id)),
+    });
+    if (!n2.ok) throw new Error(n2.error);
+    expect(n2.value.questions.map((q) => [q.concept.key, q.parentQuestionId])).toEqual([
+      ['cause-and-effect', n1.value.questions[0]!.id],
+    ]);
+    const o = await mock.run(generalRequest(s, { purpose: 'story-outline' }));
+    const no = normalizeOutline(o.output, gctx);
+    expect(no.ok && no.value.chapters[0]!.title).toBe('Jet engine in a nutshell');
+  });
+
+  it('quizzes on the four parts cover all seven kinds; grading looks for cause and effect', async () => {
+    const qctx = { ...gctx, quiz: { fallbackConcept: { key: 'c', label: 'C' }, count: 4 } };
+    const ch = chapter({ id: 'c1', title: 'The moving parts' });
+    const quizList: Story['chapters'][number]['quizzes'] = [];
+    const kinds: string[][] = [];
+    for (let i = 0; i < 3; i++) {
+      quizList.push({
+        id: `z${i}`,
+        run: run({ id: `zr${i}`, purpose: 'story-quiz', status: 'running' }),
+        chapterVersion: 1,
+        origin: 'chapter',
+        questions: [],
+        keys: {},
+      });
+      const s = general({ chapters: [{ ...ch, quizzes: [...quizList] }] });
+      const r = await mock.run(
+        generalRequest(s, { purpose: 'story-quiz', chapterId: 'c1', quizId: `z${i}`, count: 4 }),
+      );
+      const n = normalizeQuizAnswer(r.output, qctx);
+      if (!n.ok) throw new Error(n.error);
+      expect(n.warnings.filter((w) => /dropped|gave the answer/.test(w))).toEqual([]);
+      kinds.push(n.value.questions.map((q) => q.kind));
+    }
+    expect(kinds).toEqual([
+      ['choice', 'order', 'interactive-html'],
+      ['multi', 'match', 'diagram-click'],
+      ['free-text', 'choice'],
+    ]);
+    const s = general({ chapters: [ch] });
+    const grade = async (answer: string) => {
+      const r = await mock.run(
+        generalRequest(
+          s,
+          {
+            purpose: 'story-grade',
+            chapterId: 'c1',
+            quizId: 'z',
+            questionId: 'q1',
+            attemptId: 'a',
+          },
+          {
+            grading: {
+              question: {
+                id: 'q1',
+                kind: 'free-text',
+                maxChars: 600,
+                prompt: 'Why?',
+                concept: { key: 'm', label: 'M' },
+                attempts: [],
+              },
+              rubric: 'mentions cause, effect or because',
+              sample: 'Because…',
+              answer,
+            },
+          },
+        ),
+      );
+      const n = normalizeGradeAnswer(r.output, gctx);
+      if (!n.ok) throw new Error(n.error);
+      return n.value;
+    };
+    expect((await grade('Because the process acts on it.')).verdict).toBe('correct');
+    const partial = await grade('The output gets bigger somehow.');
+    expect(partial.verdict).toBe('partial');
+    expect(partial.feedback).not.toMatch(/cause|effect|because/i);
+    expect(await grade('Magic.')).toMatchObject({
+      verdict: 'incorrect',
+      misconception: 'Treats the parts as independent',
+    });
+  });
+});

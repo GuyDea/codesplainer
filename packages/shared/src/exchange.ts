@@ -164,6 +164,16 @@ export function importedConversations(payload: ImportPayload): Conversation[] {
   return payload.kind === 'bundle' ? payload.data.conversations : [];
 }
 
+/**
+ * A general (non-code) story file: imported without a workspace, so there is no workspace target
+ * and no folder mapping. A story file without a workspace is always imported as a general story.
+ */
+export function isGeneralStoryImport(payload: ImportPayload): boolean {
+  return (
+    payload.kind === 'story' && (!payload.data.workspace || payload.data.story.kind === 'general')
+  );
+}
+
 /** Suggested download file name. */
 export function exportFileName(title: string, kind: 'json' | 'md' | 'story' = 'json'): string {
   const base =

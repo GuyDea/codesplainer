@@ -3,6 +3,7 @@ import {
   STORY_LIMITS,
   clipAtParagraph,
   CONFIRMED_SKIP_WARNING,
+  GENERAL_REFS_WARNING,
   QUESTION_CAP_WARNING,
   normalizeBlocks,
   normalizeCalibrationAnswer,
@@ -386,6 +387,96 @@ describe('chapter, follow-up and catch-up answers', () => {
   });
 });
 
+describe('general stories (AC 52)', () => {
+  const general: StoryNormalizeContext = { kind: 'general', detail: 'balanced' };
+  const ref = { folder: 'app', path: 'src/a.ts', startLine: 1, endLine: 3, symbol: null };
+  const withRefs = {
+    ...diagram,
+    nodes: diagram.nodes.map((n) => ({ ...n, refs: [ref] })),
+    edges: diagram.edges.map((e) => ({ ...e, refs: [ref] })),
+  };
+  it('a code block with inline code becomes a snippet; without code it is dropped', () => {
+    const r = normalizeBlocks(
+      [
+        strict({ type: 'code', ref, code: 'x = 1\ny = 2', language: 'py', caption: 'Math' }),
+        strict({ type: 'code', ref }),
+        { ref: 'app:src/a.ts#L1-3' },
+      ],
+      'chapter',
+      'general',
+    );
+    expect(r.blocks).toEqual([
+      { type: 'snippet', id: 'b1', language: 'python', code: 'x = 1\ny = 2', caption: 'Math' },
+    ]);
+    expect(r.warnings).toEqual([
+      'Code block: shown as an illustrative snippet, a general story has no codebase.',
+      'Code block: dropped, a general story has no codebase.',
+      'Code block: dropped, a general story has no codebase.',
+    ]);
+  });
+  it('diagram refs are removed with one warning; code stories keep them', () => {
+    const r = normalizeBlocks(
+      [strict({ type: 'diagram', diagram: withRefs }), { type: 'diagram', diagram: withRefs }],
+      'chapter',
+      'general',
+    );
+    expect(r.blocks).toHaveLength(2);
+    for (const b of r.blocks) {
+      if (b.type !== 'diagram') throw new Error('not a diagram');
+      expect(b.spec.nodes.every((n) => n.refs.length === 0)).toBe(true);
+      expect(b.spec.edges.every((e) => !('refs' in e))).toBe(true);
+    }
+    expect(r.warnings.filter((w) => w === GENERAL_REFS_WARNING)).toHaveLength(1);
+    const code = normalizeBlocks([{ type: 'diagram', diagram: withRefs }], 'chapter');
+    const kept = code.blocks[0];
+    expect(kept?.type === 'diagram' && kept.spec.nodes[0]!.refs).toHaveLength(1);
+    expect(code.warnings).not.toContain(GENERAL_REFS_WARNING);
+    // No refs, no warning.
+    expect(normalizeBlocks([{ diagram }], 'chapter', 'general').warnings).toEqual([]);
+  });
+  it('every answer type follows ctx.kind', () => {
+    const blocks = [{ type: 'prose', markdown: 'Hi' }, strict({ type: 'code', ref })];
+    const ch = normalizeChapterAnswer({ blocks }, general);
+    expect(ch.ok && ch.value.status === 'content' && ch.value.content.blocks).toHaveLength(1);
+    expect(normalizeChapterAnswer({ blocks }, ctx).ok).toBe(true);
+    for (const fn of [normalizeFollowUpAnswer, normalizeCatchUpAnswer]) {
+      const r = fn({ blocks }, general);
+      expect(r.ok && r.value.blocks.map((b) => b.type)).toEqual(['prose']);
+    }
+    // Only a code block without code → no usable block → invalid (repair round).
+    expect(normalizeChapterAnswer({ blocks: [strict({ type: 'code', ref })] }, general)).toEqual(
+      expect.objectContaining({ ok: false, error: 'No usable block.' }),
+    );
+    const g = normalizeGradeAnswer(
+      { verdict: 'correct', feedback: 'Yes', blocks: [{ type: 'diagram', diagram: withRefs }] },
+      general,
+    );
+    const fb = g.ok ? g.value.blocks[0] : undefined;
+    expect(fb?.type === 'diagram' && fb.spec.nodes.every((n) => !n.refs.length)).toBe(true);
+  });
+  it('quiz diagrams and illustrations lose their refs', () => {
+    const q = normalizeQuizAnswer(
+      {
+        questions: [
+          raw.diagram({
+            diagram: {
+              ...(raw.diagram().diagram as Record<string, unknown>),
+              nodes: [
+                { id: 'app', label: 'app', kind: 'module', refs: [ref] },
+                { id: 'core', label: 'core', kind: 'module', refs: [ref] },
+              ],
+            },
+          }),
+          raw.choice({ illustration: { type: 'diagram', diagram: withRefs } }),
+        ],
+      },
+      { kind: 'general', quiz: { fallbackConcept: { key: 'c', label: 'C' }, count: 4 } },
+    );
+    if (!q.ok) throw new Error(q.error);
+    expect(JSON.stringify(q.value.questions)).not.toContain('src/a.ts');
+    expect(q.value.questions[0]!.kind).toBe('diagram-click');
+  });
+});
 describe('normalizeCalibrationAnswer (AC 39)', () => {
   const levels = ['none', 'idea', 'used', 'expert'];
   const q = (label: string, patch: Record<string, unknown> = {}) => ({

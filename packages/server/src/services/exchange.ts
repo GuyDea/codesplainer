@@ -7,7 +7,8 @@
  * the target's aliases (same alias, same path, else by position) and refs are rewritten.
  *
  * Story files and bundles with stories are imported into the request's profile (header required):
- * new ids everywhere, quizzes dropped, HTML re-sanitised (copy-story.ts).
+ * new ids everywhere, quizzes dropped, HTML re-sanitised (copy-story.ts). A general story file
+ * (no workspace) skips the workspace target entirely and must not name one.
  */
 import { isAbsolute, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -15,6 +16,7 @@ import {
   conversationToMarkdown,
   exportFileName,
   importedConversations,
+  isGeneralStoryImport,
   makeFolderAliases,
   parseImportPayload,
   toConversationExport,
@@ -40,6 +42,7 @@ import type { ProfileSpace } from '../storage/profiles';
 import type { WorkspaceStore } from '../storage/workspaces';
 import { nowIso } from '../time';
 import { copyConversation } from './copy';
+import { ensureScratch } from '../stories/scratch';
 import { copyStory } from './copy-story';
 import { defaultWorkspaceName, type WorkspaceService } from './workspaces';
 
@@ -209,8 +212,14 @@ export class ExchangeService {
           ? (payload.data.stories ?? [])
           : [];
     if (sources.length && !space) throw badRequest('Missing profile.');
+    if (isGeneralStoryImport(payload)) {
+      if (body.workspaceId !== undefined || body.folderMap !== undefined)
+        throw badRequest("A general story doesn't belong to a workspace.");
+      const story = await this.importStory(sources[0] as StoryExport, space as ProfileSpace, null);
+      return { workspace: null, conversations: [], stories: [story] };
+    }
     const exported = payload.data.workspace;
-    if (!exported) throw badRequest('General stories are not available yet.');
+    if (!exported) throw badRequest('This file has no workspace.');
     const { workspace, aliasMap, created } = await this.targetWorkspace(body, exported);
     if (created) this.deps.bus.emit({ type: 'workspace.updated', workspace });
     const imported: Conversation[] = [];
@@ -226,26 +235,39 @@ export class ExchangeService {
     }
     const stories: StorySummary[] = [];
     for (const source of sources) {
-      if (source.kind === 'general') continue; // general stories arrive with M4
-      let copy;
-      try {
-        copy = copyStory(source, {
-          profileId: (space as ProfileSpace).id,
-          workspaceId: workspace.id,
-          aliasMap,
-          pendingError: 'Not finished when exported.',
-          ...(this.deps.log ? { log: this.deps.log } : {}),
-        });
-      } catch (e) {
-        throw badRequest(
-          `Invalid story file: ${e instanceof Error ? e.message.split('\n')[0] : 'invalid'}`,
-        );
-      }
-      await (space as ProfileSpace).stories.add(copy);
-      const summary = summarizeStory(copy);
-      this.deps.bus.emit({ type: 'story.summary', profileId: copy.profileId, summary });
-      stories.push(summary);
+      // A bundle carries the code stories of its workspace; a general story there is skipped.
+      if (source.kind === 'general') continue;
+      stories.push(
+        await this.importStory(source, space as ProfileSpace, { id: workspace.id, aliasMap }),
+      );
     }
     return { workspace, conversations: imported, stories };
+  }
+
+  /** Copy one exported story into the profile (a general story when `target` is null). */
+  private async importStory(
+    source: StoryExport,
+    space: ProfileSpace,
+    target: { id: string; aliasMap: Map<string, string> } | null,
+  ): Promise<StorySummary> {
+    let copy;
+    try {
+      copy = copyStory(source, {
+        profileId: space.id,
+        workspaceId: target?.id ?? null,
+        ...(target ? { aliasMap: target.aliasMap } : {}),
+        pendingError: 'Not finished when exported.',
+        ...(this.deps.log ? { log: this.deps.log } : {}),
+      });
+    } catch (e) {
+      throw badRequest(
+        `Invalid story file: ${e instanceof Error ? e.message.split('\n')[0] : 'invalid'}`,
+      );
+    }
+    if (copy.kind === 'general') await ensureScratch(space, copy.id);
+    await space.stories.add(copy);
+    const summary = summarizeStory(copy);
+    this.deps.bus.emit({ type: 'story.summary', profileId: copy.profileId, summary });
+    return summary;
   }
 }

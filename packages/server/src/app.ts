@@ -134,7 +134,7 @@ export async function createApp(
     overview,
     bus,
   });
-  const exchange = new ExchangeService({ conversations, workspaces, workspaceService, bus });
+  const exchange = new ExchangeService({ conversations, workspaces, workspaceService, bus, log });
 
   const ctx: AppContext = {
     config,

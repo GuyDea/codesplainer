@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createWorkspaceBodySchema, updateWorkspaceBodySchema } from '@codesplainer/shared';
 import type { AppContext } from '../context';
+import { optionalProfile } from '../http/profile';
 import { parseWith, queryFlag } from '../http/validate';
 import { sendDownload } from './download';
 
@@ -39,6 +40,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   app.get<IdParams>('/api/workspaces/:id/export', async (request, reply) =>
-    sendDownload(reply, ctx.exchange.exportWorkspace(request.params.id)),
+    sendDownload(
+      reply,
+      ctx.exchange.exportWorkspace(request.params.id, optionalProfile(request, ctx)),
+    ),
   );
 }

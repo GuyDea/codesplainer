@@ -5,6 +5,9 @@
  * exported ones (after folderMap); else a new workspace built from the exported folders (paths
  * that do not exist here are allowed; exported aliases are kept). Exported aliases are mapped to
  * the target's aliases (same alias, same path, else by position) and refs are rewritten.
+ *
+ * Story files and bundles with stories are imported into the request's profile (header required):
+ * new ids everywhere, quizzes dropped, HTML re-sanitised (copy-story.ts).
  */
 import { isAbsolute, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -16,8 +19,11 @@ import {
   parseImportPayload,
   toConversationExport,
   toWorkspaceBundle,
+  summarizeStory,
   truncate,
   type Conversation,
+  type StoryExport,
+  type StorySummary,
   type ExportedWorkspace,
   type ImportBody,
   type ImportResponse,
@@ -28,10 +34,13 @@ import { badRequest, notFound } from '../errors';
 import type { EventBus } from '../events';
 import { cleanUserPath, pathKey } from '../fs/paths';
 import { newId } from '../ids';
+import type { Logger } from '../log';
 import type { ConversationStore } from '../storage/conversations';
+import type { ProfileSpace } from '../storage/profiles';
 import type { WorkspaceStore } from '../storage/workspaces';
 import { nowIso } from '../time';
 import { copyConversation } from './copy';
+import { copyStory } from './copy-story';
 import { defaultWorkspaceName, type WorkspaceService } from './workspaces';
 
 export interface ExchangeDeps {
@@ -39,6 +48,7 @@ export interface ExchangeDeps {
   workspaces: WorkspaceStore;
   workspaceService: WorkspaceService;
   bus: EventBus;
+  log?: Logger;
 }
 
 export interface Download {
@@ -108,16 +118,23 @@ export class ExchangeService {
     };
   }
 
-  exportWorkspace(id: string): Download {
+  /** The workspace bundle; with a profile it also carries that profile's code stories. */
+  exportWorkspace(id: string, space?: ProfileSpace): Download {
     const workspace = this.deps.workspaces.get(id);
     if (!workspace) throw notFound('Workspace');
-    const list = this.deps.conversations
-      .list(id)
-      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+    const byCreated = (a: { createdAt: string }, b: { createdAt: string }) =>
+      a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+    const list = this.deps.conversations.list(id).sort(byCreated);
+    const stories = space
+      ? space.stories
+          .all()
+          .filter((s) => s.workspaceId === id)
+          .sort(byCreated)
+      : undefined;
     return {
       filename: exportFileName(workspace.name, 'json'),
       contentType: 'application/json; charset=utf-8',
-      body: `${JSON.stringify(toWorkspaceBundle(list, workspace), null, 2)}\n`,
+      body: `${JSON.stringify(toWorkspaceBundle(list, workspace, new Date(), stories), null, 2)}\n`,
     };
   }
 
@@ -181,10 +198,18 @@ export class ExchangeService {
     return { workspace, aliasMap, created: true };
   }
 
-  async import(body: ImportBody): Promise<ImportResponse> {
+  async import(body: ImportBody, space?: ProfileSpace): Promise<ImportResponse> {
     const parsed = parseImportPayload(body.data);
     if (!parsed.ok) throw badRequest(parsed.error);
-    const exported = parsed.payload.data.workspace;
+    const payload = parsed.payload;
+    const sources: StoryExport[] =
+      payload.kind === 'story'
+        ? [payload.data.story]
+        : payload.kind === 'bundle'
+          ? (payload.data.stories ?? [])
+          : [];
+    if (sources.length && !space) throw badRequest('Missing profile.');
+    const exported = payload.data.workspace;
     if (!exported) throw badRequest('General stories are not available yet.');
     const { workspace, aliasMap, created } = await this.targetWorkspace(body, exported);
     if (created) this.deps.bus.emit({ type: 'workspace.updated', workspace });
@@ -199,6 +224,28 @@ export class ExchangeService {
       this.deps.bus.conversationUpdated(copy);
       imported.push(copy);
     }
-    return { workspace, conversations: imported, stories: [] };
+    const stories: StorySummary[] = [];
+    for (const source of sources) {
+      if (source.kind === 'general') continue; // general stories arrive with M4
+      let copy;
+      try {
+        copy = copyStory(source, {
+          profileId: (space as ProfileSpace).id,
+          workspaceId: workspace.id,
+          aliasMap,
+          pendingError: 'Not finished when exported.',
+          ...(this.deps.log ? { log: this.deps.log } : {}),
+        });
+      } catch (e) {
+        throw badRequest(
+          `Invalid story file: ${e instanceof Error ? e.message.split('\n')[0] : 'invalid'}`,
+        );
+      }
+      await (space as ProfileSpace).stories.add(copy);
+      const summary = summarizeStory(copy);
+      this.deps.bus.emit({ type: 'story.summary', profileId: copy.profileId, summary });
+      stories.push(summary);
+    }
+    return { workspace, conversations: imported, stories };
   }
 }

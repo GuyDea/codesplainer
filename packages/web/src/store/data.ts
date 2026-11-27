@@ -156,9 +156,11 @@ export async function updateWorkspace(id: string, body: UpdateWorkspaceBody): Pr
 /** POST /api/import, then fold the (possibly new) workspace and conversations into the store. */
 export async function importData(body: ImportBody): Promise<ImportResponse> {
   const res = await api.importData(body);
+  const workspace = res.workspace;
+  if (!workspace) return res;
   setState((s) => {
-    const patch: Partial<typeof s> = { workspaces: upsertWorkspace(s.workspaces, res.workspace) };
-    if (s.conversationsWorkspaceId === res.workspace.id) {
+    const patch: Partial<typeof s> = { workspaces: upsertWorkspace(s.workspaces, workspace) };
+    if (s.conversationsWorkspaceId === workspace.id) {
       let list = s.conversations;
       for (const c of res.conversations) list = upsertSummary(list, summarizeConversation(c));
       patch.conversations = list;

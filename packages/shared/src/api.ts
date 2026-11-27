@@ -37,10 +37,36 @@
  *  GET    /api/conversations/:id/graphs/:gid/activity   -> { activity: ActivityItem[] }  (full live log)
  *  GET    /api/conversations/:id/graphs/:gid/raw        -> RawOutputResponse
  *  GET    /api/conversations/:id/export?format=json|md  -> file download (ConversationExport | markdown)
- *  GET    /api/workspaces/:id/export                    -> file download (WorkspaceBundle)
- *  POST   /api/import          ImportBody               -> ImportResponse
+ *  GET    /api/workspaces/:id/export                    -> file download (WorkspaceBundle; includes the
+ *                                                          header profile's stories when the header is sent)
+ *  POST   /api/import          ImportBody               -> ImportResponse  (story files need the profile header)
  *
- *  GET    /api/events                                   -> text/event-stream of ServerEvent (see events.ts)
+ *  Profiles (local, no password; see profiles.ts):
+ *  GET    /api/profiles                                 -> ProfilesResponse
+ *  POST   /api/profiles        ProfileBody              -> UserProfile (201; 409 at 20 profiles)
+ *  PATCH  /api/profiles/:pid   ProfileBody              -> UserProfile
+ *  DELETE /api/profiles/:pid                            -> { ok: true }   (409 for the last profile)
+ *  POST   /api/profiles/:pid/activate                   -> { ok: true }   (server default for new clients)
+ *
+ *  Stories (every route needs the `x-codesplainer-profile` header; other profiles' stories are 404):
+ *  GET    /api/stories?workspaceId=&kind=               -> { stories: StorySummary[] }  (newest first)
+ *  POST   /api/stories         CreateStoryBody          -> StoryView (201)
+ *  GET    /api/stories/:id                              -> StoryView (live activity of pending runs)
+ *  PATCH  /api/stories/:id     UpdateStoryBody          -> StoryChangeSet
+ *  DELETE /api/stories/:id                              -> { ok: true }
+ *  GET    /api/stories/:id/export                       -> file download (StoryExportFile)
+ *  POST   /api/stories/:id/runs/:runId/cancel           -> StoryChangeSet
+ *  POST   /api/stories/:id/runs/:runId/retry  StoryRetryBody -> StoryChangeSet
+ *  GET    /api/stories/:id/runs/:runId/activity         -> { activity: ActivityItem[] }
+ *  GET    /api/stories/:id/runs/:runId/raw              -> RawOutputResponse
+ *  POST   /api/stories/:id/chapters/:cid/generate  StoryRunOptions -> StoryChangeSet
+ *  POST   /api/stories/:id/chapters/:cid/regenerate  RegenerateBody -> StoryChangeSet
+ *  PATCH  /api/stories/:id/chapters/:cid  UpdateChapterBody -> StoryChangeSet
+ *  POST   /api/stories/:id/chapters/:cid/ask  StoryAskBody  -> StoryChangeSet
+ *  DELETE /api/stories/:id/followups/:fid               -> StoryChangeSet
+ *
+ *  GET    /api/events?profile=<id>                      -> text/event-stream of ServerEvent (see events.ts);
+ *                                                          story events only for that profile
  *
  * Errors: non-2xx with body ApiError.
  *
@@ -56,7 +82,10 @@ export const DEFAULT_PORT = 4777;
 import { z } from 'zod';
 import { graphOriginSchema, type Conversation, type GraphEntry } from './conversation';
 import { DETAIL_LEVELS } from './kinds';
+import { profileNameSchema, type UserProfile } from './profiles';
 import { effortSchema, providerIdSchema, type ProviderInfo } from './providers';
+import { STORY_KINDS, storyRunOptionsSchema, type StorySummary } from './story';
+import { STORY_LIMITS } from './story-limits';
 import type { Workspace } from './workspace';
 
 export const apiErrorSchema = z.object({
@@ -185,10 +214,90 @@ export const importBodySchema = z.object({
 export type ImportBody = z.infer<typeof importBodySchema>;
 
 export interface ImportResponse {
-  workspace: Workspace;
+  /** null only for a general story file (no workspace involved). */
+  workspace: Workspace | null;
   conversations: Conversation[];
+  stories: StorySummary[];
 }
 
 export interface AskResponse {
   graph: GraphEntry;
+}
+
+// ---- profiles ----------------------------------------------------------------------------------
+
+export const profileBodySchema = z.object({ name: profileNameSchema });
+export type ProfileBody = z.infer<typeof profileBodySchema>;
+
+export interface ProfilesResponse {
+  profiles: UserProfile[];
+  lastUsedId: string;
+}
+
+// ---- stories -----------------------------------------------------------------------------------
+
+const storyQuestion = z.string().trim().min(1).max(STORY_LIMITS.questionChars);
+
+export const createStoryBodySchema = storyRunOptionsSchema
+  .extend({
+    kind: z.enum(STORY_KINDS).optional(),
+    workspaceId: z.string().min(1).optional(),
+    question: storyQuestion,
+    /** Ask warm-up questions first (from M2; ignored before). */
+    calibrate: z.boolean().default(true),
+  })
+  .superRefine((b, ctx) => {
+    const kind = b.kind ?? (b.workspaceId ? 'code' : 'general');
+    if (kind === 'code' && !b.workspaceId)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['workspaceId'],
+        message: 'A code story needs a workspace.',
+      });
+    if (kind === 'general' && b.workspaceId)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['workspaceId'],
+        message: "A general story doesn't belong to a workspace.",
+      });
+  })
+  .transform((b) => ({ ...b, kind: b.kind ?? (b.workspaceId ? 'code' : 'general') }));
+export type CreateStoryBody = z.input<typeof createStoryBodySchema>;
+
+export const updateStoryBodySchema = z
+  .object({
+    title: z.string().trim().min(1).max(STORY_LIMITS.titleChars).optional(),
+    currentChapterId: z.string().min(1).optional(),
+  })
+  .refine((b) => b.title !== undefined || b.currentChapterId !== undefined, {
+    message: 'Nothing to change.',
+  });
+export type UpdateStoryBody = z.infer<typeof updateStoryBodySchema>;
+
+export const updateChapterBodySchema = z.object({ understood: z.boolean() });
+export type UpdateChapterBody = z.infer<typeof updateChapterBodySchema>;
+
+export const storyAskBodySchema = storyRunOptionsSchema.extend({ question: storyQuestion });
+export type StoryAskBody = z.infer<typeof storyAskBodySchema>;
+
+export const regenerateBodySchema = storyRunOptionsSchema.extend({
+  variant: z.enum(['different', 'simpler']),
+});
+export type RegenerateBody = z.infer<typeof regenerateBodySchema>;
+
+export const storyRetryBodySchema = storyRunOptionsSchema.extend({
+  /** Do not fork the source session. */
+  fresh: z.boolean().optional(),
+  /** Outline retry: replace existing chapters (their content and progress are lost). */
+  discardChapters: z.boolean().optional(),
+});
+export type StoryRetryBody = z.infer<typeof storyRetryBodySchema>;
+
+export const listStoriesQuerySchema = z.object({
+  workspaceId: z.string().min(1).optional(),
+  kind: z.enum(STORY_KINDS).optional(),
+});
+
+export interface StoriesResponse {
+  stories: StorySummary[];
 }

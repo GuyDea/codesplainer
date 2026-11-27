@@ -77,6 +77,7 @@ export function ImportDialog({
       const result = parseImportPayload(raw);
       if (!result.ok) throw new Error(result.error);
       const exported = result.payload.data.workspace;
+      if (!exported) throw new Error('General stories are not available yet.');
       setParsed({ fileName: file.name, raw, payload: result.payload });
       setWorkspaceName(exported.name);
       setFolderMap(Object.fromEntries(exported.folders.map((f) => [f.alias, f.path])));
@@ -163,9 +164,11 @@ export function ImportDialog({
       onClose();
       const first = res.conversations[0];
       navigate(
-        first
-          ? routes.conversation(res.workspace.id, first.id)
-          : routes.workspace(res.workspace.id),
+        !res.workspace
+          ? routes.home()
+          : first
+            ? routes.conversation(res.workspace.id, first.id)
+            : routes.workspace(res.workspace.id),
       );
     } catch (err) {
       setSubmitError(errorMessage(err));

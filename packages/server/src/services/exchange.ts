@@ -185,6 +185,7 @@ export class ExchangeService {
     const parsed = parseImportPayload(body.data);
     if (!parsed.ok) throw badRequest(parsed.error);
     const exported = parsed.payload.data.workspace;
+    if (!exported) throw badRequest('General stories are not available yet.');
     const { workspace, aliasMap, created } = await this.targetWorkspace(body, exported);
     if (created) this.deps.bus.emit({ type: 'workspace.updated', workspace });
     const imported: Conversation[] = [];
@@ -198,6 +199,6 @@ export class ExchangeService {
       this.deps.bus.conversationUpdated(copy);
       imported.push(copy);
     }
-    return { workspace, conversations: imported };
+    return { workspace, conversations: imported, stories: [] };
   }
 }

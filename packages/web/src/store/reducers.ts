@@ -454,6 +454,8 @@ export function reduceEvent(state: DataState, event: ServerEvent): ReduceResult 
         },
         effects: [],
       };
+    default:
+      return unchanged(state);
   }
 }
 

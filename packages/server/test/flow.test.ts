@@ -339,7 +339,7 @@ describe('conversation flow (mock provider)', () => {
     const before = log.events.length;
     const res = await call<ImportResponse>(server, 'POST', '/api/import', { data: exported });
     const body = expectStatus(res, 200);
-    expect(body.workspace.id).toBe(ws.id);
+    expect(body.workspace!.id).toBe(ws.id);
     expect(body.conversations).toHaveLength(1);
     const copy = body.conversations[0]!;
     expect(copy.id).not.toBe(conv.id);
@@ -367,7 +367,7 @@ describe('conversation flow (mock provider)', () => {
       workspaceId: ws2.id,
     });
     const body = expectStatus(res, 200);
-    expect(body.workspace.id).toBe(ws2.id);
+    expect(body.workspace!.id).toBe(ws2.id);
     const refs = body.conversations[0]!.graphs.flatMap(
       (g) => g.spec?.nodes.flatMap((n) => n.refs) ?? [],
     );
@@ -381,7 +381,7 @@ describe('conversation flow (mock provider)', () => {
       data: bundle,
       folderMap: { [alias()]: otherProject },
     });
-    expect(expectStatus(viaMap, 200).workspace.id).toBe(ws2.id);
+    expect(expectStatus(viaMap, 200).workspace!.id).toBe(ws2.id);
     expect(viaMap.json.conversations.length).toBe(bundle.conversations.length);
   });
 
@@ -400,13 +400,13 @@ describe('conversation flow (mock provider)', () => {
     expect(
       log.events
         .slice(before)
-        .some((e) => e.type === 'workspace.updated' && e.workspace.id === body.workspace.id),
+        .some((e) => e.type === 'workspace.updated' && e.workspace.id === body.workspace!.id),
     ).toBe(true);
     const listed = expectStatus(
       await call<{ workspaces: Workspace[] }>(server, 'GET', '/api/workspaces'),
       200,
     );
-    expect(listed.workspaces.some((w) => w.id === body.workspace.id)).toBe(true);
+    expect(listed.workspaces.some((w) => w.id === body.workspace!.id)).toBe(true);
   });
 
   it('rejects invalid import files', async () => {

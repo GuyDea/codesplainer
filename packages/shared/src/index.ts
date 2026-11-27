@@ -13,6 +13,7 @@ export * from './settings';
 export * from './story';
 export * from './story-blocks';
 export * from './story-limits';
+export * from './story-normalize';
 export * from './text';
 export * from './tree';
 export * from './version';

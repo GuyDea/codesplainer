@@ -214,12 +214,36 @@ function assertNoLeak(story: Story, texts: string[], knowledgeTexts: string[]): 
           expect(qv.right.map((r) => r.id)).not.toEqual(qv.left.map((l) => key.pairs[l.id]));
         expect(qv.revealed).toBeUndefined();
         for (const a of qv.attempts)
-          if (a.grading.status === 'graded')
+          if (a.grading.status === 'graded') {
             for (const l of correctLabels(q, key))
               expect(namesAny(JSON.stringify(a.grading.result.feedback), [l])).toBe(false);
+            // The grader's misconception stays server-side while the question is open (review M3 #1).
+            expect(a.grading.result.misconception, `misconception of ${q.id}`).toBeUndefined();
+          }
       }
     });
+    walkQuizCatchUps(parsed, (cu) => {
+      const [quizId, questionId] = cu.quizQuestionId.split('/');
+      const source = story.chapters
+        .flatMap((c) => c.quizzes)
+        .find((z) => z.id === quizId)
+        ?.questions.find((x) => x.id === questionId);
+      if (source && !isQuestionClosed(source))
+        expect(cu.misconception, `catch-up misconception of ${questionId}`).toBeUndefined();
+    });
   }
+}
+
+function walkQuizCatchUps(
+  value: unknown,
+  fn: (cu: { quizQuestionId: string; misconception?: string }) => void,
+): void {
+  if (Array.isArray(value)) return value.forEach((v) => walkQuizCatchUps(v, fn));
+  if (!value || typeof value !== 'object') return;
+  const o = value as Record<string, unknown>;
+  if (o.trigger === 'quiz' && typeof o.quizQuestionId === 'string')
+    fn(o as { quizQuestionId: string; misconception?: string });
+  for (const v of Object.values(o)) walkQuizCatchUps(v, fn);
 }
 
 function walkQuizViews(value: unknown, fn: (q: Quiz) => void): void {
@@ -871,7 +895,7 @@ describe('control questions with scripted agents', () => {
           score: 1,
           feedback:
             'Right: zod schemas do that. It writes a temporary file and renames it over the old one atomically.',
-          misconception: '',
+          misconception: 'Forgets that zod schemas run first',
           blocks: [
             {
               type: 'diagram',
@@ -929,6 +953,8 @@ describe('control questions with scripted agents', () => {
     if (g.grading.status !== 'graded') return;
     expect(JSON.stringify(g.grading.result.feedback)).not.toMatch(/zod schemas/i);
     expect(g.grading.result.feedback).toHaveLength(1);
+    // A misconception naming the secret is dropped like the feedback sentence (review M3 #1).
+    expect(g.grading.result.misconception).toBeUndefined();
     // Q2 is closed, but no evidence while Q1 (sharing its secret) is open.
     let kv = expectStatus(await rec.call<KnowledgeView>('GET', '/api/knowledge'), 200);
     expect(JSON.stringify(kv)).not.toMatch(/zod/i);
@@ -1205,6 +1231,80 @@ describe('control questions with scripted agents', () => {
     if (a2.grading.status !== 'graded') throw new Error('not graded');
     expect(a2.grading.result.feedback.map((b) => b.type)).toEqual(['prose', 'snippet']);
     expect(JSON.stringify(a2.grading.result.feedback)).toContain('renames it over the old one');
+  });
+
+  it('grader misconception: redacted, hidden while open, kept out of the catch-up prompt (review M3 #1)', async () => {
+    const p = await freshProfile();
+    const leaky =
+      'Mixes up saving and caching. It writes a temporary file and renames it over the old one atomically';
+    const kept = 'Mixes up saving and caching.';
+    let verdict = 'incorrect';
+    const catchUpTasks: string[] = [];
+    claude.behaveStory(async (req) => {
+      if (req.purpose === 'story-quiz') return ok({ questions: [freeRaw()] });
+      if (req.purpose === 'story-grade')
+        return ok({
+          verdict,
+          score: verdict === 'correct' ? 1 : 0,
+          feedback: verdict === 'correct' ? 'Right.' : 'Not yet.',
+          misconception: verdict === 'correct' ? '' : leaky,
+          blocks: [],
+        });
+      if (req.purpose === 'story-catchup') catchUpTasks.push(JSON.stringify(req.storyTask));
+      return storyAnswer(req, 1, 'claude');
+    });
+    const s = await readyStory(p, 'claude');
+    const ch = s.chapters[0]!;
+    const rec = recorder(p, () => s.id);
+    const set = expectStatus(
+      await rec.call<StoryChangeSet>('POST', `/api/stories/${s.id}/chapters/${ch.id}/quizzes`, {}),
+      200,
+    );
+    const zid = newQuizId(set, ch.id);
+    const z = await quizDone(p, s.id, zid);
+    const q = question(z, 0);
+    expectStatus(
+      await rec.call('POST', answerUrl(s.id, zid, q.id), {
+        answer: { kind: 'free-text', text: 'It saves.' },
+      }),
+      200,
+    );
+    const a1 = await gradeDone(p, s.id, zid, q.id);
+    if (a1.grading.status !== 'graded') throw new Error('not graded');
+    // The sentence quoting the sample is dropped before it is stored.
+    expect(a1.grading.result.misconception).toBe(kept);
+    expectStatus(await rec.call('GET', `/api/stories/${s.id}`), 200);
+    await rec.checkpoint();
+    // Re-explain: the catch-up prompt gets the redacted text; no view carries it while open.
+    expectStatus(await rec.call('POST', answerUrl(s.id, zid, q.id, 'reexplain'), {}), 200);
+    await waitFor(() => {
+      const c = stored(p, s.id).chapters[0]!.catchUps.find((x) => x.trigger === 'quiz');
+      return c?.blocks ? c : undefined;
+    });
+    expect(
+      stored(p, s.id).chapters[0]!.catchUps.find((x) => x.trigger === 'quiz')?.misconception,
+    ).toBe(kept);
+    expect(catchUpTasks).toHaveLength(1);
+    expect(catchUpTasks[0]).toContain(kept);
+    expect(catchUpTasks[0]).not.toContain('renames it over the old one');
+    expectStatus(await rec.call('GET', `/api/stories/${s.id}`), 200);
+    await rec.checkpoint();
+    for (const t of rec.payloads) expect(t).not.toContain(kept);
+    // Once the question closes, both views show it.
+    verdict = 'correct';
+    expectStatus(
+      await rec.call('POST', answerUrl(s.id, zid, q.id), {
+        answer: { kind: 'free-text', text: 'Temp file + rename.' },
+      }),
+      200,
+    );
+    await gradeDone(p, s.id, zid, q.id);
+    const view = expectStatus(await rec.call<StoryView>('GET', `/api/stories/${s.id}`), 200);
+    await rec.checkpoint();
+    const first = view.chapters[0]!.quizzes.find((x) => x.id === zid)!.questions[0]!.attempts[0]!;
+    expect(first.grading.status === 'graded' && first.grading.result.misconception).toBe(kept);
+    expect(view.chapters[0]!.catchUps.find((c) => c.trigger === 'quiz')?.misconception).toBe(kept);
+    rec.stop();
   });
 
   it('quiz cap: eviction preferences, the source survives, all pending → 409 (R3#13, R4#8)', async () => {

@@ -59,6 +59,17 @@ describe('chapterDisplayState', () => {
       'Not started',
     );
   });
+  it('labels verified chapters (FR-92)', () => {
+    expect(chapterStateLabel(chapter({ verifiedAt: AT }))).toBe('Verified');
+    expect(chapterStateLabel(chapter({ understoodAt: AT, verifiedAt: AT }))).toBe(
+      'Understood · verified',
+    );
+    expect(
+      chapterStateLabel(
+        chapter({ understoodAt: AT, verifiedAt: AT, run: run({ status: 'error' }) }),
+      ),
+    ).toBe('Understood · verified · rewrite failed');
+  });
 });
 
 describe('canUseChapter', () => {

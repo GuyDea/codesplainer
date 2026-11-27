@@ -59,6 +59,7 @@ import {
   afterQuizChange,
   closes,
   gradedFeedback,
+  gradedMisconception,
   recordRemovedQuiz,
   revealIfCapped,
   touchQuiz,
@@ -645,13 +646,14 @@ const grade: Handler<GradeDraft, { draft: GradeDraft; blocks: Block[] }> = {
       { verdict: draft.verdict, feedback: draft.feedback, blocks: value.blocks },
       closing,
     );
+    const misconception = gradedMisconception(z, question, chapter, draft.misconception, closing);
     attempt.grading = {
       status: 'graded',
       result: {
         verdict: draft.verdict,
         score: draft.score,
         feedback,
-        ...(draft.misconception ? { misconception: draft.misconception } : {}),
+        ...(misconception ? { misconception } : {}),
       },
       run: attempt.grading.run,
     };

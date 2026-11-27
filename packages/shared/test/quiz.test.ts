@@ -24,6 +24,7 @@ import {
   typedFeedback,
   widgetValueSchema,
   type Quiz,
+  type QuizAttempt,
   type QuizKey,
   type QuizQuestion,
 } from '../src';
@@ -567,6 +568,59 @@ describe('closing, secrets and views (R3#5, R6#1)', () => {
     expect(catchUpView(cu, chapterOf(a)).concept).toEqual(HIDDEN_CONCEPT);
     expect(catchUpView({ ...cu, trigger: 'assumption' as const }, chapterOf(a)).concept.label).toBe(
       'router',
+    );
+  });
+  it('the grader misconception stays out of views until its question closes (review M3 #1)', () => {
+    const z = quiz([raw.choice()]);
+    const q = q0(z);
+    const key = k0(z);
+    const att = graded({ kind: 'choice', optionId: 'x' }, 'incorrect');
+    if (att.grading.status !== 'graded') throw new Error('status');
+    const withM: QuizAttempt = {
+      ...att,
+      grading: { ...att.grading, result: { ...att.grading.result, misconception: 'Thinks so' } },
+    };
+    const misconceptionOf = (v: ReturnType<typeof quizView>) => {
+      const a = v.questions[0]!.attempts[0]!;
+      return a.grading.status === 'graded' ? a.grading.result.misconception : 'n/a';
+    };
+    const open = { ...z, questions: [{ ...q, attempts: [withM] }] };
+    expect(misconceptionOf(quizView(open, chapterOf(open)))).toBeUndefined();
+    // The stored attempt keeps it (the quiz catch-up prompt reads it).
+    expect(open.questions[0]!.attempts[0]).toBe(withM);
+    const closed = { ...open, questions: [{ ...open.questions[0]!, revealed: revealOf(key) }] };
+    expect(misconceptionOf(quizView(closed, chapterOf(closed)))).toBe('Thinks so');
+    // A closed question's misconception naming another open answer stays hidden.
+    const other = quiz([raw.choice()]);
+    const naming = {
+      ...closed,
+      questions: [
+        {
+          ...closed.questions[0]!,
+          attempts: [
+            {
+              ...withM,
+              grading: {
+                ...att.grading,
+                result: { ...att.grading.result, misconception: 'Ignores the router' },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(misconceptionOf(quizView(naming, chapterOf(other, naming)))).toBeUndefined();
+    // Quiz catch-ups follow the same rule through quizQuestionId.
+    const cu = {
+      concept: { key: 'x', label: 'Validation' },
+      trigger: 'quiz' as const,
+      misconception: 'Thinks so',
+      quizQuestionId: `${z.id}/${q.id}`,
+    };
+    expect(catchUpView(cu, chapterOf(open)).misconception).toBeUndefined();
+    expect(catchUpView(cu, chapterOf(closed)).misconception).toBe('Thinks so');
+    expect(catchUpView({ ...cu, quizQuestionId: 'gone/q1' }, chapterOf(closed))).not.toHaveProperty(
+      'misconception',
     );
   });
   it('openSecrets skips the except question', () => {

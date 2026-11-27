@@ -159,6 +159,42 @@ export function afterQuizChange(
 export const closes = (question: QuizQuestion, verdict: QuizResult['verdict']): boolean =>
   verdict === 'correct' || gradedAttempts(question) + 1 >= STORY_LIMITS.attemptsPerQuestion;
 
+/** The key texts an agent grader sees (sample, rubric) and must not repeat while the question is open. */
+function gradingSecrets(quiz: Quiz, question: QuizQuestion): string[] {
+  const key = quiz.keys[question.id];
+  return key?.kind === 'free-text'
+    ? [key.sample, key.rubric]
+    : key?.kind === 'interactive-html' && key.check.type === 'agent'
+      ? [key.check.rubric]
+      : [];
+}
+
+/**
+ * The grader's misconception, filtered like its feedback prose (review M3 #1): minus every
+ * sentence repeating the sample or rubric while the question stays open, and also naming another
+ * open answer while the concept is secret. Undefined when nothing is left. Views hide it anyway
+ * until the question closes; this keeps the quiz catch-up prompt from echoing the answer.
+ */
+export function gradedMisconception(
+  quiz: Quiz,
+  question: QuizQuestion,
+  chapter: Chapter,
+  misconception: string | undefined,
+  closing: boolean,
+): string | undefined {
+  if (!misconception) return undefined;
+  const secret = conceptSecret(question, quiz, chapter);
+  const kept = secret
+    ? redactRevealing(misconception, [
+        ...gradingSecrets(quiz, question),
+        ...chapterSecretLabels(question, quiz, chapter),
+      ])
+    : closing
+      ? misconception
+      : redactRevealing(misconception, gradingSecrets(quiz, question));
+  return kept.trim() ? kept : undefined;
+}
+
 /**
  * Feedback of an agent grading. While the question stays open only the prose is kept, minus every
  * sentence that repeats the sample or the rubric; when the concept is secret (finding #2) also
@@ -172,14 +208,8 @@ export function gradedFeedback(
   grade: { verdict: QuizResult['verdict']; feedback: string; blocks: Block[] },
   closing: boolean,
 ): QuizResult['feedback'] {
-  const key = quiz.keys[question.id];
   const secret = conceptSecret(question, quiz, chapter);
-  const keySecrets =
-    key?.kind === 'free-text'
-      ? [key.sample, key.rubric]
-      : key?.kind === 'interactive-html' && key.check.type === 'agent'
-        ? [key.check.rubric]
-        : [];
+  const keySecrets = gradingSecrets(quiz, question);
   let prose = grade.feedback;
   let blocks = grade.blocks;
   if (secret) {

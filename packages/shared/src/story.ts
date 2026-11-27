@@ -277,12 +277,20 @@ export const CHAPTER_STATE_LABELS: Record<ChapterDisplayState, string> = {
   'not-started': 'Not started',
 };
 
-/** Rail label incl. "Rewriting" and the "· rewrite failed" suffix. */
+/**
+ * Rail label incl. "Rewriting", "Understood · verified" (FR-92: a verified chapter also marked
+ * understood) and the "· rewrite failed" suffix.
+ */
 export function chapterStateLabel(
   c: Pick<Chapter, 'content' | 'run' | 'needsInput' | 'understoodAt' | 'verifiedAt'>,
 ): string {
   const { state, rewriteFailed } = chapterDisplayState(c);
-  const base = state === 'generating' && hasContent(c) ? 'Rewriting' : CHAPTER_STATE_LABELS[state];
+  const base =
+    state === 'generating' && hasContent(c)
+      ? 'Rewriting'
+      : state === 'verified' && c.understoodAt
+        ? 'Understood · verified'
+        : CHAPTER_STATE_LABELS[state];
   return rewriteFailed ? `${base} · rewrite failed` : base;
 }
 

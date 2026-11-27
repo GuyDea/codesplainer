@@ -226,6 +226,8 @@ export const GRADE_OUTPUT_SCHEMA: Schema = object({
   feedback: str(
     'What is right or missing, ≤ 1200 chars. Never state, quote or paraphrase the expected answer, the rubric or the sample.',
   ),
-  misconception: str('The misconception the answer shows in ≤ 200 chars, or "".'),
+  misconception: str(
+    'What the learner seems to think in ≤ 200 chars (never the expected answer, rubric or sample), or "".',
+  ),
   blocks: list(BLOCK_SCHEMA, '0-2 diagram or snippet blocks.'),
 });

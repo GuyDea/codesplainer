@@ -516,7 +516,38 @@ export function chapterSecretLabels(
 
 export const HIDDEN_CONCEPT: Concept = { key: 'hidden', label: 'Hidden until you answer' };
 
-/** The client view of a quiz: no keys; concepts, focus and whyHard hidden while they'd give an answer away. */
+/**
+ * The grader's misconception is agent text written with the key in context (review M3 #1): it is
+ * shown only once its question is closed, its concept isn't secret and it names no open answer.
+ * Otherwise it stays server-side (the quiz catch-up prompt reads the stored attempt).
+ */
+function misconceptionShown(
+  misconception: string,
+  q: QuizQuestion,
+  quiz: Pick<Quiz, 'id'>,
+  chapter: QuizChapter,
+): boolean {
+  if (!isQuestionClosed(q) || conceptSecret(q, quiz, chapter)) return false;
+  const others = openSecrets(chapter, { quizId: quiz.id, questionId: q.id });
+  return !namesAny(misconception, secretLabels(others));
+}
+
+function attemptView(
+  a: QuizAttempt,
+  q: QuizQuestion,
+  quiz: Pick<Quiz, 'id'>,
+  chapter: QuizChapter,
+): QuizAttempt {
+  if (a.grading.status !== 'graded' || a.grading.result.misconception === undefined) return a;
+  if (misconceptionShown(a.grading.result.misconception, q, quiz, chapter)) return a;
+  const { misconception: _m, ...result } = a.grading.result;
+  return { ...a, grading: { ...a.grading, result } };
+}
+
+/**
+ * The client view of a quiz: no keys; concepts, focus, whyHard and the grader's misconception
+ * hidden while they'd give an answer away.
+ */
 export function quizView(quiz: Quiz, chapter: QuizChapter): QuizView {
   const { keys: _keys, questions, focus, ...rest } = quiz;
   const all = openSecrets(chapter);
@@ -530,6 +561,7 @@ export function quizView(quiz: Quiz, chapter: QuizChapter): QuizView {
       const showWhy = isQuestionClosed(q) && !secret && !namesAny(whyHard, secretLabels(others));
       return {
         ...public_,
+        attempts: q.attempts.map((a) => attemptView(a, q, quiz, chapter)),
         concept: secret ? HIDDEN_CONCEPT : q.concept,
         ...(showWhy ? { whyHard } : {}),
       } as QuizQuestionView;
@@ -537,14 +569,32 @@ export function quizView(quiz: Quiz, chapter: QuizChapter): QuizView {
   };
 }
 
-/** A quiz-triggered catch-up on a secret concept shows the placeholder concept. */
-export function catchUpView<T extends { concept: Concept; trigger: 'assumption' | 'quiz' }>(
-  catchUp: T,
-  chapter: QuizChapter,
-): T {
-  if (catchUp.trigger !== 'quiz' || !revealsSecret(catchUp.concept, openSecrets(chapter)))
-    return catchUp;
-  return { ...catchUp, concept: HIDDEN_CONCEPT };
+/**
+ * A quiz-triggered catch-up on a secret concept shows the placeholder concept; its misconception
+ * is shown under the same rule as the attempt's (closed, non-secret source question).
+ */
+export function catchUpView<
+  T extends {
+    concept: Concept;
+    trigger: 'assumption' | 'quiz';
+    misconception?: string;
+    quizQuestionId?: string;
+  },
+>(catchUp: T, chapter: QuizChapter): T {
+  if (catchUp.trigger !== 'quiz') return catchUp;
+  let view = catchUp;
+  if (revealsSecret(catchUp.concept, openSecrets(chapter)))
+    view = { ...view, concept: HIDDEN_CONCEPT };
+  if (view.misconception !== undefined) {
+    const [quizId, questionId] = (view.quizQuestionId ?? '').split('/');
+    const quiz = chapter.quizzes.find((z) => z.id === quizId);
+    const q = quiz?.questions.find((x) => x.id === questionId);
+    if (!quiz || !q || !misconceptionShown(view.misconception, q, quiz, chapter)) {
+      const { misconception: _m, ...rest } = view;
+      view = rest as T;
+    }
+  }
+  return view;
 }
 
 // ---- grading ---------------------------------------------------------------------------------------

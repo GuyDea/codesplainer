@@ -1,8 +1,12 @@
 /**
- * FIFO job queue with a live concurrency limit (read from settings on every scheduling pass),
- * one AbortController per job and a safety timeout. Jobs are keyed by a unique string (one key
- * per generation attempt).
+ * Job queue with a live concurrency limit (read from settings on every scheduling pass), one
+ * AbortController per job and a safety timeout. Jobs are keyed by a unique string (one key per
+ * generation attempt). Diagram and story jobs share one queue, so together they never exceed the
+ * limit. Waiting 'user' jobs start before waiting 'prefetch' jobs; FIFO within a priority.
  */
+
+/** 'prefetch' = speculative work (the next story chapter) that yields to user requests. */
+export type JobPriority = 'user' | 'prefetch';
 
 /** Why a job's signal was aborted (AbortSignal.reason). */
 export type AbortReason = 'cancelled' | 'timeout' | 'shutdown';
@@ -20,6 +24,7 @@ export interface QueueOptions {
 interface Waiting {
   key: string;
   run: (signal: AbortSignal) => Promise<void>;
+  priority: JobPriority;
 }
 
 interface Running {
@@ -41,10 +46,23 @@ export class JobQueue {
     return this.waiting.length;
   }
 
-  enqueue(key: string, run: (signal: AbortSignal) => Promise<void>): void {
+  enqueue(
+    key: string,
+    run: (signal: AbortSignal) => Promise<void>,
+    priority: JobPriority = 'user',
+  ): void {
     if (this.has(key)) throw new Error(`Job ${key} is already queued or running.`);
-    this.waiting.push({ key, run });
+    this.waiting.push({ key, run, priority });
     this.pump();
+  }
+
+  /** Turn a waiting prefetch job into a user job. Returns true when it was waiting. */
+  promote(key: string): boolean {
+    const job = this.waiting.find((w) => w.key === key);
+    if (!job) return false;
+    job.priority = 'user';
+    this.pump();
+    return true;
   }
 
   has(key: string): boolean {
@@ -109,7 +127,9 @@ export class JobQueue {
   private pump(): void {
     const limit = Math.max(1, Math.floor(this.opts.concurrency()) || 1);
     while (this.running.size < limit && this.waiting.length > 0) {
-      this.start(this.waiting.shift() as Waiting);
+      const user = this.waiting.findIndex((w) => w.priority === 'user');
+      const [job] = this.waiting.splice(user >= 0 ? user : 0, 1);
+      this.start(job as Waiting);
     }
   }
 

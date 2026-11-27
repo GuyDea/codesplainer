@@ -53,12 +53,10 @@ import type { RunStore } from '../storage/runs';
 import type { SettingsStore } from '../storage/settings';
 import type { WorkspaceStore } from '../storage/workspaces';
 import { laterIso, nowIso } from '../time';
+import { STORED_ACTIVITY_LIMIT, pushActivity as appendLive, type LiveRun } from './activity';
 import { JobQueue, type AbortReason } from './queue';
 
-export const LIVE_ACTIVITY_LIMIT = 300;
-export const STORED_ACTIVITY_LIMIT = 100;
 const MAX_ERROR_CHARS = 1200;
-const MAX_ACTIVITY_TEXT = 2000;
 
 export interface GenerationDeps {
   conversations: ConversationStore;
@@ -69,6 +67,8 @@ export interface GenerationDeps {
   overview: OverviewCache;
   runs: RunStore;
   log: Logger;
+  /** Shared job queue (story runs use it too). Created here when absent. */
+  queue?: JobQueue;
 }
 
 /** Normalized ask request (askBodySchema output). */
@@ -93,12 +93,6 @@ class GenerationError extends Error {
   }
 }
 
-interface LiveRun {
-  attempt: number;
-  items: ActivityItem[];
-  lastTs: number;
-}
-
 type DoneParent = GraphEntry & { spec: GraphSpec };
 
 const jobKey = (graphId: string, attempt: number) => `${graphId}#${attempt}`;
@@ -113,13 +107,18 @@ export class GenerationService {
   /** Job keys that must not fork the parent's agent session. */
   private readonly fresh = new Set<string>();
   private closing = false;
+  /** Only a self-created queue is cancelled as a whole on shutdown. */
+  private readonly ownsQueue: boolean;
 
   constructor(private readonly deps: GenerationDeps) {
-    this.queue = new JobQueue({
-      concurrency: () => deps.settings.get().maxConcurrentJobs,
-      timeoutMs: () => deps.settings.get().timeoutSec * 1000,
-      onError: (key, e) => deps.log.error(`Generation job ${key} crashed`, e),
-    });
+    this.ownsQueue = !deps.queue;
+    this.queue =
+      deps.queue ??
+      new JobQueue({
+        concurrency: () => deps.settings.get().maxConcurrentJobs,
+        timeoutMs: () => deps.settings.get().timeoutSec * 1000,
+        onError: (key, e) => deps.log.error(`Job ${key} crashed`, e),
+      });
   }
 
   // ---- lookups -------------------------------------------------------------------------------
@@ -428,7 +427,7 @@ export class GenerationService {
         this.markCancelled(conv, g, 'Server stopped');
       }
     }
-    this.queue.cancelAll('shutdown');
+    if (this.ownsQueue) this.queue.cancelAll('shutdown');
   }
 
   /** Wait (bounded) for running jobs to settle. */
@@ -466,19 +465,7 @@ export class GenerationService {
     live: LiveRun,
     input: ActivityInput,
   ) {
-    // Strictly increasing timestamps keep the client's ordering and de-duplication stable.
-    const t = Math.max(Date.now(), live.lastTs + 1);
-    live.lastTs = t;
-    const item: ActivityItem = {
-      ts: new Date(t).toISOString(),
-      kind: input.kind,
-      text:
-        input.text.length > MAX_ACTIVITY_TEXT ? input.text.slice(0, MAX_ACTIVITY_TEXT) : input.text,
-      ...(input.path ? { path: input.path } : {}),
-    };
-    live.items.push(item);
-    if (live.items.length > LIVE_ACTIVITY_LIMIT)
-      live.items.splice(0, live.items.length - LIVE_ACTIVITY_LIMIT);
+    const item = appendLive(live, input);
     this.deps.bus.emit({ type: 'graph.activity', conversationId, graphId, item });
   }
 

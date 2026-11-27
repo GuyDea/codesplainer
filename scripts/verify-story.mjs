@@ -17,8 +17,11 @@
  *   4. the M2 scenarios (FR-76 1-10): warm-up questions by click and number keys, the drill-down
  *      round, the outline following the answers, "Skip, just explain", knowledge.json surviving a
  *      server restart, every Knowledge-screen edit, assumption chips, "I don't actually know
- *      this" → catch-up, mid-story questions on chapter 3.
- * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M2.json).
+ *      this" → catch-up, mid-story questions on chapter 3;
+ *   5. the M3 scenarios: "Test my understanding" with a typed question graded correct, the
+ *      interactive widget's value sent by Check answer, a wrong answer → "Re-explain differently"
+ *      → catch-up.
+ * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M3.json).
  * Exit code 0 = everything passed, 1 = a check failed, 2 = not run (no build or no network).
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -41,7 +44,7 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, '.agents', 'tasks', 'story-mode', 'verification');
-const RESULTS = join(OUT, 'results-M2.json');
+const RESULTS = join(OUT, 'results-M3.json');
 const SERVER_ENTRY = join(ROOT, 'packages', 'server', 'dist', 'index.js');
 const PW_VERSION = '1.55.0';
 const PW_DIR = join(tmpdir(), 'codesplainer-pw');
@@ -381,6 +384,9 @@ async function runEngine(pw, engine, ctx) {
 
     // ---- 4. M2 scenarios (FR-76) ----------------------------------------------------------------
     await calibrationScenarios(page, ctx, engine, check, shot);
+
+    // ---- 5. M3 scenarios (AC 63: typed quiz, widget answer, wrong answer → re-explain) ---------
+    await quizScenarios(page, ctx, engine, check, shot);
   } finally {
     record.pageErrors = pageErrors;
     await browser.close();
@@ -869,6 +875,129 @@ async function calibrationScenarios(page, ctx, engine, check, shot) {
     await page.getByText('Nothing here yet').waitFor();
     assert((await knowledge()).entries.length === 0, 'not empty');
   });
+}
+
+// ---- M3: control questions ----------------------------------------------------------------------
+
+/** The Demo provider's order question, in the correct order. */
+const MOCK_ORDER = [
+  'The entry file is loaded',
+  'Its imports are loaded first',
+  'The imported modules run their top-level code',
+  'The entry file runs its own code',
+];
+
+async function quizScenarios(page, ctx, engine, check, shot) {
+  const api = (...args) => ctx.api(...args);
+  const base = () => ctx.base;
+  const { ws } = ctx;
+  const waitFor = async (what, fn, timeout = 20_000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const v = await fn();
+      if (v) return v;
+      await sleep(150);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  await api('POST', '/api/knowledge/reset');
+  const created = await api('POST', '/api/stories', {
+    workspaceId: ws.id,
+    question: `How do the parts fit together? (${engine} quiz)`,
+    calibrate: false,
+    provider: 'mock',
+  });
+  const story = await waitFor('chapter 1', async () => {
+    const s = await api('GET', `/api/stories/${created.id}`);
+    return s.chapters[0]?.run.status === 'done' ? s : null;
+  });
+  const ch = story.chapters[0];
+  const panel = page.getByRole('region', { name: 'Check your understanding' }).last();
+  const question = (n) => panel.getByRole('region', { name: `Question ${n}` });
+  let started = false;
+  await check(
+    'M3-1: "Test my understanding" writes a quiz; a typed question is graded',
+    async () => {
+      await gotoHash(page, base(), `#/s/${story.id}/ch/${ch.id}`);
+      await page.getByRole('button', { name: 'Test my understanding' }).click();
+      await question(2).waitFor({ timeout: 20_000 });
+      started = true;
+      // Put the order question into the right order with the Move buttons.
+      const q2 = question(2);
+      for (let target = 0; target < MOCK_ORDER.length; target++) {
+        for (let guard = 0; guard < 8; guard++) {
+          const labels = await q2
+            .getByRole('listitem')
+            .evaluateAll((els) =>
+              els.map((e) => e.getAttribute('aria-label').replace(/^\d+\. /, '')),
+            );
+          const at = labels.indexOf(MOCK_ORDER[target]);
+          if (at === target) break;
+          await q2.getByRole('button', { name: `Move “${MOCK_ORDER[target]}” up` }).click();
+        }
+      }
+      await q2.getByRole('button', { name: 'Check answer' }).click();
+      await q2
+        .getByRole('status')
+        .getByText('Correct', { exact: true })
+        .waitFor({ timeout: 10_000 });
+      await shot('m3-typed');
+      return 'order question correct';
+    },
+  );
+  if (!started) return;
+  await check(
+    'M3-2: the interactive widget reports its value; Check answer grades it',
+    async () => {
+      const diagram = ch.content.blocks.find((b) => b.type === 'diagram');
+      const parts = diagram.spec.nodes.length;
+      const q3 = question(3);
+      await q3.scrollIntoViewIfNeeded();
+      const frame = q3.frameLocator('iframe[title="Count the parts"]');
+      // Keyboard like a learner: Home, then one step right per part.
+      const slider = frame.locator('#s');
+      await slider.focus({ timeout: 15_000 });
+      await slider.press('Home');
+      for (let i = 0; i < parts; i++) await slider.press('ArrowRight');
+      await q3.getByText(`Your answer: ${parts}`).waitFor({ timeout: 10_000 });
+      await q3.getByRole('button', { name: 'Check answer' }).click();
+      await q3
+        .getByRole('status')
+        .getByText('Correct', { exact: true })
+        .waitFor({ timeout: 10_000 });
+      await shot('m3-widget');
+      return `slider set to ${parts}`;
+    },
+  );
+  await check(
+    'M3-3: a wrong answer offers re-explain; "Re-explain differently" adds a catch-up',
+    async () => {
+      const diagram = ch.content.blocks.find((b) => b.type === 'diagram');
+      const degree = new Map(diagram.spec.nodes.map((n) => [n.id, 0]));
+      for (const e of diagram.spec.edges) {
+        degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
+        degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+      }
+      const correct = [...diagram.spec.nodes].sort(
+        (a, b) =>
+          (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0) || a.label.localeCompare(b.label),
+      )[0].label;
+      const q1 = question(1);
+      const wrong = (
+        await q1
+          .getByRole('radio')
+          .evaluateAll((els) => els.map((e) => e.closest('label').textContent.trim()))
+      ).find((l) => l !== correct);
+      await q1.getByLabel(wrong, { exact: true }).check();
+      await q1.getByRole('button', { name: 'Check answer' }).click();
+      await q1.getByText('Do you want this re-explained?').waitFor({ timeout: 10_000 });
+      await q1.getByRole('button', { name: 'Re-explain differently' }).click();
+      const catchUp = page.locator('section[aria-label^="Catch-up"]').first();
+      await catchUp.locator('[data-block-type="prose"]').first().waitFor({ timeout: 20_000 });
+      await shot('m3-reexplain');
+      return `picked "${wrong}" (correct: "${correct}")`;
+    },
+  );
 }
 
 // ---- main ---------------------------------------------------------------------------------------

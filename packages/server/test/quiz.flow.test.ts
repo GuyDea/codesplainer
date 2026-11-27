@@ -892,6 +892,12 @@ describe('control questions with scripted agents', () => {
     await rec.checkpoint();
     const [q1, q2] = z.questions as [QuizQuestion, QuizQuestion];
     expect(q1.conceptHidden).toBe(true);
+    // Fixture precondition (finding #6, not a product guarantee): the secret label reaches the
+    // profile through no other path (calibration, explains, assumptions, other chapters).
+    const st = stored(p, s.id);
+    expect(
+      JSON.stringify([st.calibration, st.assumptions, st.chapters.map((c) => c.explains)]),
+    ).not.toMatch(/zod/i);
     // No pre-answer payload names the hidden concept (in concept, focus or whyHard).
     const openViews = () => {
       for (const t of rec.payloads) {
@@ -1025,6 +1031,16 @@ describe('control questions with scripted agents', () => {
       const a = stored(p, s.id).chapters[0]!.quizzes[0]!.questions[0]!.attempts[0];
       return a?.grading.status === 'grading' && a.grading.run.status === 'running' ? a : undefined;
     });
+    // Finding #1 / R6#4: neither Try another nor Reveal while the grading runs.
+    const anotherWhileGrading = await storyCall<ErrorBody>(
+      server,
+      'POST',
+      `/api/stories/${s.id}/chapters/${ch.id}/quizzes`,
+      { anotherOf: { quizId: zid, questionId: q.id } },
+      p,
+    );
+    expect(anotherWhileGrading.status).toBe(409);
+    expect(anotherWhileGrading.json.error.message).toBe('Wait for the grading to finish.');
     const wait = await storyCall<ErrorBody>(
       server,
       'POST',

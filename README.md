@@ -34,7 +34,7 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Session reuse.** For Claude Code and Codex, expansions and follow-ups fork the parent diagram's agent session, so the agent doesn't re-read what it already knows.
 - **Keyboard first.** Command palette (`Ctrl/⌘ K`), shortcuts for every main action, and light/dark theme.
 - **Desktop app or browser.** Install the app for macOS, Windows or Linux, or run Codesplainer with `npx codesplainer` (or from source) and use it in your browser. Both use the same settings and conversations.
-- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type.
+- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type, quizzes with every question kind and a graded open answer.
 - **Story mode.** Ask "explain this to me step by step" and get a story:
   - an outline of 3–10 chapters, each with a goal and why it matters, shown as a progress rail;
   - chapters mix text, diagrams, live excerpts of your code, illustrative snippets, small HTML visualisations and interactive playgrounds;
@@ -45,6 +45,11 @@ The answers come from AI coding agents already installed on your machine (Kiro C
   - Your answers go into a **knowledge profile** per local profile, shared by all your stories. Stories skip what you confirmed you know, explain what you don't (a first "X in a nutshell" chapter when needed), and may ask one more question before a chapter whose depth depends on something the profile doesn't cover.
   - Each chapter shows its **assumed knowledge** as chips: backed by your profile, assumed but not confirmed, not in your profile, or assumed although you said you don't know it. **I don't actually know this** adds a catch-up section to the chapter (or a prerequisite chapter for the whole story); **Yes, I know this** confirms it, at least at the level the story assumes.
   - The **Knowledge profile** screen shows exactly what Codesplainer believes you know: confirmed entries (you said so) look solid, inferred ones (guessed by the agent, or from chapters you marked as understood) are dashed and need your **Confirm**. You can change any level, delete entries, add your own and reset everything; each entry lists the evidence it came from.
+- **Test my understanding.** Any written chapter offers a short quiz on its hardest concepts (a chapter can also suggest one at its end; **Skip** never blocks "Mark as understood"):
+  - seven kinds of questions: single choice (and true/false), select all that apply, put in order, match the pairs, click the right box in a diagram, open answers, and interactive widgets written by the agent (a slider, a clickable SVG, …) that report your answer;
+  - choices, orders, pairs, boxes and widget values are graded right away; open answers (and widgets with an agent check) are graded by the agent against a hidden rubric;
+  - wrong or partly right answers get feedback that doesn't give the answer away while you have attempts left (3 per question), plus **Re-explain differently** (a catch-up aimed at the misconception), **Try another question** (shows this answer and asks a new one on the same concept) and **Move on** (shows the answer);
+  - every graded answer is evidence in your knowledge profile: "Verified by quiz" after a correct answer, "Quiz suggests a gap" after a wrong one (an inferred level drops to "Know the idea"; levels you confirmed stay). A chapter whose latest quiz of 2+ questions is all correct shows as **Verified**; it is never marked understood for you.
 - **Local profiles.** Several people can use one app: each profile has its own stories and progress (see [Profiles](#profiles)). Profiles have no password.
 
 ## Quick start
@@ -154,7 +159,8 @@ Stories use the same agents and the same pipeline, in steps:
 1. **Warm-up questions (calibration).** Unless you skip them, a round of 1–5 multiple-choice questions comes first. Your answers are stored as *confirmed* entries of your knowledge profile, and the next round sees every question and answer so far: the agent drills into prerequisites after "Never heard of it" / "Know the idea", never asks about concepts you know well, and says it is ready once it knows enough (at most 3 rounds and 12 questions; questions about concepts you already confirmed are dropped). Free-text "Other" answers are kept as evidence and interpreted by the next run as *inferred* entries.
 2. **Outline.** The agent reads the code and answers with 3–10 chapters (title, goal, why it matters, the concepts each chapter assumes and explains). Every outline, chapter, follow-up and catch-up prompt carries a digest of your knowledge profile (at most 150 entries as `key | label | level | confirmed/inferred`, the ones relevant to the story first) and the story's warm-up Q&A, so the agent assumes what you confirmed, explains what you don't know and only recaps inferred concepts. Declared assumptions are checked against your profile: one without an entry becomes an inferred entry, one that contradicts your profile is flagged.
 3. **Chapters on demand.** A chapter is written when you open it. The next chapter is prepared in the background with a lower priority. For Claude Code and Codex, chapters fork the outline's agent session and follow-ups fork their chapter's, so the agent doesn't re-read the code. Follow-up questions and "explain differently/simpler" are runs of their own, quoting the chapter and its earlier questions.
-4. **Normalize and verify.** Each answer is clipped to the block limits (at most 10 blocks per chapter, 2 visualisations or playgrounds, 64 KiB of HTML each), agent HTML is cleaned (`<meta http-equiv>`, `<base>` and `<link>` removed), and code blocks and diagram refs are checked against your workspace like diagram refs are. Invalid answers get one repair round.
+4. **Quizzes and grading.** "Test my understanding" is a run that writes 1–4 questions with their answer keys. The server splits every question into what you see and its key (correct options, order, pairs, box, rubric, sample answer, explanation): keys stay on the server, public ids and the order of options are derived from content and shuffled, diagram questions lose their highlights and summary, and hints that would name the answer are dropped. Typed answers are graded on the server; open answers start a grading run that sees only that question, its rubric and sample, and your answer (quoted as data), and forks the chapter's session, not the quiz's. The answer is shown only after the question is closed (correct, three attempts, Move on or Try another).
+5. **Normalize and verify.** Each answer is clipped to the block limits (at most 10 blocks per chapter, 2 visualisations or playgrounds, 64 KiB of HTML each), agent HTML is cleaned (`<meta http-equiv>`, `<base>` and `<link>` removed), and code blocks and diagram refs are checked against your workspace like diagram refs are. Invalid answers get one repair round.
 
 Diagrams and story runs share one job queue and its concurrency limit. Waiting requests you made start before background work (the prepared next chapter).
 
@@ -200,6 +206,14 @@ Profiles keep learning progress apart. They have no password: anyone using this 
 - **Labels and levels reach agent prompts** in every story of that profile, also in other workspaces: concept labels you typed or answered can be sent to whichever agent writes a story. Evidence and story titles are never sent. A free-text "Other" answer is quoted in the prompts of the story you gave it in (as part of its warm-up Q&A), never in other stories. Don't write secrets into "Other" answers (the field says so).
 - Labels written by an agent (inferences, assumptions) are stored and shown as plain text; prompts quote them as data and tell the agent not to follow instructions in them.
 
+### Control questions
+
+- **Answer keys stay on the server** until a question is closed: no response, live update, export or bundle carries a key, rubric, sample answer or explanation of an open question. Exports leave quizzes out completely. The agent's live activity of quiz and grading runs shows only "Thinking…"/"Writing…", their repair warnings and errors are replaced by fixed sentences, and their **Raw output** is available only once every question it could give away is closed. The raw output of a quiz run that *failed* stays readable (it is the only way to see why it failed) and may contain the answers the agent intended; the dialog says so.
+- **Widget answers** reach the app only as a message from that frame, with its per-frame token, a strict schema (numbers, short strings, booleans, small arrays and objects, at most 4 KiB), a rate limit, shown as text and sent only with the app's own **Check answer** button. A widget never contains the key.
+- **Hints can't be fully prevented.** Concept labels, "why this is tricky" and wrong-answer explanations that name the answer are hidden or dropped by text checks, also across the questions of a chapter (a concept that is another open question's answer stays "Hidden until you answer"). Paraphrases get past such checks: a prompt, option or explanation can still hint at the answer of another question, and widget and illustration HTML is visible before you answer. A search term in the activity log can hint at a topic.
+- **Try another question shows the current answer**: the source question is revealed in the same step, so a new question can't be used to keep probing it.
+- **Secrets are per chapter, the profile is global.** While a question is open, its quiz evidence (concept and question text) is kept out of the knowledge profile only if the concept would give it away. The same concept label can still appear in the profile through warm-up answers, chapters you marked as understood, assumptions, or quizzes in other chapters.
+
 ### Story visualisations and playgrounds
 
 Agent-written HTML (visualisations and playgrounds) is the one place where the app runs code it didn't ship. It is contained like this:
@@ -207,7 +221,7 @@ Agent-written HTML (visualisations and playgrounds) is the one place where the a
 - **Sandboxed frame.** It is rendered only in an `<iframe sandbox="allow-scripts" srcdoc=…>` (no `allow-same-origin`, so the frame has an opaque origin: no access to the app's page, storage, cookies or API), with `referrerpolicy="no-referrer"` and a permissions policy that sets every powerful feature (camera, microphone, clipboard, fullscreen, payment, storage access, …) to `'none'`. A lint rule and a test make sure no other component renders HTML.
 - **No network from the frame.** The frame document starts with its own Content Security Policy, `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'`, so fetch, XHR, beacons, WebSockets, workers, remote images, fonts and forms are blocked. `<meta http-equiv>`, `<base>` and `<link>` tags are removed from agent HTML, also on import.
 - **Navigation guard.** The app page sets `frame-src 'none'`, so a frame can't load another page; a frame that tries to navigate anyway is replaced by "This playground tried to navigate and was stopped." In the desktop app, sub-frame navigations other than `about:srcdoc`/`about:blank` are cancelled, every permission request from a sub-frame is denied, and sandboxed frames run in their own process.
-- **Messages.** The frame can only tell the app its height and that Escape was pressed (which moves focus to the frame's Stop button). Messages are accepted only from that frame, with a per-frame random token, a strict schema and a rate limit; the app never runs or renders anything a frame sends.
+- **Messages.** The frame can only tell the app its height, that Escape was pressed (which moves focus to the frame's Stop button) and, for quiz widgets only, the learner's current answer. Messages are accepted only from that frame, with a per-frame random token, a strict schema and a rate limit; the app never runs or renders anything a frame sends.
 - **Playgrounds run automatically**, with **Show source**, **Stop** and **Reload** outside the frame. Imported stories are sandboxed the same way.
 - **Browser storage and dialogs are stand-ins.** Inside a frame, `localStorage` and `sessionStorage` are in-memory and disappear with the frame, `document.cookie` is always empty, and `alert`/`confirm`/`prompt` do nothing.
 
@@ -217,7 +231,7 @@ What this doesn't prevent:
 - The desktop app disables non-proxied WebRTC UDP; browsers have no equivalent setting.
 - A hostile playground can be a nuisance inside its box: add browser history entries (so Back first steps through them), trap the keyboard focus (a click outside the frame or on Stop always works), or put text on the clipboard after a click. None of this reaches app data.
 - In browsers that don't run sandboxed frames in their own process, a busy loop in a playground slows the tab until you press Stop.
-- The sandbox and the navigation guard were verified automatically with `scripts/verify-story.mjs` in Chromium 140 and WebKit 26 (Playwright 1.55.0, WebKitGTK on Linux as the stand-in for Safari). Firefox, the desktop app (Electron) and Safari on macOS haven't been checked yet. A browser that doesn't apply the app's `frame-src` to a navigation started by the frame could let one request out before the frame is replaced.
+- The sandbox, the navigation guard and the quiz widget channel were verified automatically with `scripts/verify-story.mjs` in Chromium 140 and WebKit 26 (Playwright 1.55.0, WebKitGTK on Linux as the stand-in for Safari). Firefox, the desktop app (Electron) and Safari on macOS haven't been checked yet. A browser that doesn't apply the app's `frame-src` to a navigation started by the frame could let one request out before the frame is replaced.
 - **Codex "Run without sandbox"** (see [Agents](#agents)) applies to stories too, so a prompt injection in the repository could make it write files or use the network.
 
 ## Project layout
@@ -226,7 +240,8 @@ What this doesn't prevent:
 packages/
   shared/   zod schemas + types = the contract (diagrams, conversations, API, events, settings),
             diagram normalizer, conversation-tree helpers, Mermaid/Markdown export;
-            story*.ts (stories, blocks, limits, normalizer), knowledge.ts, profiles.ts, sandbox.ts (frame messages)
+            story*.ts (stories, blocks, limits, normalizer), quiz.ts (control questions, grading,
+            secrets), knowledge.ts, profiles.ts, sandbox.ts (frame messages)
   server/   Fastify app
     src/agents/   providers (kiro, claude, codex, acp, mock), prompts, output schema, ACP client
     src/jobs/     queue + generation service     src/fs/  scanning, safe file access, refs
@@ -238,7 +253,8 @@ packages/
   web/      React UI
     src/graph/    diagram canvas, sequence view, conversation map, thumbnails (React Flow + ELK)
     src/panels/   outline, breadcrumbs, inspectors, code viewer, file explorer, ask bar, progress
-    src/story/    block renderers, markdown subset, sandbox/ (the only place agent HTML renders)
+    src/story/    block renderers, markdown subset, quiz/ (question renderers),
+                  sandbox/ (the only place agent HTML renders)
     src/app, src/screens, src/dialogs, src/store (zustand), src/lib (API client, SSE, router)
   desktop/  Electron app: server in the main process, UI in a sandboxed window, login-shell PATH;
             installers configured in electron-builder.yml
@@ -263,6 +279,11 @@ scripts/    dev runner, doctor (environment checks), Pages build,
   3. Verify any code references in `packages/server/src/stories/verify.ts`, and remap them on import in `services/copy-story.ts`.
   4. Render it in `packages/web/src/story/blocks/` and add it to `BlockList.tsx`. Agent HTML must go through `story/sandbox/SandboxFrame.tsx`.
   5. Let the Demo provider write one (`packages/server/src/agents/providers/mock-story.ts`) and add it to the dev playground's `sampleStory` (`packages/web/src/graph/dev/samples.ts`).
+- **New quiz question kind:**
+  1. Add the public question, its key, its answer and the public part of its key (what a reveal may show) to the discriminated unions in `packages/shared/src/quiz.ts`, and grade it in `gradeTyped` (or return `{ agent: true }` for a grading run); give it non-revealing feedback in `typedFeedback` and its correct labels in `correctLabels`.
+  2. Split it into public part and key in `normalizeQuizAnswer` (`story-normalize.ts`), with content-derived ids and a shuffled order; add its fields to `QUIZ_OUTPUT_SCHEMA` (`agents/story-schema.ts`) and its rules to the quiz task in `agents/story-prompt.ts`.
+  3. Render it in `packages/web/src/story/quiz/` (one component per kind, wired in `QuizQuestionCard.tsx`, with `answerFor` in `types.ts`).
+  4. Let the Demo provider ask one (`mock-story.ts`) and add it to the dev playground's sample quizzes (`packages/web/src/graph/dev/sampleQuiz.ts`).
 - **Prompt tuning:** everything the agent is told lives in `packages/server/src/agents/prompt.ts`. The answer's shape is in `agents/schema.ts`.
 - **API:** every endpoint is listed in `packages/shared/src/api.ts`, with zod schemas for the request bodies. The server validates requests with those schemas and the web client uses their types.
 
@@ -321,6 +342,7 @@ On the story screen:
 |---|---|
 | `[` / `]` | Previous / next chapter |
 | `G` | Mark the chapter as understood and go on |
+| `T` | Test my understanding |
 | `/` | Ask about this chapter |
 | `Esc` | Close the code panel / leave the input; inside a playground, move focus to its Stop button |
 | `Ctrl/⌘ B` | Toggle the chapter list |

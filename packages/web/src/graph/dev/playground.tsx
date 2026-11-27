@@ -1,14 +1,18 @@
 /**
  * Dev playground for the graph module (not part of the app build). Open /playground.html on the
- * Vite dev server. URL params: ?sample=architecture|flow|sequence|big|state|map&theme=dark
+ * Vite dev server. URL params: ?sample=architecture|flow|sequence|big|state|map|story&theme=dark
+ * (`story` renders the sample story's chapters read-only, with sandboxed html and playground blocks.)
  * `vite build --mode pages` turns it into the public demo on GitHub Pages: the developer controls
  * are hidden and the header links back to the download page.
  */
 import '../../styles.css';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Download, Map as MapIcon, Moon, Sun } from 'lucide-react';
+import { BookOpen, Download, Map as MapIcon, Moon, Sun } from 'lucide-react';
 import type { CodeRef, GraphDirection, GraphSpec } from '@codesplainer/shared';
+import { ChapterReader } from '../../screens/story/ChapterReader';
+import type { ReadFile } from '../../story/blocks/CodeBlock';
+import { setResolvedTheme } from '../../store';
 import { Button, IconButton } from '../../ui';
 import {
   ConversationMap,
@@ -24,6 +28,8 @@ import {
   bigSpec,
   flowSpec,
   sampleConversation,
+  sampleStory,
+  sampleStoryFiles,
   sequenceSpec,
   stateSpec,
 } from './samples';
@@ -35,6 +41,13 @@ const SAMPLES: Record<string, { label: string; spec?: GraphSpec }> = {
   big: { label: '20 boxes', spec: bigSpec },
   state: { label: 'States', spec: stateSpec },
   map: { label: 'Map' },
+  story: { label: 'Story' },
+};
+
+const readSampleFile: ReadFile = async (ref) => {
+  const file = sampleStoryFiles[`${ref.folder}:${ref.path}`];
+  if (!file) throw new Error('Not in the sample.');
+  return file;
 };
 
 const CHILDREN: Record<string, Record<string, NodeChildInfo[]>> = {
@@ -112,6 +125,8 @@ function Playground() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle('dark', next);
+    // Sandboxed frames follow the store's theme (cs:theme message, no reload).
+    setResolvedTheme(next ? 'dark' : 'light');
     localStorage.setItem('codesplainer.playground.theme', next ? 'dark' : 'light');
     setParam('theme', next ? 'dark' : 'light');
   };
@@ -151,11 +166,18 @@ function Playground() {
               }}
             >
               {id === 'map' ? <MapIcon size={13} className="mr-1 inline" /> : null}
+              {id === 'story' ? <BookOpen size={13} className="mr-1 inline" /> : null}
               {s.label}
             </button>
           ))}
         </div>
-        <div className={DEMO ? 'hidden' : 'ml-2 flex items-center gap-1 text-[12px] text-muted'}>
+        <div
+          className={
+            DEMO || sample === 'story'
+              ? 'hidden'
+              : 'ml-2 flex items-center gap-1 text-[12px] text-muted'
+          }
+        >
           <select
             className="h-7 rounded-md border border-border bg-surface px-1.5 text-[12px]"
             value={direction}
@@ -256,6 +278,18 @@ function Playground() {
             />
             {legend ? <Legend spec={spec} className="absolute top-3 left-3" /> : null}
           </>
+        ) : sample === 'story' ? (
+          <div className="h-full overflow-y-auto" data-testid="sample-story">
+            {sampleStory.chapters.map((chapter) => (
+              <ChapterReader
+                key={chapter.id}
+                story={sampleStory}
+                chapter={chapter}
+                readOnly
+                readFile={readSampleFile}
+              />
+            ))}
+          </div>
         ) : (
           <ConversationMap
             ref={map}

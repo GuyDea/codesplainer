@@ -1,7 +1,7 @@
 /** An excerpt of a workspace file, read live (the file may have changed since generation). */
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, PanelRight } from 'lucide-react';
-import type { CodeBlock as CodeBlockData, FileContent } from '@codesplainer/shared';
+import type { CodeBlock as CodeBlockData, CodeBlockRef, FileContent } from '@codesplainer/shared';
 import { api, errorMessage } from '../../lib/api';
 import { openCode, openInEditor, useAppStore } from '../../store';
 import { Button, Spinner } from '../../ui';
@@ -9,12 +9,17 @@ import { useNearViewport } from '../useNearViewport';
 import { CodeExcerpt } from './CodeExcerpt';
 import { codeBlockView, sliceLines } from './codeBlockView';
 
+/** Reads the file of a code block (the dev playground's static stand-in for the server). */
+export type ReadFile = (ref: CodeBlockRef, signal: AbortSignal) => Promise<FileContent>;
 export function CodeBlock({
   block,
   workspaceId,
+  readFile,
 }: {
   block: CodeBlockData;
   workspaceId: string | null;
+  /** Static preview: reads through this instead of the server and hides the open actions. */
+  readFile?: ReadFile;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNearViewport(box);
@@ -24,19 +29,21 @@ export function CodeBlock({
   const [attempt, setAttempt] = useState(0);
   const { ref } = block;
   useEffect(() => {
-    if (!near || !workspaceId || file) return;
+    if (!near || (!workspaceId && !readFile) || file) return;
     const controller = new AbortController();
-    api
-      .readFile(workspaceId, ref.folder, ref.path, controller.signal)
+    (readFile
+      ? readFile(ref, controller.signal)
+      : api.readFile(workspaceId!, ref.folder, ref.path, controller.signal)
+    )
       .then((f) => setFile(f))
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(err));
       });
     return () => controller.abort();
-  }, [near, workspaceId, ref.folder, ref.path, file, attempt]);
+  }, [near, workspaceId, readFile, ref, file, attempt]);
 
   const lines = `${ref.startLine}–${ref.endLine}`;
-  const actions = (
+  const actions = readFile ? null : (
     <div className="flex items-center gap-1">
       <Button size="xs" variant="ghost" icon={PanelRight} onClick={() => void openCode({ ...ref })}>
         Open in code panel

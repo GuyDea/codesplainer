@@ -1,6 +1,6 @@
 /** Renders a list of story blocks, each in its own labelled section. */
 import type { Block, CodeRef } from '@codesplainer/shared';
-import { CodeBlock } from './CodeBlock';
+import { CodeBlock, type ReadFile } from './CodeBlock';
 import { DiagramBlock } from './DiagramBlock';
 import { HtmlBlock } from './HtmlBlock';
 import type { BlockScope } from './ids';
@@ -23,9 +23,18 @@ export interface BlockListProps {
   workspaceId: string | null;
   onOpenRef?: (ref: CodeRef) => void;
   onAsk?: (text: string) => void;
+  /** Static preview (dev playground): code blocks read through this. */
+  readFile?: ReadFile;
 }
 
-export function BlockList({ blocks, scope, workspaceId, onOpenRef, onAsk }: BlockListProps) {
+export function BlockList({
+  blocks,
+  scope,
+  workspaceId,
+  onOpenRef,
+  onAsk,
+  readFile,
+}: BlockListProps) {
   return (
     <div className="flex flex-col gap-5">
       {blocks.map((b) => (
@@ -40,7 +49,7 @@ export function BlockList({ blocks, scope, workspaceId, onOpenRef, onAsk }: Bloc
               {...(onAsk ? { onAsk } : {})}
             />
           ) : b.type === 'code' ? (
-            <CodeBlock block={b} workspaceId={workspaceId} />
+            <CodeBlock block={b} workspaceId={workspaceId} {...(readFile ? { readFile } : {})} />
           ) : b.type === 'snippet' ? (
             <SnippetBlock block={b} />
           ) : b.type === 'html' ? (

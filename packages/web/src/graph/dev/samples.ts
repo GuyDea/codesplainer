@@ -1,5 +1,13 @@
-/** Sample diagrams and a sample conversation for the dev playground and the tests. */
-import type { Conversation, GraphEntry, GraphSpec } from '@codesplainer/shared';
+/** Sample diagrams, a sample conversation and a sample story for the dev playground and the tests. */
+import type {
+  Chapter,
+  Conversation,
+  FileContent,
+  GraphEntry,
+  GraphSpec,
+  StoryRun,
+  StoryView,
+} from '@codesplainer/shared';
 
 export const architectureSpec: GraphSpec = {
   title: 'How Codesplainer answers a question',
@@ -483,4 +491,180 @@ export const sampleConversation: Conversation = {
       { question: 'Which packages use the event bus?', status: 'queued' },
     ),
   ],
+};
+
+// ---- story (dev playground ?sample=story) -------------------------------------------------------
+
+const storyRun = (id: string, purpose: StoryRun['purpose']): StoryRun => ({
+  id,
+  purpose,
+  status: 'done',
+  attempt: 1,
+  provider: 'mock',
+  detail: 'balanced',
+  warnings: [],
+  createdAt: '2026-01-01T10:00:00.000Z',
+  startedAt: '2026-01-01T10:00:01.000Z',
+  completedAt: '2026-01-01T10:00:20.000Z',
+  activity: [],
+});
+
+const SAMPLE_CODE = [
+  "import { buildPrompt } from './prompt';",
+  "import { parseGraph } from './schema';",
+  '',
+  'export async function runAgent(task: Task, agent: Agent): Promise<GraphSpec> {',
+  '  const prompt = buildPrompt(task);',
+  '  const raw = await agent.run(prompt, { signal: task.signal });',
+  '  return parseGraph(raw);',
+  '}',
+].join('\n');
+
+/** Static file contents for the sample's code block (the playground has no server). */
+export const sampleStoryFiles: Record<string, FileContent> = {
+  'server:src/agents/runner.ts': {
+    folder: 'server',
+    path: 'src/agents/runner.ts',
+    absolutePath: '/demo/server/src/agents/runner.ts',
+    size: SAMPLE_CODE.length,
+    lineCount: SAMPLE_CODE.split('\n').length,
+    truncated: false,
+    binary: false,
+    language: 'typescript',
+    content: SAMPLE_CODE,
+  },
+};
+
+const SAMPLE_CHART = [
+  '<style>',
+  'body{padding:12px;font:13px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
+  'h3{margin:0 0 8px;font-size:13px;color:var(--cs-muted);font-weight:500}',
+  'rect{fill:var(--cs-accent)}.l{fill:var(--cs-fg)}.v{fill:var(--cs-muted)}',
+  '</style>',
+  '<h3>Time spent per step (illustrative)</h3>',
+  '<svg role="img" aria-label="Bar chart of time per step" viewBox="0 0 480 100" width="100%">',
+  '<text x="0" y="25" class="l">Build prompt</text><rect x="130" y="12" width="40" height="18" rx="4"/><text x="176" y="25" class="v">2%</text>',
+  '<text x="0" y="55" class="l">Agent run</text><rect x="130" y="42" width="300" height="18" rx="4"/><text x="436" y="55" class="v">95%</text>',
+  '<text x="0" y="85" class="l">Parse output</text><rect x="130" y="72" width="20" height="18" rx="4"/><text x="156" y="85" class="v">3%</text>',
+  '</svg>',
+].join('');
+
+const SAMPLE_STEPPER = [
+  '<style>',
+  'body{padding:12px;font:14px var(--cs-font);color:var(--cs-fg);background:var(--cs-bg)}',
+  '.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}',
+  '.box{padding:6px 10px;border:1px solid var(--cs-border);border-radius:var(--cs-radius);background:var(--cs-surface)}',
+  '.box.on{background:var(--cs-accent);color:var(--cs-accent-fg);border-color:var(--cs-accent)}',
+  'button{font:inherit;padding:4px 12px;border-radius:var(--cs-radius);border:1px solid var(--cs-border);background:var(--cs-surface-2);color:var(--cs-fg)}',
+  '</style>',
+  '<div class="row" id="boxes"></div>',
+  '<p id="caption" aria-live="polite"></p>',
+  '<button type="button" id="prev">Previous</button> <button type="button" id="next">Next</button>',
+  '<script>',
+  'var names=["Build the prompt","Run the agent","Parse the output","Show the diagram"];var i=0;',
+  'var boxes=document.getElementById("boxes");var cap=document.getElementById("caption");',
+  'names.forEach(function(n){var d=document.createElement("span");d.className="box";d.textContent=n;boxes.appendChild(d);});',
+  'function show(){var all=boxes.children;for(var k=0;k<all.length;k++){all[k].className=k===i?"box on":"box";}',
+  'cap.textContent="Step "+(i+1)+" of "+names.length+": "+names[i];}',
+  'document.getElementById("prev").onclick=function(){i=(i+names.length-1)%names.length;show();};',
+  'document.getElementById("next").onclick=function(){i=(i+1)%names.length;show();};',
+  'show();',
+  '</script>',
+].join('');
+
+const sampleChapter = (
+  id: string,
+  title: string,
+  goal: string,
+  extra: Partial<Chapter>,
+): Chapter => ({
+  id,
+  title,
+  goal,
+  why: 'Every later chapter builds on it',
+  kind: 'regular',
+  run: storyRun(`r-${id}`, 'story-chapter'),
+  version: 1,
+  explains: [],
+  calibrated: false,
+  followUps: [],
+  catchUps: [],
+  quizzes: [],
+  ...extra,
+});
+
+/** A static story with every block type (incl. a playground) for the dev playground and Pages demo. */
+export const sampleStory: StoryView = {
+  id: 's-demo',
+  profileId: 'default',
+  kind: 'code',
+  workspaceId: 'w1',
+  title: 'How a question becomes a diagram',
+  titleEdited: false,
+  question: 'How does Codesplainer turn my question into a diagram?',
+  createdAt: '2026-01-01T10:00:00.000Z',
+  updatedAt: '2026-01-01T10:05:00.000Z',
+  revision: 1,
+  provider: 'mock',
+  detail: 'balanced',
+  phase: 'reading',
+  calibration: { rounds: [], skipped: true },
+  outline: {
+    run: storyRun('r-outline', 'story-outline'),
+    title: 'How a question becomes a diagram',
+    summary: 'From the ask bar to the canvas in two short chapters.',
+  },
+  chapters: [
+    sampleChapter('ch1', 'The big picture', 'See the parts that answer a question', {
+      explains: [{ key: 'agent-runner', label: 'Agent runner' }],
+      content: {
+        summary: 'The server hands your question to a local coding agent and draws its answer.',
+        keyPoints: ['The agent reads your code, the app draws', 'Every box links back to code'],
+        suggestQuiz: false,
+        blocks: [
+          {
+            type: 'prose',
+            id: 'b1',
+            markdown:
+              'When you ask a question, the **web UI** sends it to the local server. The server builds a prompt, runs your coding agent over the workspace and turns its answer into a diagram.\n\n- The agent only *reads* your code.\n- Every box can be expanded into its own diagram.',
+          },
+          { type: 'diagram', id: 'b2', spec: architectureSpec },
+          {
+            type: 'code',
+            id: 'b3',
+            ref: { folder: 'server', path: 'src/agents/runner.ts', startLine: 4, endLine: 8 },
+            caption: 'The whole run in five lines',
+            highlight: [6],
+          },
+          {
+            type: 'snippet',
+            id: 'b4',
+            language: 'typescript',
+            code: 'const spec = await runAgent(task, agent);\nrender(spec); // draw it on the canvas',
+            caption: 'How a caller uses it',
+          },
+        ],
+      },
+      understoodAt: '2026-01-01T10:04:00.000Z',
+    }),
+    sampleChapter('ch2', 'Following one run', 'Step through a run from prompt to canvas', {
+      content: {
+        keyPoints: ['Almost all the time is spent in the agent'],
+        suggestQuiz: false,
+        blocks: [
+          { type: 'html', id: 'b5', title: 'Where the time goes', html: SAMPLE_CHART, height: 140 },
+          {
+            type: 'playground',
+            id: 'b6',
+            title: 'Step through a run',
+            html: SAMPLE_STEPPER,
+            instructions: 'Press Next and Previous to walk through the steps in order.',
+            height: 160,
+          },
+        ],
+      },
+    }),
+  ],
+  assumptions: [],
+  currentChapterId: 'ch2',
 };

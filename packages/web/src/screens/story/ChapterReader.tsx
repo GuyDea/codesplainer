@@ -1,11 +1,13 @@
 /**
  * One chapter. Without content the run state is the whole view (idle → Generate now, pending →
  * progress, failed → retry). With content the blocks are always shown and the run state is a
- * banner above them; chapter actions wait while a rewrite is pending.
+ * banner above them; chapter actions wait while a rewrite is pending. `readOnly` (dev playground)
+ * shows only the header, blocks and key points, with no server calls.
  */
 import { Play, RefreshCw, Wand2 } from 'lucide-react';
 import { hasContent, isRunPending, type Chapter, type StoryView } from '@codesplainer/shared';
 import { BlockList } from '../../story/blocks/BlockList';
+import type { ReadFile } from '../../story/blocks/CodeBlock';
 import {
   generateChapter,
   openCode,
@@ -21,7 +23,18 @@ import { RunBanner } from './RunBanner';
 import { RunProgress } from './RunProgress';
 import { RunState } from './RunState';
 
-export function ChapterReader({ story, chapter }: { story: StoryView; chapter: Chapter }) {
+export function ChapterReader({
+  story,
+  chapter,
+  readOnly = false,
+  readFile,
+}: {
+  story: StoryView;
+  chapter: Chapter;
+  readOnly?: boolean;
+  /** Code blocks read through this instead of the server (with `readOnly`). */
+  readFile?: ReadFile;
+}) {
   const index = story.chapters.findIndex((c) => c.id === chapter.id);
   const run = chapter.run;
   return (
@@ -29,13 +42,16 @@ export function ChapterReader({ story, chapter }: { story: StoryView; chapter: C
       <ChapterHeader chapter={chapter} index={index} total={story.chapters.length} />
       {hasContent(chapter) && chapter.content ? (
         <>
-          <RunBanner story={story} run={run} />
+          {readOnly ? null : <RunBanner story={story} run={run} />}
           <BlockList
             blocks={chapter.content.blocks}
             scope={{ kind: 'chapter', chapterId: chapter.id, version: chapter.version }}
             workspaceId={story.workspaceId}
-            onOpenRef={(ref) => void openCode(ref)}
-            onAsk={setAskDraft}
+            {...(readOnly
+              ? readFile
+                ? { readFile }
+                : {}
+              : { onOpenRef: (ref) => void openCode(ref), onAsk: setAskDraft })}
           />
           {chapter.content.keyPoints.length ? (
             <section
@@ -52,8 +68,12 @@ export function ChapterReader({ story, chapter }: { story: StoryView; chapter: C
               </ul>
             </section>
           ) : null}
-          <ChapterActions story={story} chapter={chapter} />
-          <FollowUpThread story={story} chapter={chapter} />
+          {readOnly ? null : (
+            <>
+              <ChapterActions story={story} chapter={chapter} />
+              <FollowUpThread story={story} chapter={chapter} />
+            </>
+          )}
         </>
       ) : run.status === 'idle' ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-5">

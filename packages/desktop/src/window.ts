@@ -1,19 +1,18 @@
 /**
  * The Codesplainer window and menu, shared by the desktop app (main.ts) and the CLI's app window
  * (cli-window.ts). The window only ever shows the app; other links open in the default browser.
+ * Sub-frames (sandboxed visualisations) can't navigate away from their srcdoc document, get no
+ * permissions, and non-proxied WebRTC UDP is disabled.
  */
 import { BrowserWindow, Menu, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron';
+import { isAllowedPermission, isAllowedSubframeNavigation, originOf } from './navigation';
 
 export const APP_NAME = 'Codesplainer';
 const REPO_URL = 'https://github.com/GuyDea/codesplainer';
 
-function originOf(url: string): string | undefined {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return undefined;
-  }
-}
+/** Origins of the app windows of this process (the permission handlers are session-wide). */
+const appOrigins = new Set<string>();
+let permissionsInstalled = false;
 
 function openExternal(url: string): void {
   if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url);
@@ -39,6 +38,23 @@ export function createAppWindow(url: string, options: { icon?: string } = {}): B
     },
   });
   const origin = originOf(url);
+  if (origin) appOrigins.add(origin);
+  if (!permissionsInstalled) {
+    permissionsInstalled = true;
+    const session = win.webContents.session;
+    session.setPermissionRequestHandler((_wc, _permission, callback, details) =>
+      callback(isAllowedPermission(details, appOrigins)),
+    );
+    session.setPermissionCheckHandler((_wc, _permission, _origin, details) =>
+      isAllowedPermission(details, appOrigins),
+    );
+  }
+  // Partial WebRTC mitigation: no direct UDP (host/STUN candidates) from any frame.
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  win.webContents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return;
+    if (!isAllowedSubframeNavigation(details.url)) details.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     openExternal(target);
     return { action: 'deny' };

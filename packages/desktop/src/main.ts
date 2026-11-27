@@ -16,6 +16,7 @@ import {
   type FolderPicker,
 } from '@codesplainer/server/start';
 import { applyLoginShellPath, stripAppImageEnv } from './shell-env';
+import { enableFeature } from './switches';
 import { APP_NAME, buildAppMenu, createAppWindow } from './window';
 
 const APP_ID = 'io.github.guydea.codesplainer';
@@ -148,6 +149,8 @@ async function main(): Promise<void> {
 }
 
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+// Sandboxed visualisation frames get their own process (no-op where it is the default).
+enableFeature(app.commandLine, 'IsolateSandboxedIframes');
 
 if (!app.requestSingleInstanceLock()) {
   // This app is already open: that instance comes to the front (second-instance) and this exits.

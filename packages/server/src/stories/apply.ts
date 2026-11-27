@@ -379,11 +379,8 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
     const id = where.kind === 'chapter' ? where.chapterId : '';
     const ch = chapterOf(story, id);
     const record = ch?.needsInput;
-    const afterQuestions =
-      !!ch &&
-      !!record &&
-      (!!record.answers || !!record.skipped) &&
-      ch.run.attempt === record.run.attempt + 1;
+    // Every later run of the chapter (retry, Explain differently/simpler) quotes the answers.
+    const afterQuestions = !!ch && !!record && (!!record.answers || !!record.skipped);
     return {
       purpose: 'story-chapter',
       chapterId: id,
@@ -429,6 +426,8 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
       return warnings;
     }
     if (!('blocks' in value)) return;
+    if (target.purpose === 'story-chapter' && target.afterQuestions && ch.needsInput)
+      ch.needsInput.interpretedAt ??= nowIso();
     const hadContent = ch.content !== undefined;
     const { content } = value.draft;
     ch.content = {

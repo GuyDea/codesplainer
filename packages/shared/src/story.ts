@@ -136,6 +136,11 @@ export const calibrationRoundSchema = z.object({
   answers: z.array(calibrationAnswerSchema).optional(),
   submittedAt: z.string().optional(),
   skipped: z.boolean().optional(),
+  /**
+   * Chapter rounds: set when a run after the answers finished with content, so its "Other"
+   * answers were handed over for interpretation (later runs still quote the answers).
+   */
+  interpretedAt: z.string().optional(),
 });
 export type CalibrationRound = z.infer<typeof calibrationRoundSchema>;
 

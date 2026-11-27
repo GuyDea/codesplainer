@@ -5,9 +5,11 @@
  */
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   chapterDisplayState,
+  classifyAssumption,
+  entriesByKey,
   type CalibrationRound,
   type KnowledgeView,
   type StoryChangeSet,
@@ -50,12 +52,21 @@ afterAll(async () => {
 type ErrorBody = { error: { code: string; message: string } };
 
 let profileCount = 0;
+let testProfiles: string[] = [];
 async function freshProfile(): Promise<string> {
   const res = await call<UserProfile>(server, 'POST', '/api/profiles', {
     name: `Learner ${++profileCount}`,
   });
-  return expectStatus(res, 201).id;
+  const id = expectStatus(res, 201).id;
+  testProfiles.push(id);
+  return id;
 }
+// The server allows 20 profiles: every test removes the ones it made.
+afterEach(async () => {
+  for (const id of testProfiles)
+    expectStatus(await call(server, 'DELETE', `/api/profiles/${id}`), 200);
+  testProfiles = [];
+});
 
 const url = (s: { id: string }, rest = '') => `/api/stories/${s.id}${rest}`;
 
@@ -656,6 +667,82 @@ describe('assumed knowledge', () => {
     const scoped = regen.assumptions.filter((a) => a.scope === regen.chapters[0]!.id);
     expect(scoped).toHaveLength(1);
     expect(scoped[0]).toMatchObject({ id: git.id, confirmedAt: expect.any(String) });
+  });
+
+  it('"Yes, I know this" on a conflict chip raises the entry to the assumed level (chip backed)', async () => {
+    const p = await freshProfile();
+    const s = await readyStory(p);
+    const git = chapterGit(s);
+    expect(git.level).not.toBe('none');
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/assumptions/${git.id}/correct`), {}, p),
+      200,
+    );
+    const corrected = await waitFor(() => entry(p, 'version-control'));
+    expect(corrected).toMatchObject({ level: 'none', status: 'confirmed' });
+    expect(classifyAssumption(git, entriesByKey((await knowledge(p)).entries))).toBe('conflict');
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/assumptions/${git.id}/confirm`), undefined, p),
+      200,
+    );
+    const confirmed = await waitFor(async () => {
+      const e = await entry(p, 'version-control');
+      return e?.level === git.level ? e : undefined;
+    });
+    expect(confirmed).toMatchObject({ level: git.level, status: 'confirmed' });
+    expect(confirmed!.evidence[0]).toMatchObject({ source: 'manual', level: git.level });
+    expect(classifyAssumption(git, entriesByKey((await knowledge(p)).entries))).toBe('backed');
+  });
+
+  it('"Yes, I know this" on an inferred entry below the assumed level confirms at the assumed level; a higher level is kept', async () => {
+    const p = await freshProfile();
+    const s = await readyStory(p);
+    const git = chapterGit(s);
+    // An inferred entry below the assumed level ("Assumed (not confirmed)").
+    await waitFor(() => entry(p, 'version-control'));
+    const store = server.ctx.stores.profiles.space(p)!.knowledge;
+    const file = store.get();
+    store.set({
+      ...file,
+      revision: file.revision + 1,
+      entries: file.entries.map((e) =>
+        e.key === 'version-control' ? { ...e, level: 'none', status: 'inferred' } : e,
+      ),
+    });
+    expect(classifyAssumption(git, entriesByKey((await knowledge(p)).entries))).toBe('inferred');
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/assumptions/${git.id}/confirm`), undefined, p),
+      200,
+    );
+    const confirmed = await waitFor(async () => {
+      const e = await entry(p, 'version-control');
+      return e?.status === 'confirmed' ? e : undefined;
+    });
+    expect(confirmed).toMatchObject({ level: git.level });
+    expect(classifyAssumption(git, entriesByKey((await knowledge(p)).entries))).toBe('backed');
+    // An entry above the assumed level keeps its level.
+    expectStatus(
+      await storyCall(
+        server,
+        'PATCH',
+        `/api/knowledge/entries/${confirmed!.id}`,
+        { level: 'expert' },
+        p,
+      ),
+      200,
+    );
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/assumptions/${git.id}/confirm`), undefined, p),
+      200,
+    );
+    await waitFor(async () => {
+      const e = await entry(p, 'version-control');
+      return e?.evidence[0]?.source === 'manual' && e.evidence[0].storyId === s.id ? e : undefined;
+    });
+    expect(await entry(p, 'version-control')).toMatchObject({
+      level: 'expert',
+      status: 'confirmed',
+    });
   });
 
   it('FR-67: mark as understood adds explained concepts as inferred "idea" entries', async () => {

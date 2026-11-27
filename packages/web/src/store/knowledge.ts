@@ -10,11 +10,18 @@ import { getState, setState } from './store';
 import { applyFetchedKnowledge } from './storyReducers';
 import { confirmAction, reportError, toast } from './ui';
 
+// Request order, not revision, decides which fetched view wins (a reset file restarts at 0).
+let requested = 0;
+let applied = 0;
+
 export async function loadKnowledge(): Promise<void> {
   const profileId = getState().profileId;
   if (!profileId) return;
+  const seq = ++requested;
   try {
     const view = await api.getKnowledge();
+    if (seq < applied) return;
+    applied = seq;
     setState((s) => applyFetchedKnowledge(s, profileId, view));
   } catch (err) {
     reportError(err, "Couldn't load your knowledge profile");

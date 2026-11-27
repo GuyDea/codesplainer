@@ -523,7 +523,7 @@ export class StoryService {
     else tx.enqueue(chapter.run, 'user');
   }
 
-  /** "Yes, I know this": confirm the concept in the profile (keeping its level). */
+  /** "Yes, I know this": confirm the concept in the profile, at least at the assumed level. */
   confirmAssumption(space: ProfileSpace, id: string, assumptionId: string): StoryChangeSet {
     const story = this.get(space, id);
     const a = this.assumption(story, assumptionId);

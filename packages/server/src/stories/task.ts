@@ -75,8 +75,11 @@ export function otherAnswersFor(story: Story, target: StoryTarget): OtherAnswer[
     const index = rounds.findLastIndex((r) => r.answers);
     const interpreted = rounds.slice(index + 1).some((r) => r.run.status === 'done');
     round = index >= 0 && !interpreted ? rounds[index] : undefined;
-  } else if (target.purpose === 'story-chapter' && target.afterQuestions)
-    round = story.chapters.find((c) => c.id === target.chapterId)?.needsInput;
+  } else if (target.purpose === 'story-chapter' && target.afterQuestions) {
+    // Every run after the answers until one of them finished with content (retries included).
+    const record = story.chapters.find((c) => c.id === target.chapterId)?.needsInput;
+    round = record?.interpretedAt ? undefined : record;
+  }
   if (!round?.answers) return [];
   return round.answers.flatMap((a) => {
     const q = round.questions.find((x) => x.id === a.questionId);

@@ -485,4 +485,86 @@ describe('warm-up and mid-story runs (fake provider)', () => {
       'Reply with status "content". Questions are not allowed now.',
     );
   });
+
+  it('mid-story: a retry after a failed post-answer run and a later rewrite still quote the answers; "Other" only until interpreted', async () => {
+    let failAfterAnswers = true;
+    claude.behaveStory(async (req) => {
+      const target = req.storyTask.target;
+      if (target.purpose !== 'story-chapter') return storyAnswer(req, 0, 'claude');
+      if (target.allowQuestions) {
+        const output = {
+          ...(storyOutput(req, 0) as object),
+          status: 'questions',
+          blocks: [],
+          // Not "Generics": the previous test confirmed it in this profile.
+          questions: [rawQuestion('a', 'Lifetimes')],
+        };
+        return {
+          output,
+          rawText: JSON.stringify(output),
+          session: { provider: 'claude', id: 'asked' },
+          warnings: [],
+        };
+      }
+      if (target.afterQuestions && failAfterAnswers) {
+        failAfterAnswers = false;
+        throw new AgentError('process', 'boom');
+      }
+      return storyAnswer(req, 0, 'claude');
+    });
+    const s = await newStory();
+    const asked = await waitForStory(server, s.id, (v) => !!v.chapters[0]?.needsInput);
+    const ch = asked.chapters[0]!;
+    const q = ch.needsInput!.questions[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/chapters/${ch.id}/calibration`, {
+        roundId: ch.needsInput!.id,
+        answers: [{ questionId: q.id, optionIds: [q.options[1]!.id], other: 'Only in Java' }],
+      }),
+      200,
+    );
+    const failed = await waitForStory(server, s.id, (v) => v.chapters[0]!.run.status === 'error');
+    expect(failed.chapters[0]!.needsInput!.interpretedAt).toBeUndefined();
+    expectStatus(
+      await storyCall(
+        server,
+        'POST',
+        `/api/stories/${s.id}/runs/${failed.chapters[0]!.run.id}/retry`,
+        {},
+      ),
+      200,
+    );
+    const written = await waitForStory(
+      server,
+      s.id,
+      (v) => !!v.chapters[0]!.content && v.chapters[0]!.run.status === 'done',
+    );
+    expect(written.chapters[0]!.needsInput!.interpretedAt).toEqual(expect.any(String));
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/chapters/${ch.id}/regenerate`, {
+        variant: 'different',
+      }),
+      200,
+    );
+    await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]!.version === 2 && v.chapters[0]!.run.status === 'done',
+    );
+    const runs = claude.storyRequests.filter(
+      (r) =>
+        r.storyTask.story.id === s.id &&
+        r.storyTask.target.purpose === 'story-chapter' &&
+        r.storyTask.target.chapterId === ch.id,
+    );
+    // asked, failed post-answer run, retry, rewrite
+    expect(runs).toHaveLength(4);
+    const [, first, retry, rewrite] = runs.map((r) => r.prompt.user);
+    for (const prompt of [first, retry, rewrite])
+      expect(prompt).toContain('You asked the learner these questions; here are the answers:');
+    expect(first).toContain('# Free-text answers to interpret');
+    expect(retry).toContain('# Free-text answers to interpret');
+    expect(rewrite).toContain('"idea, Other: Only in Java"');
+    expect(rewrite).not.toContain('# Free-text answers to interpret');
+  });
 });

@@ -154,10 +154,10 @@ describe('knowledge events', () => {
     expect(reduceStoryEvent(base(), event(1))!.effects).toEqual([{ type: 'knowledge-stale' }]);
   });
 
-  it('a fetched profile is applied unless it is older or of another profile; a switch clears it', () => {
+  it('a fetched profile of the active profile replaces the held one (also a lower revision after a file reset); a switch clears it', () => {
     let state = applyFetchedKnowledge(base(), 'default', view(5));
     expect(state.knowledge?.revision).toBe(5);
-    expect(applyFetchedKnowledge(state, 'default', view(4)).knowledge?.revision).toBe(5);
+    expect(applyFetchedKnowledge(state, 'default', view(0)).knowledge?.revision).toBe(0);
     expect(applyFetchedKnowledge(state, 'other', view(9)).knowledge?.revision).toBe(5);
     state = clearProfileData(state, 'other');
     expect(state.knowledge).toBeNull();

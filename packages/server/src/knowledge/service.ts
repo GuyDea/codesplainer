@@ -287,7 +287,11 @@ export class KnowledgeService {
     );
   }
 
-  /** "Yes, I know this": confirm the entry keeping its level (or create it at `level`). */
+  /**
+   * "Yes, I know this" on an assumption chip: confirm the concept at least at the assumed level
+   * (`max(entry.level, level)`), so the chip is backed afterwards. The Knowledge screen's Confirm
+   * keeps the entry's level (`update`).
+   */
   confirmConcept(
     space: ProfileSpace,
     story: Pick<Story, 'id' | 'title'>,
@@ -296,7 +300,8 @@ export class KnowledgeService {
   ): void {
     this.change(space, (d) => {
       const entry = d.find(conceptKey(concept.key));
-      d.upsertConfirmed(concept, entry?.level ?? level, 'manual', storyEvidence(story));
+      const at = entry && levelRank(entry.level) > levelRank(level) ? entry.level : level;
+      d.upsertConfirmed(concept, at, 'manual', storyEvidence(story));
     });
   }
 

@@ -199,13 +199,16 @@ export function clearProfileData(state: DataState, profileId: string | null): Da
   };
 }
 
-/** A fetched knowledge profile (ignored when older than the one held). */
+/**
+ * A fetched knowledge profile replaces the held one, even with a lower revision: revisions start
+ * again at 0 when `knowledge.json` was quarantined or replaced and the server restarted (the
+ * reconnect refetch brings the new file). `loadKnowledge` drops responses of superseded requests.
+ */
 export function applyFetchedKnowledge(
   state: DataState,
   profileId: string,
   view: KnowledgeView,
 ): DataState {
   if (state.profileId !== profileId) return state;
-  if (state.knowledge && view.revision < state.knowledge.revision) return state;
   return { ...state, knowledge: view };
 }

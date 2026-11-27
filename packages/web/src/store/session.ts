@@ -9,7 +9,7 @@ import {
   type ServerEvent,
 } from '@codesplainer/shared';
 import { api, errorMessage } from '../lib/api';
-import { connectEvents, type EventClient } from '../lib/events';
+import { connectEvents, eventsUrl, type EventClient } from '../lib/events';
 import { currentRoute, navigate, routes } from '../lib/router';
 import {
   loadActivity,
@@ -19,7 +19,9 @@ import {
   loadSettings,
   loadWorkspaces,
 } from './data';
+import { loadProfiles, recoverProfile, setEventsRestarter } from './profiles';
 import { reduceEvent, type EventEffect } from './reducers';
+import { loadStories, loadStory } from './stories';
 import { getState, setState } from './store';
 import type { AppState } from './types';
 import { setThemeLocal, toast } from './ui';
@@ -40,6 +42,12 @@ export function bootstrap(): Promise<void> {
       setState({ connection: 'offline', connectionError: errorMessage(err) });
       return;
     }
+    // The active profile first: story requests and the event stream are scoped to it.
+    try {
+      await loadProfiles();
+    } catch (err) {
+      setState({ loadError: errorMessage(err) });
+    }
     // Subscribe before fetching so nothing is missed; the reducers merge overlaps.
     startEvents();
     await loadCoreData();
@@ -51,7 +59,12 @@ export function bootstrap(): Promise<void> {
 
 /** Providers, settings and workspaces; records a load error (shown with a retry). */
 export async function loadCoreData(): Promise<void> {
-  const results = await Promise.allSettled([loadProviders(), loadSettings(), loadWorkspaces()]);
+  const results = await Promise.allSettled([
+    loadProviders(),
+    loadSettings(),
+    loadWorkspaces(),
+    loadStories(),
+  ]);
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   setState({ loadError: failed ? errorMessage(failed.reason) : null });
 }
@@ -59,6 +72,7 @@ export async function loadCoreData(): Promise<void> {
 export function startEvents(): void {
   if (events) return;
   events = connectEvents({
+    url: eventsUrl(getState().profileId),
     onEvent: handleServerEvent,
     onStateChange: (eventsState) => setState({ eventsState }),
     onReconnect: () => void refetchAll(),
@@ -69,6 +83,14 @@ export function stopEvents(): void {
   events?.close();
   events = null;
 }
+
+// Switching profiles reconnects with the new profile's stream and reloads its stories.
+setEventsRestarter(() => {
+  if (!events) return;
+  stopEvents();
+  startEvents();
+  void loadStories();
+});
 
 /** Try to reconnect right away (tab visible again, network back). */
 export function reconnectEventsNow(): void {
@@ -89,6 +111,7 @@ export async function refetchAll(): Promise<void> {
   if (s.conversationId) tasks.push(loadConversation(s.conversationId));
   if (s.conversationId && s.currentGraphId)
     tasks.push(loadActivity(s.conversationId, s.currentGraphId));
+  if (s.storyId) tasks.push(loadStory(s.storyId));
   await Promise.allSettled(tasks);
 }
 
@@ -137,6 +160,14 @@ function runEffect(effect: EventEffect, previous: AppState): void {
   const s = getState();
   const route = currentRoute();
   switch (effect.type) {
+    case 'story-stale':
+      if (s.storyId === effect.storyId) void loadStory(effect.storyId);
+      return;
+    case 'story-deleted':
+      return;
+    case 'profile-missing':
+      void recoverProfile();
+      return;
     case 'graph-finished': {
       const conversation = s.conversation;
       if (!conversation || conversation.id !== effect.conversationId) return;

@@ -11,7 +11,11 @@ import type {
   ProviderInfo,
   Settings,
   SettingsPatch,
+  StoryChangeSet,
+  StorySummary,
+  StoryView,
   Theme,
+  UserProfile,
   Workspace,
 } from '@codesplainer/shared';
 import type { AskScope } from '../panels/types';
@@ -48,6 +52,26 @@ export interface DataState {
   /** Live activity per graph id. */
   activity: Record<string, ActivityItem[]>;
   sync: SyncState;
+  /** Local user profiles (no password; see ProfilePicker). */
+  profiles: UserProfile[];
+  /** Server default for clients without a stored profile. */
+  profilesLastUsedId: string | null;
+  /** The active profile (sent with every request). */
+  profileId: string | null;
+  /** Story summaries of the active profile (all of them). */
+  storySummaries: StorySummary[];
+  storySummariesLoaded: boolean;
+  /** Story the user is looking at (requested id, may still be loading). */
+  storyId: string | null;
+  story: StoryView | null;
+  /** Change sets for `storyId` received before its first fetch completed. */
+  storyBuffer: StoryChangeSet[];
+  /** A revision gap was seen: refetch the story. */
+  storyStale: boolean;
+  /** The open story was deleted (screen shows a notice). */
+  storyDeleted: boolean;
+  /** Live activity per story run id. */
+  storyActivity: Record<string, ActivityItem[]>;
 }
 
 export type RightPanel =
@@ -91,7 +115,9 @@ export type DialogState =
   | { type: 'import'; file?: File }
   | { type: 'workspace-create'; initialFolders?: string[] }
   | { type: 'workspace-edit'; workspaceId: string }
-  | { type: 'raw-output'; conversationId: string; graphId: string; title: string };
+  | { type: 'raw-output'; conversationId: string; graphId: string; title: string }
+  | { type: 'story-raw-output'; storyId: string; runId: string; title: string }
+  | { type: 'profiles' };
 
 export interface ConfirmRequest {
   kind: 'confirm';
@@ -173,6 +199,10 @@ export interface UiState {
   dialog: DialogState | null;
   modal: ModalRequest | null;
   paletteOpen: boolean;
+  storyStatus: LoadStatus;
+  storyError: { message: string; status: number } | null;
+  /** Workspace ask bar mode (persisted per profile). */
+  askMode: 'diagram' | 'story';
 }
 
 export type AppState = DataState & UiState;

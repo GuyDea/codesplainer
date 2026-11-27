@@ -5,6 +5,9 @@
  *   #/w/:wid/c/:cid                 conversation (current diagram resolved by the screen)
  *   #/w/:wid/c/:cid/g/:gid          conversation showing one diagram
  *   ...?view=map                    conversation map instead of the diagram
+ *   #/s/:sid                        story (its current chapter)
+ *   #/s/:sid/ch/:chapterId          one chapter of a story
+ *   #/stories                       all stories of the active profile
  * Browser back/forward work because every push is a real hash change.
  */
 import { useMemo, useSyncExternalStore } from 'react';
@@ -21,6 +24,8 @@ export type Route =
       graphId?: string;
       view?: AppView;
     }
+  | { name: 'story'; storyId: string; chapterId?: string }
+  | { name: 'stories' }
   | { name: 'unknown'; hash: string };
 
 export type KnownRoute = Exclude<Route, { name: 'unknown' }>;
@@ -47,6 +52,13 @@ export function parseRoute(hash: string): Route {
   const query = new URLSearchParams(queryPart);
 
   if (seg.length === 0) return { name: 'home' };
+  if (seg[0] === 'stories' && seg.length === 1) return { name: 'stories' };
+  if (seg[0] === 's' && seg[1]) {
+    if (seg.length === 2) return { name: 'story', storyId: seg[1] };
+    if (seg.length === 4 && seg[2] === 'ch' && seg[3])
+      return { name: 'story', storyId: seg[1], chapterId: seg[3] };
+    return { name: 'unknown', hash };
+  }
   if (seg[0] !== 'w' || !seg[1]) return { name: 'unknown', hash };
   const workspaceId = seg[1];
   if (seg.length === 2) return { name: 'workspace', workspaceId };
@@ -77,6 +89,12 @@ export function formatRoute(route: KnownRoute): string {
       if (route.view === 'map') hash += '?view=map';
       return hash;
     }
+    case 'story':
+      return route.chapterId
+        ? `#/s/${enc(route.storyId)}/ch/${enc(route.chapterId)}`
+        : `#/s/${enc(route.storyId)}`;
+    case 'stories':
+      return '#/stories';
   }
 }
 
@@ -95,6 +113,12 @@ export const routes = {
     ...(graphId ? { graphId } : {}),
     ...(view === 'map' ? { view } : {}),
   }),
+  story: (storyId: string, chapterId?: string): KnownRoute => ({
+    name: 'story',
+    storyId,
+    ...(chapterId ? { chapterId } : {}),
+  }),
+  stories: (): KnownRoute => ({ name: 'stories' }),
 };
 
 function currentHash(): string {

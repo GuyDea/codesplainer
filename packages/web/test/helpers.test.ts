@@ -10,11 +10,14 @@ import {
   parentGraphId,
   queuePosition,
   resolveCurrentGraphId,
+  runProgress,
+  storyQueuePosition,
   siblingGraphId,
 } from '../src/store/selectors';
 import { cleanPath, describeCheck, parentDir } from '../src/dialogs/folderChecks';
 import { pathCrumbs } from '../src/dialogs/FolderBrowserDialog';
 import { conversation, graph } from './fixtures';
+import { chapter, run, storyView } from './story/fixtures';
 
 describe('format', () => {
   const now = Date.parse('2024-06-10T12:00:00.000Z');
@@ -195,5 +198,53 @@ describe('selectors', () => {
     ).toBe('mock');
     expect(queuePosition(conv, 'r2')).toBe(1);
     expect(queuePosition(conv, 'r1')).toBeUndefined();
+  });
+});
+
+describe('story selectors', () => {
+  it('storyQueuePosition orders user before prefetch, then by queuedAt', () => {
+    const story = storyView({
+      chapters: [
+        chapter({
+          run: run({
+            id: 'p',
+            status: 'queued',
+            priority: 'prefetch',
+            queuedAt: '2025-01-01T00:00:01Z',
+          }),
+        }),
+        chapter({
+          run: run({
+            id: 'u2',
+            status: 'queued',
+            priority: 'user',
+            queuedAt: '2025-01-01T00:00:03Z',
+          }),
+        }),
+        chapter({
+          run: run({
+            id: 'u1',
+            status: 'queued',
+            priority: 'user',
+            queuedAt: '2025-01-01T00:00:02Z',
+          }),
+        }),
+        chapter({ run: run({ id: 'r', status: 'running' }) }),
+      ],
+    });
+    expect(storyQueuePosition(story, 'u1')).toBe(1);
+    expect(storyQueuePosition(story, 'u2')).toBe(2);
+    expect(storyQueuePosition(story, 'p')).toBe(3);
+    expect(storyQueuePosition(story, 'r')).toBeUndefined();
+  });
+
+  it('runProgress measures the queue time from queuedAt', () => {
+    const r = run({
+      status: 'queued',
+      createdAt: '2025-01-01T00:00:00Z',
+      queuedAt: '2025-01-02T00:00:00Z',
+    });
+    expect(runProgress(r).createdAt).toBe('2025-01-02T00:00:00Z');
+    expect(runProgress(run({ createdAt: 'x' })).createdAt).toBe('x');
   });
 });

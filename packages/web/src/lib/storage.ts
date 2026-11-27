@@ -6,7 +6,13 @@ export const STORAGE_KEYS = {
   sidebar: 'codesplainer.sidebar',
   legend: 'codesplainer.legend',
   lastGraph: (conversationId: string) => `codesplainer.lastGraph.${conversationId}`,
+  /** The active profile of this browser. */
+  profile: 'codesplainer.profile',
 } as const;
+
+/** Per-profile keys (`codesplainer.<key>.p.<profileId>`) for story-related preferences. */
+export const profileKey = (key: string, profileId: string): string =>
+  `codesplainer.${key}.p.${profileId}`;
 
 function storage(): Storage | null {
   try {

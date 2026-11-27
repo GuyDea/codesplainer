@@ -2,12 +2,14 @@
  * Typed client for the local Codesplainer server (see packages/shared/src/api.ts for the contract).
  * - JSON in / JSON out, base path /api (proxied to the server by Vite in dev).
  * - Every non-GET request carries the CSRF guard header `x-codesplainer: 1`.
+ * - Every request (and download) carries the active profile (`x-codesplainer-profile`).
  * - Non-2xx responses become ApiRequestError(status, code, message).
  */
 import {
   apiErrorSchema,
   CLIENT_HEADER,
   CLIENT_HEADER_VALUE,
+  PROFILE_HEADER,
   type ActivityItem,
   type AskBody,
   type AskResponse,
@@ -26,11 +28,23 @@ import {
   type OpenInEditorBody,
   type ProviderId,
   type ProviderInfo,
+  type ProfilesResponse,
   type ProviderTestResponse,
   type RawOutputResponse,
+  type RegenerateBody,
   type RetryBody,
   type Settings,
   type SettingsPatch,
+  type StoriesResponse,
+  type StoryAskBody,
+  type StoryChangeSet,
+  type StoryKind,
+  type StoryRetryBody,
+  type StoryRunOptions,
+  type StoryView,
+  type UpdateStoryBody,
+  type UserProfile,
+  type CreateStoryBody,
   type UpdateConversationBody,
   type UpdateGraphBody,
   type UpdateWorkspaceBody,
@@ -125,6 +139,38 @@ export async function toApiError(res: Response): Promise<ApiRequestError> {
   return new ApiRequestError(res.status, code, message, details);
 }
 
+// ---- active profile --------------------------------------------------------------------------
+
+let activeProfile: string | null = null;
+let unknownProfileHandler: ((err: ApiRequestError) => void) | null = null;
+
+/** The profile sent with every request (null = none, e.g. before the profiles are loaded). */
+export function setActiveProfile(id: string | null): void {
+  activeProfile = id;
+}
+
+export function getActiveProfile(): string | null {
+  return activeProfile;
+}
+
+/** Called when the server says the active profile doesn't exist (deleted in another window). */
+export function onUnknownProfile(handler: ((err: ApiRequestError) => void) | null): void {
+  unknownProfileHandler = handler;
+}
+
+/** Headers of every request: the active profile, plus the client header on mutations. */
+export function baseHeaders(withClientHeader: boolean): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (withClientHeader) headers[CLIENT_HEADER] = CLIENT_HEADER_VALUE;
+  if (activeProfile) headers[PROFILE_HEADER] = activeProfile;
+  return headers;
+}
+
+function reportUnknownProfile(err: ApiRequestError): ApiRequestError {
+  if (err.code === 'unknown_profile') unknownProfileHandler?.(err);
+  return err;
+}
+
 export interface RequestOptions {
   query?: Query;
   body?: unknown;
@@ -137,10 +183,12 @@ export async function request<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    ...baseHeaders(method !== 'GET'),
+  };
   let body: string | undefined;
   if (method !== 'GET') {
-    headers[CLIENT_HEADER] = CLIENT_HEADER_VALUE;
     // Fastify rejects an empty body declared as JSON, and DELETE carries no body.
     const payload = options.body ?? (method === 'DELETE' ? undefined : {});
     if (payload !== undefined) {
@@ -160,7 +208,7 @@ export async function request<T>(
     if (isAbortError(err)) throw err;
     throw new ApiRequestError(0, 'network', NETWORK_ERROR_MESSAGE);
   }
-  if (!res.ok) throw await toApiError(res);
+  if (!res.ok) throw reportUnknownProfile(await toApiError(res));
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   if (!text) return undefined as T;
@@ -270,6 +318,51 @@ export const api = {
 
   // ---- import ----
   importData: (body: ImportBody) => request<ImportResponse>('POST', '/import', { body }),
+
+  // ---- profiles (local, no password) ----
+  listProfiles: () => request<ProfilesResponse>('GET', '/profiles'),
+  createProfile: (name: string) => request<UserProfile>('POST', '/profiles', { body: { name } }),
+  renameProfile: (id: string, name: string) =>
+    request<UserProfile>('PATCH', `/profiles/${seg(id)}`, { body: { name } }),
+  deleteProfile: (id: string) => request<{ ok: true }>('DELETE', `/profiles/${seg(id)}`),
+  activateProfile: (id: string) => request<{ ok: true }>('POST', `/profiles/${seg(id)}/activate`),
+
+  // ---- stories ----
+  listStories: (query: { workspaceId?: string; kind?: StoryKind } = {}) =>
+    request<StoriesResponse>('GET', '/stories', { query }),
+  createStory: (body: CreateStoryBody) => request<StoryView>('POST', '/stories', { body }),
+  getStory: (id: string, signal?: AbortSignal) =>
+    request<StoryView>('GET', `/stories/${seg(id)}`, { signal }),
+  updateStory: (id: string, body: UpdateStoryBody) =>
+    request<StoryChangeSet>('PATCH', `/stories/${seg(id)}`, { body }),
+  deleteStory: (id: string) => request<{ ok: true }>('DELETE', `/stories/${seg(id)}`),
+  storyExportUrl: (id: string) => apiUrl(`/stories/${seg(id)}/export`),
+  generateChapter: (id: string, chapterId: string, body: StoryRunOptions = {}) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/chapters/${seg(chapterId)}/generate`, {
+      body,
+    }),
+  regenerateChapter: (id: string, chapterId: string, body: RegenerateBody) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/chapters/${seg(chapterId)}/regenerate`, {
+      body,
+    }),
+  setUnderstood: (id: string, chapterId: string, understood: boolean) =>
+    request<StoryChangeSet>('PATCH', `/stories/${seg(id)}/chapters/${seg(chapterId)}`, {
+      body: { understood },
+    }),
+  askChapter: (id: string, chapterId: string, body: StoryAskBody) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/chapters/${seg(chapterId)}/ask`, {
+      body,
+    }),
+  deleteFollowUp: (id: string, followUpId: string) =>
+    request<StoryChangeSet>('DELETE', `/stories/${seg(id)}/followups/${seg(followUpId)}`),
+  cancelStoryRun: (id: string, runId: string) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/runs/${seg(runId)}/cancel`),
+  retryStoryRun: (id: string, runId: string, body: StoryRetryBody = {}) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/runs/${seg(runId)}/retry`, { body }),
+  getStoryRunActivity: (id: string, runId: string) =>
+    request<{ activity: ActivityItem[] }>('GET', `/stories/${seg(id)}/runs/${seg(runId)}/activity`),
+  getStoryRunRaw: (id: string, runId: string) =>
+    request<RawOutputResponse>('GET', `/stories/${seg(id)}/runs/${seg(runId)}/raw`),
 };
 
 export type Api = typeof api;
@@ -301,12 +394,12 @@ export function fileNameFromDisposition(header: string | null | undefined): stri
 export async function download(url: string, fallbackName: string): Promise<string> {
   let res: Response;
   try {
-    res = await fetch(url, { headers: { [CLIENT_HEADER]: CLIENT_HEADER_VALUE } });
+    res = await fetch(url, { headers: baseHeaders(true) });
   } catch (err) {
     if (isAbortError(err)) throw err;
     throw new ApiRequestError(0, 'network', NETWORK_ERROR_MESSAGE);
   }
-  if (!res.ok) throw await toApiError(res);
+  if (!res.ok) throw reportUnknownProfile(await toApiError(res));
   const blob = await res.blob();
   const name = fileNameFromDisposition(res.headers.get('content-disposition')) ?? fallbackName;
   saveBlob(blob, name);

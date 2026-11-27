@@ -1,0 +1,255 @@
+/**
+ * Story flows: load/open stories and run every user intent through the API. Mutation responses
+ * are change sets and go through the same revision rules as SSE events (idempotent). Flows never
+ * throw; errors become toasts.
+ */
+import {
+  exportFileName,
+  PROVIDER_RUN_OPTIONS,
+  summarizeStory,
+  type RegenerateBody,
+  type StoryChangeSet,
+  type StoryRetryBody,
+  type StoryRunOptions,
+  type StorySummary,
+} from '@codesplainer/shared';
+import { api, ApiRequestError, download, errorMessage } from '../lib/api';
+import { navigate, routes } from '../lib/router';
+import { effectiveAskChoice } from './selectors';
+import { getState, setState } from './store';
+import {
+  applyChangeSet,
+  applyFetchedStory,
+  applyFetchedStoryActivity,
+  upsertStorySummary,
+} from './storyReducers';
+import { confirmAction, openDialog, promptText, reportError, toast } from './ui';
+
+/** Provider / model / detail of the ask bar, as story run options. */
+export function storyRunChoice(): StoryRunOptions {
+  const s = getState();
+  const choice = effectiveAskChoice(s.askPrefs, s.settings, s.providers);
+  const options = PROVIDER_RUN_OPTIONS[choice.provider];
+  return {
+    provider: choice.provider,
+    ...(choice.model ? { model: choice.model } : {}),
+    detail: choice.detail,
+    ...(options.efforts.includes(choice.effort) ? { effort: choice.effort } : {}),
+    ...(options.fast ? { fast: choice.fast } : {}),
+  };
+}
+
+// ---- loading ---------------------------------------------------------------------------------
+
+export async function loadStories(): Promise<void> {
+  const profileId = getState().profileId;
+  if (!profileId) return;
+  try {
+    const { stories } = await api.listStories();
+    if (getState().profileId !== profileId) return;
+    setState((s) => {
+      let list = stories;
+      // Summaries from events that are newer than this snapshot win.
+      for (const local of s.storySummaries) list = upsertStorySummary(list, local);
+      return {
+        storySummaries: list.filter((x) => stories.some((y) => y.id === x.id)),
+        storySummariesLoaded: true,
+      };
+    });
+  } catch (err) {
+    reportError(err, "Couldn't load the stories");
+  }
+}
+
+export async function loadStory(id: string): Promise<void> {
+  try {
+    const view = await api.getStory(id);
+    setState((s) => ({ ...applyFetchedStory(s, view), storyStatus: 'ready', storyError: null }));
+  } catch (err) {
+    if (getState().storyId !== id) return;
+    const status = err instanceof ApiRequestError ? err.status : 0;
+    setState({ storyStatus: 'error', storyError: { message: errorMessage(err), status } });
+  }
+}
+
+/** Show a story: clear the previous one, buffer events until the fetch arrives. */
+export async function openStory(id: string): Promise<void> {
+  if (getState().storyId === id && getState().story) return;
+  setState({
+    storyId: id,
+    story: null,
+    storyBuffer: [],
+    storyStale: false,
+    storyDeleted: false,
+    storyActivity: {},
+    storyStatus: 'loading',
+    storyError: null,
+  });
+  await loadStory(id);
+}
+
+export function closeStory(): void {
+  setState({ storyId: null, story: null, storyBuffer: [], storyStatus: 'idle', storyError: null });
+}
+
+/** Apply a mutation response (a change set) to the open story. */
+export function applyStoryResponse(set: StoryChangeSet): void {
+  const { state, effects } = applyChangeSet(getState(), set);
+  if (state !== getState()) setState(state);
+  if (effects.some((e) => e.type === 'story-stale')) void loadStory(set.storyId);
+}
+
+export async function loadStoryActivity(storyId: string, runId: string): Promise<void> {
+  try {
+    const { activity } = await api.getStoryRunActivity(storyId, runId);
+    if (getState().storyId !== storyId) return;
+    setState((s) => applyFetchedStoryActivity(s, runId, activity));
+  } catch {
+    // Live events keep coming; a failed fetch is not worth a toast.
+  }
+}
+
+// ---- intents ----------------------------------------------------------------------------------
+
+async function mutate(
+  title: string,
+  call: () => Promise<StoryChangeSet>,
+): Promise<StoryChangeSet | null> {
+  try {
+    const set = await call();
+    applyStoryResponse(set);
+    return set;
+  } catch (err) {
+    reportError(err, title);
+    return null;
+  }
+}
+
+/** Create a code story in a workspace and open it. */
+export async function createStory(workspaceId: string, question: string): Promise<boolean> {
+  try {
+    const view = await api.createStory({ workspaceId, question, ...storyRunChoice() });
+    setState((s) => ({
+      storySummaries: upsertStorySummary(s.storySummaries, summarizeStory(view)),
+    }));
+    navigate(routes.story(view.id));
+    return true;
+  } catch (err) {
+    reportError(err, "Couldn't start the story");
+    return false;
+  }
+}
+
+export const setCurrentChapter = (storyId: string, chapterId: string) =>
+  mutate("Couldn't open the chapter", () =>
+    api.updateStory(storyId, { currentChapterId: chapterId }),
+  );
+
+export const generateChapter = (storyId: string, chapterId: string) =>
+  mutate("Couldn't start the chapter", () =>
+    api.generateChapter(storyId, chapterId, storyRunChoice()),
+  );
+
+export const setUnderstood = (storyId: string, chapterId: string, understood: boolean) =>
+  mutate("Couldn't update the chapter", () => api.setUnderstood(storyId, chapterId, understood));
+
+export const askChapter = (storyId: string, chapterId: string, question: string) =>
+  mutate("Couldn't ask the question", () =>
+    api.askChapter(storyId, chapterId, { question, ...storyRunChoice() }),
+  );
+
+export const regenerateChapter = (
+  storyId: string,
+  chapterId: string,
+  variant: RegenerateBody['variant'],
+) =>
+  mutate("Couldn't rewrite the chapter", () =>
+    api.regenerateChapter(storyId, chapterId, { variant }),
+  );
+
+export const retryStoryRun = (storyId: string, runId: string, body: StoryRetryBody = {}) =>
+  mutate("Couldn't retry", () => api.retryStoryRun(storyId, runId, body));
+
+export const cancelStoryRun = (storyId: string, runId: string) =>
+  mutate("Couldn't cancel", () => api.cancelStoryRun(storyId, runId));
+
+export const deleteFollowUp = (storyId: string, followUpId: string) =>
+  mutate("Couldn't delete the question", () => api.deleteFollowUp(storyId, followUpId));
+
+/** Outline retry: confirm when chapters with progress would be discarded. */
+export async function retryOutline(storyId: string): Promise<void> {
+  const story = getState().story;
+  if (!story || story.id !== storyId || !story.outline.run) return;
+  const chapters = story.chapters;
+  const needsConfirm = chapters.some((c) => c.content || c.followUps.length > 0 || c.understoodAt);
+  if (
+    needsConfirm &&
+    !(await confirmAction({
+      title: `Replace all ${chapters.length} chapters?`,
+      message: 'Their content, questions and progress are lost.',
+      confirmLabel: 'Replace',
+      danger: true,
+    }))
+  )
+    return;
+  await retryStoryRun(storyId, story.outline.run.id, {
+    ...(chapters.length ? { discardChapters: true } : {}),
+  });
+}
+
+export async function renameStory(storyId: string, title: string): Promise<void> {
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  await mutate("Couldn't rename the story", () => api.updateStory(storyId, { title: trimmed }));
+  setState((s) => ({
+    storySummaries: s.storySummaries.map((x) => (x.id === storyId ? { ...x, title: trimmed } : x)),
+  }));
+}
+
+export async function renameStoryFlow(story: Pick<StorySummary, 'id' | 'title'>): Promise<void> {
+  const title = await promptText({
+    title: 'Rename story',
+    label: 'Title',
+    initialValue: story.title,
+    submitLabel: 'Rename',
+    maxLength: 200,
+  });
+  if (title) await renameStory(story.id, title);
+}
+
+export async function exportStory(story: Pick<StorySummary, 'id' | 'title'>): Promise<void> {
+  try {
+    await download(api.storyExportUrl(story.id), exportFileName(story.title, 'story'));
+  } catch (err) {
+    reportError(err, "Couldn't export the story");
+  }
+}
+
+export async function deleteStoryFlow(
+  story: Pick<StorySummary, 'id' | 'title' | 'workspaceId'>,
+): Promise<boolean> {
+  const ok = await confirmAction({
+    title: `Delete “${story.title}”?`,
+    message: 'Its chapters, questions and progress are deleted. This cannot be undone.',
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await api.deleteStory(story.id);
+    setState((s) => ({ storySummaries: s.storySummaries.filter((x) => x.id !== story.id) }));
+    if (getState().storyId === story.id) {
+      closeStory();
+      navigate(story.workspaceId ? routes.workspace(story.workspaceId) : routes.stories());
+    }
+    toast({ title: 'Story deleted' });
+    return true;
+  } catch (err) {
+    reportError(err, "Couldn't delete the story");
+    return false;
+  }
+}
+
+export function showStoryRawOutput(storyId: string, runId: string, title: string): void {
+  openDialog({ type: 'story-raw-output', storyId, runId, title });
+}

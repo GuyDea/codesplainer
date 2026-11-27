@@ -80,6 +80,9 @@ export function initialUiState(): UiState {
     dialog: null,
     modal: null,
     paletteOpen: false,
+    storyStatus: 'idle',
+    storyError: null,
+    askMode: 'diagram',
   };
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerEvent } from '@codesplainer/shared';
-import { backoffDelay, connectEvents, parseServerEvent } from '../src/lib/events';
+import { backoffDelay, connectEvents, eventsUrl, parseServerEvent } from '../src/lib/events';
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -125,5 +125,13 @@ describe('connectEvents', () => {
     expect(backoffDelay(3, 1000, 30_000, () => 0.5)).toBe(8000);
     expect(backoffDelay(20, 1000, 30_000, () => 0.5)).toBe(30_000);
     expect(backoffDelay(0, 1000, 30_000, () => 1)).toBe(1200);
+  });
+});
+
+describe('eventsUrl', () => {
+  it('scopes the stream to a profile', () => {
+    expect(eventsUrl('alice')).toBe('/api/events?profile=alice');
+    expect(eventsUrl('a b')).toBe('/api/events?profile=a%20b');
+    expect(eventsUrl(null)).toBe('/api/events');
   });
 });

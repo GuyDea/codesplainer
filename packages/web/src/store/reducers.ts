@@ -23,6 +23,8 @@ import {
 } from '@codesplainer/shared';
 import type { DataState, SyncState } from './types';
 
+import { reduceStoryEvent, type StoryEffect } from './storyReducers';
+
 export const MAX_ACTIVITY_ITEMS = 1000;
 
 export const syncKey = {
@@ -55,6 +57,17 @@ export function initialDataState(): DataState {
     pendingGraphs: [],
     activity: {},
     sync: emptySync(),
+    profiles: [],
+    profilesLastUsedId: null,
+    profileId: null,
+    storySummaries: [],
+    storySummariesLoaded: false,
+    storyId: null,
+    story: null,
+    storyBuffer: [],
+    storyStale: false,
+    storyDeleted: false,
+    storyActivity: {},
   };
 }
 
@@ -270,6 +283,7 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch | nu
 // ---- events ----------------------------------------------------------------------------------
 
 export type EventEffect =
+  | StoryEffect
   | {
       type: 'graph-finished';
       conversationId: string;
@@ -454,8 +468,10 @@ export function reduceEvent(state: DataState, event: ServerEvent): ReduceResult 
         },
         effects: [],
       };
-    default:
-      return unchanged(state);
+    default: {
+      const story = reduceStoryEvent(state, event);
+      return story ?? unchanged(state);
+    }
   }
 }
 

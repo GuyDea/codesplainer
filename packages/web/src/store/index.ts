@@ -5,4 +5,6 @@ export * from './data';
 export * from './session';
 export * from './flows';
 export * from './selectors';
+export * from './stories';
+export * from './profiles';
 export { graphCanvasRef, conversationMapRef } from './bridges';

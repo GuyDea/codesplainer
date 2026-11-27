@@ -508,6 +508,10 @@ export async function openCode(
 
 function routeWorkspaceId(): string | null {
   const route = currentRoute();
+  if (route.name === 'story') {
+    const story = getState().story;
+    return story && story.id === route.storyId ? story.workspaceId : null;
+  }
   return route.name === 'workspace' || route.name === 'conversation' ? route.workspaceId : null;
 }
 

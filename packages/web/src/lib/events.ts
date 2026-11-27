@@ -59,6 +59,13 @@ export function parseServerEvent(sseType: string, data: string): ServerEvent | n
   return { ...(json as object), type: type as ServerEventType } as ServerEvent;
 }
 
+/** The events URL of a profile (story events are only delivered to their own profile). */
+export function eventsUrl(profileId: string | null | undefined): string {
+  return profileId
+    ? `${API_BASE}/events?profile=${encodeURIComponent(profileId)}`
+    : `${API_BASE}/events`;
+}
+
 export function connectEvents(options: EventClientOptions): EventClient {
   const url = options.url ?? `${API_BASE}/events`;
   const minDelay = options.minDelayMs ?? 1000;

@@ -37,6 +37,18 @@ describe('router', () => {
     });
   });
 
+  it('parses and formats story routes', () => {
+    expect(parseRoute('#/s/abc')).toEqual({ name: 'story', storyId: 'abc' });
+    expect(parseRoute('#/s/abc/ch/c1')).toEqual({ name: 'story', storyId: 'abc', chapterId: 'c1' });
+    expect(parseRoute('#/stories')).toEqual({ name: 'stories' });
+    expect(parseRoute('#/s/abc/x/c1').name).toBe('unknown');
+    expect(parseRoute('#/s').name).toBe('unknown');
+    expect(parseRoute('#/stories/x').name).toBe('unknown');
+    for (const r of [routes.story('a b'), routes.story('s', 'c/1'), routes.stories()])
+      expect(parseRoute(formatRoute(r))).toEqual(r);
+    expect(formatRoute(routes.story('s1', 'c2'))).toBe('#/s/s1/ch/c2');
+  });
+
   it('flags unknown routes', () => {
     for (const hash of [
       '#/x',

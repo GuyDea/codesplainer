@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLIENT_HEADER, CLIENT_HEADER_VALUE } from '@codesplainer/shared';
-import { api, ApiRequestError, apiUrl, download, fileNameFromDisposition } from '../src/lib/api';
+import { CLIENT_HEADER, CLIENT_HEADER_VALUE, PROFILE_HEADER } from '@codesplainer/shared';
+import {
+  api,
+  ApiRequestError,
+  apiUrl,
+  download,
+  fileNameFromDisposition,
+  onUnknownProfile,
+  setActiveProfile,
+} from '../src/lib/api';
 
 type FetchArgs = [input: string, init?: RequestInit];
 
@@ -145,5 +153,47 @@ describe('api client', () => {
 
     fetchMock.mockResolvedValue(jsonResponse({ error: { code: 'gone', message: 'Gone' } }, 410));
     await expect(download('/api/x', 'f')).rejects.toMatchObject({ status: 410, code: 'gone' });
+  });
+
+  it('sends the active profile on requests and downloads, and omits it without one', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    setActiveProfile('alice');
+    try {
+      fetchMock.mockImplementation(async () => jsonResponse({ stories: [] }));
+      await api.listStories();
+      expect(headersOf(fetchMock.mock.calls[0])[PROFILE_HEADER]).toBe('alice');
+      await api.createConversation({ workspaceId: 'w' });
+      expect(headersOf(fetchMock.mock.calls[1])[PROFILE_HEADER]).toBe('alice');
+      fetchMock.mockImplementation(async () => new Response('{}', { status: 200 }));
+      await download('/api/stories/s1/export', 'story.json');
+      expect(headersOf(fetchMock.mock.calls[2])[PROFILE_HEADER]).toBe('alice');
+      expect(headersOf(fetchMock.mock.calls[2])[CLIENT_HEADER]).toBe(CLIENT_HEADER_VALUE);
+    } finally {
+      setActiveProfile(null);
+    }
+    fetchMock.mockImplementation(async () => jsonResponse({ stories: [] }));
+    await api.listStories();
+    expect(PROFILE_HEADER in headersOf(fetchMock.mock.calls[3])).toBe(false);
+  });
+
+  it('reports unknown_profile errors once per failed request', async () => {
+    const handler = vi.fn();
+    onUnknownProfile(handler);
+    try {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ error: { code: 'unknown_profile', message: 'Unknown profile.' } }, 400),
+      );
+      await expect(api.listStories()).rejects.toMatchObject({ code: 'unknown_profile' });
+      expect(handler).toHaveBeenCalledOnce();
+      fetchMock.mockResolvedValue(
+        jsonResponse({ error: { code: 'invalid_request', message: 'x' } }, 400),
+      );
+      await expect(api.listStories()).rejects.toBeInstanceOf(ApiRequestError);
+      expect(handler).toHaveBeenCalledOnce();
+    } finally {
+      onUnknownProfile(null);
+    }
   });
 });

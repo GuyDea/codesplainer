@@ -4,6 +4,8 @@ Understand any codebase, one diagram at a time.
 
 Ask a question about your code and get a small diagram back, not a wall of text. Click any box to **Explain & expand** it into a deeper diagram, and keep going down to functions and line ranges. Every conversation is a tree of diagrams, and you can always see where you are: in the outline, the breadcrumbs, and the conversation map.
 
+Or switch the ask bar to **Story**: Codesplainer explains code with small diagrams, and walks you through a topic step by step in Story mode, one chapter at a time, with diagrams, code, small visualisations and interactive playgrounds.
+
 The answers come from AI coding agents already installed on your machine (Kiro CLI, Claude Code, Codex or any [ACP](https://agentclientprotocol.com) agent). They read your code locally, read-only. Codesplainer itself runs on `127.0.0.1` and has no accounts or telemetry.
 
 [Download the desktop app](https://guydea.github.io/codesplainer/#download) for macOS, Windows or Linux, or [try the demo](https://guydea.github.io/codesplainer/demo/?sample=flow) in your browser.
@@ -32,7 +34,14 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Session reuse.** For Claude Code and Codex, expansions and follow-ups fork the parent diagram's agent session, so the agent doesn't re-read what it already knows.
 - **Keyboard first.** Command palette (`Ctrl/⌘ K`), shortcuts for every main action, and light/dark theme.
 - **Desktop app or browser.** Install the app for macOS, Windows or Linux, or run Codesplainer with `npx codesplainer` (or from source) and use it in your browser. Both use the same settings and conversations.
-- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent.
+- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type.
+- **Story mode.** Ask "explain this to me step by step" and get a story:
+  - an outline of 3–10 chapters, each with a goal and why it matters, shown as a progress rail;
+  - chapters mix text, diagrams, live excerpts of your code, illustrative snippets, small HTML visualisations and interactive playgrounds;
+  - visualisations and playgrounds run in a sandboxed frame (see [Security model](#security-model)), with **Show source**, **Stop** and **Reload** outside the frame;
+  - chapters are written when you get to them (the next one is prepared in the background); mark one as understood to move on, or ask questions about it, and the answers stay with the chapter;
+  - **Explain differently** and **Explain more simply** rewrite a chapter; stories export as `*.codesplainer-story.json` and are part of workspace bundles.
+- **Local profiles.** Several people can use one app: each profile has its own stories and progress (see [Profiles](#profiles)). Profiles have no password.
 
 ## Quick start
 
@@ -83,6 +92,7 @@ npm run check          # typecheck + lint + all tests
 npm run desktop        # build the UI and open it in the desktop app (downloads Electron the first time)
 npm run dist:desktop   # installers for this OS, in packages/desktop/release/
 npm run build:pages    # the GitHub Pages site, in site-dist/
+npm run build && node scripts/verify-story.mjs   # story mode in Chromium + WebKit (installs Playwright into a temp folder)
 ```
 
 Troubleshooting:
@@ -91,7 +101,7 @@ Troubleshooting:
 - **Out of file watchers** (`EMFILE: too many open files, watch`): `npm run dev` detects this and falls back to polling (file changes are then noticed a moment later). To fix it permanently on Linux, raise the limit: `echo fs.inotify.max_user_instances=512 | sudo tee /etc/sysctl.d/60-inotify.conf && sudo sysctl --system`.
 - **"… is already running … with the data directory ~/.codesplainer"**: another Codesplainer (the desktop app, `npm start` or `npm run dev`) uses that data directory. Use that one, stop it, or give this one its own directory with `--data-dir <dir>` (or `CODESPLAINER_HOME`).
 
-The diagram components have a playground with sample diagrams in both themes: run the web dev server and open `/playground.html`. The [live demo](https://guydea.github.io/codesplainer/demo/?sample=flow) on the download page is the same playground, without the developer controls.
+The diagram components have a playground with sample diagrams in both themes: run the web dev server and open `/playground.html` (`?sample=story` shows a sample story with every block type, including a sandboxed playground). The [live demo](https://guydea.github.io/codesplainer/demo/?sample=flow) on the download page is the same playground, without the developer controls.
 
 ## Agents
 
@@ -105,7 +115,7 @@ Codesplainer finds the CLIs on your `PATH`, and also the binaries bundled with t
 | **Custom ACP agent** | Any agent that speaks the Agent Client Protocol over stdio, e.g. `opencode acp`. | Only read/search tool permissions are granted, plus shell if you allow it. |
 | **Demo (offline)** | No AI: builds diagrams from folders, imports and symbols. | Useful for trying the UI. |
 
-**Codex on Linux:** if its bubblewrap sandbox can't start on your host, Codex shows as unavailable and says why. The **Run without sandbox** switch makes it usable, but then Codex is only *told* to stay read-only; nothing enforces it.
+**Codex on Linux:** if its bubblewrap sandbox can't start on your host, Codex shows as unavailable and says why. The **Run without sandbox** switch makes it usable, but then Codex is only *told* to stay read-only; nothing enforces it. This applies to stories too, so a prompt injection in the repository could make it write files or use the network.
 
 ## How it works
 
@@ -135,6 +145,23 @@ flowchart LR
 
    If the answer is invalid, the agent gets one repair round. Progress streams to the UI over Server-Sent Events.
 
+Stories use the same agents and the same pipeline, in steps:
+
+1. **Outline.** The agent reads the code and answers with 3–10 chapters (title, goal, why it matters, the concepts each chapter assumes and explains).
+2. **Chapters on demand.** A chapter is written when you open it. The next chapter is prepared in the background with a lower priority. For Claude Code and Codex, chapters fork the outline's agent session and follow-ups fork their chapter's, so the agent doesn't re-read the code. Follow-up questions and "explain differently/simpler" are runs of their own, quoting the chapter and its earlier questions.
+3. **Normalize and verify.** Each answer is clipped to the block limits (at most 10 blocks per chapter, 2 visualisations or playgrounds, 64 KiB of HTML each), agent HTML is cleaned (`<meta http-equiv>`, `<base>` and `<link>` removed), and code blocks and diagram refs are checked against your workspace like diagram refs are. Invalid answers get one repair round.
+
+Diagrams and story runs share one job queue and its concurrency limit. Waiting requests you made start before background work (the prepared next chapter).
+
+Storage (`~/.codesplainer` or `CODESPLAINER_HOME`; directories `0700`, files `0600`):
+
+```
+settings.json, workspaces.json, conversations/, runs/   shared by all profiles (unchanged)
+profiles.json                                           the local profiles
+profiles/<profileId>/stories/<storyId>.json             one file per story
+profiles/<profileId>/runs/<runId>.txt                   raw agent answers of story runs
+```
+
 The desktop app is the same server and UI in one program: the server runs in Electron's main process and the UI in an app window.
 
 ## Security model
@@ -150,25 +177,59 @@ The server is meant for your machine only:
 
 There is no authentication, so don't expose the port to a network.
 
+### Profiles
+
+Profiles keep learning progress apart. They have no password: anyone using this computer can switch to any profile.
+
+- **Per profile:** stories (with their progress and follow-up questions), the raw agent answers of story runs, and story-related UI preferences (for example whether the ask bar starts in Story mode).
+- **Shared:** workspaces, conversations and settings (agents, theme, concurrency). Deleting a workspace deletes its stories in every profile.
+- The first start creates a profile named "Default". Each browser (and the desktop window) remembers its active profile and sends it with every story request; the server answers "not found" for another profile's story, and live updates of stories only go to the same profile.
+- Profiles are a convenience, not a security boundary: anyone at the machine can switch profiles or read the data directory, and there is no way to make a profile private.
+
+### Story visualisations and playgrounds
+
+Agent-written HTML (visualisations and playgrounds) is the one place where the app runs code it didn't ship. It is contained like this:
+
+- **Sandboxed frame.** It is rendered only in an `<iframe sandbox="allow-scripts" srcdoc=…>` (no `allow-same-origin`, so the frame has an opaque origin: no access to the app's page, storage, cookies or API), with `referrerpolicy="no-referrer"` and a permissions policy that sets every powerful feature (camera, microphone, clipboard, fullscreen, payment, storage access, …) to `'none'`. A lint rule and a test make sure no other component renders HTML.
+- **No network from the frame.** The frame document starts with its own Content Security Policy, `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'`, so fetch, XHR, beacons, WebSockets, workers, remote images, fonts and forms are blocked. `<meta http-equiv>`, `<base>` and `<link>` tags are removed from agent HTML, also on import.
+- **Navigation guard.** The app page sets `frame-src 'none'`, so a frame can't load another page; a frame that tries to navigate anyway is replaced by "This playground tried to navigate and was stopped." In the desktop app, sub-frame navigations other than `about:srcdoc`/`about:blank` are cancelled, every permission request from a sub-frame is denied, and sandboxed frames run in their own process.
+- **Messages.** The frame can only tell the app its height and that Escape was pressed (which moves focus to the frame's Stop button). Messages are accepted only from that frame, with a per-frame random token, a strict schema and a rate limit; the app never runs or renders anything a frame sends.
+- **Playgrounds run automatically**, with **Show source**, **Stop** and **Reload** outside the frame. Imported stories are sandboxed the same way.
+- **Browser storage and dialogs are stand-ins.** Inside a frame, `localStorage` and `sessionStorage` are in-memory and disappear with the frame, `document.cookie` is always empty, and `alert`/`confirm`/`prompt` do nothing.
+
+What this doesn't prevent:
+
+- A playground can still open WebRTC connections or trigger DNS lookups (for example through a nested blank frame), which CSP cannot block. A playground written by a prompt-injected agent could leak data that way.
+- The desktop app disables non-proxied WebRTC UDP; browsers have no equivalent setting.
+- A hostile playground can be a nuisance inside its box: add browser history entries (so Back first steps through them), trap the keyboard focus (a click outside the frame or on Stop always works), or put text on the clipboard after a click. None of this reaches app data.
+- In browsers that don't run sandboxed frames in their own process, a busy loop in a playground slows the tab until you press Stop.
+- The sandbox and the navigation guard were verified automatically with `scripts/verify-story.mjs` in Chromium 140 and WebKit 26 (Playwright 1.55.0, WebKitGTK on Linux as the stand-in for Safari). Firefox, the desktop app (Electron) and Safari on macOS haven't been checked yet. A browser that doesn't apply the app's `frame-src` to a navigation started by the frame could let one request out before the frame is replaced.
+- **Codex "Run without sandbox"** (see [Agents](#agents)) applies to stories too, so a prompt injection in the repository could make it write files or use the network.
+
 ## Project layout
 
 ```
 packages/
   shared/   zod schemas + types = the contract (diagrams, conversations, API, events, settings),
-            diagram normalizer, conversation-tree helpers, Mermaid/Markdown export
+            diagram normalizer, conversation-tree helpers, Mermaid/Markdown export;
+            story*.ts (stories, blocks, limits, normalizer), profiles.ts, sandbox.ts (frame messages)
   server/   Fastify app
     src/agents/   providers (kiro, claude, codex, acp, mock), prompts, output schema, ACP client
     src/jobs/     queue + generation service     src/fs/  scanning, safe file access, refs
     src/routes/   HTTP API (see shared/src/api.ts) src/storage/  atomic JSON files
     src/start.ts  embedded start (desktop app)   src/instance.ts  one server per data directory
+    src/stories/  story run engine, task builder, verification   src/profiles/  local profiles
+    src/agents/story-prompt.ts, story-schema.ts   story prompts and output schemas
   web/      React UI
     src/graph/    diagram canvas, sequence view, conversation map, thumbnails (React Flow + ELK)
     src/panels/   outline, breadcrumbs, inspectors, code viewer, file explorer, ask bar, progress
+    src/story/    block renderers, markdown subset, sandbox/ (the only place agent HTML renders)
     src/app, src/screens, src/dialogs, src/store (zustand), src/lib (API client, SSE, router)
   desktop/  Electron app: server in the main process, UI in a sandboxed window, login-shell PATH;
             installers configured in electron-builder.yml
 site/       GitHub Pages download page (scripts/build-pages.mjs adds the playground as the demo)
-scripts/    dev runner, doctor (environment checks), Pages build
+scripts/    dev runner, doctor (environment checks), Pages build,
+            verify-story.mjs (story mode in real browsers: sandbox gate, hostile playgrounds)
 .github/workflows/   ci.yml (check + builds), release.yml (installers → draft release), pages.yml
 ```
 
@@ -181,6 +242,12 @@ scripts/    dev runner, doctor (environment checks), Pages build
 - **New box or edge kind:**
   1. Add it to `packages/shared/src/kinds.ts`, with a hint; the agents see it in the prompt.
   2. Give it an icon and color in `packages/web/src/graph/visuals.ts`.
+- **New story block type:**
+  1. Add its zod schema to `blockSchema` and `BLOCK_TYPES` in `packages/shared/src/story-blocks.ts` (with limits in `story-limits.ts`).
+  2. Accept it in the normalizer (`packages/shared/src/story-normalize.ts`) and in the agent output schema (`BLOCK_SCHEMA` in `packages/server/src/agents/story-schema.ts`), and describe it in `agents/story-prompt.ts`.
+  3. Verify any code references in `packages/server/src/stories/verify.ts`, and remap them on import in `services/copy-story.ts`.
+  4. Render it in `packages/web/src/story/blocks/` and add it to `BlockList.tsx`. Agent HTML must go through `story/sandbox/SandboxFrame.tsx`.
+  5. Let the Demo provider write one (`packages/server/src/agents/providers/mock-story.ts`) and add it to the dev playground's `sampleStory` (`packages/web/src/graph/dev/samples.ts`).
 - **Prompt tuning:** everything the agent is told lives in `packages/server/src/agents/prompt.ts`. The answer's shape is in `agents/schema.ts`.
 - **API:** every endpoint is listed in `packages/shared/src/api.ts`, with zod schemas for the request bodies. The server validates requests with those schemas and the web client uses their types.
 
@@ -232,3 +299,13 @@ npm run publish:npm                # or: npm run publish:npm -- --dry-run
 | `Ctrl/⌘ B` | Toggle sidebar |
 | `Esc` | Close panel / clear selection |
 | `?` | All shortcuts |
+
+On the story screen:
+
+| Key | Action |
+|---|---|
+| `[` / `]` | Previous / next chapter |
+| `G` | Mark the chapter as understood and go on |
+| `/` | Ask about this chapter |
+| `Esc` | Close the code panel / leave the input; inside a playground, move focus to its Stop button |
+| `Ctrl/⌘ B` | Toggle the chapter list |

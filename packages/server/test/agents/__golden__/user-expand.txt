@@ -1,0 +1,41 @@
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+Overview:
+- demo: 3 files; TypeScript 2; manifests: package.json
+Tree (generated and ignored files omitted):
+demo/
+  package.json
+  src/
+    app.ts
+    db/
+      store.ts
+
+# Conversation so far (root → parent)
+1. Question "How is this project organized?" → "Demo overview" (architecture, 4 boxes)
+Keep this altitude chain: the new diagram continues from the last step.
+
+# Parent diagram
+Diagram: "Demo overview" (architecture)
+Summary: App uses the store and a logger.
+Boxes (id | label | kind | detail | code):
+- app | app.ts | file | Entry point | demo:src/app.ts
+- db | db/ | module | Persistence | demo:src/db
+- lib | lib/ | module |  | demo:lib
+- user | User | actor |  | -
+Arrows:
+- user → app: runs (call)
+- app → db: saves (write)
+- app → lib: logs (call)
+
+# Task: explain & expand one box of the parent diagram
+Box: "db/" (id db, module): Persistence
+Code: demo:src/db
+Incoming: app.ts (saves)
+Diagram ONLY the inside of this box, one level deeper than the parent (a folder → its parts; a file → its functions; a function → its steps with line ranges). Reuse the parent's names. Show at most 2 boundary boxes (kind external or actor, expandable false) for its most important neighbours. Start by reading the box's code.
+
+# Answer rules
+- Size: 4-9 boxes ("balanced" detail); never more than 9, fewer when the subject is small.
+- Answer language: the language of the user's question "How is this project organized?".
+- Ref folders: demo.
+Reply with ONLY the JSON object.

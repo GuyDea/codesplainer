@@ -1,0 +1,22 @@
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+Overview:
+- demo: 3 files; TypeScript 2; manifests: package.json
+Tree (generated and ignored files omitted):
+demo/
+  package.json
+  src/
+    app.ts
+    db/
+      store.ts
+
+# Task
+Answer this question about the workspace with one diagram: "How does saving work?"
+Pick the altitude that fits the question and the codebase. The workspace has about 3 files in 1 folder(s).
+
+# Answer rules
+- Size: 4-9 boxes ("balanced" detail); never more than 9, fewer when the subject is small.
+- Answer language: the language of the user's question "How does saving work?".
+- Ref folders: demo.
+Reply with ONLY the JSON object.

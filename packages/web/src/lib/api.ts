@@ -42,6 +42,8 @@ import {
   type Settings,
   type SettingsPatch,
   type StoriesResponse,
+  type CreateQuizBody,
+  type QuizAnswer,
   type StoryAskBody,
   type StoryChangeSet,
   type StoryKind,
@@ -404,6 +406,29 @@ export const api = {
     request<StoryChangeSet>('POST', `/stories/${seg(id)}/assumptions/${seg(assumptionId)}/confirm`),
   deleteCatchUp: (id: string, catchUpId: string) =>
     request<StoryChangeSet>('DELETE', `/stories/${seg(id)}/catchups/${seg(catchUpId)}`),
+
+  // ---- control questions ----
+  createQuiz: (id: string, chapterId: string, body: CreateQuizBody = {}) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/chapters/${seg(chapterId)}/quizzes`, {
+      body,
+    }),
+  answerQuestion: (id: string, quizId: string, questionId: string, answer: QuizAnswer) =>
+    request<StoryChangeSet>(
+      'POST',
+      `/stories/${seg(id)}/quizzes/${seg(quizId)}/questions/${seg(questionId)}/answer`,
+      { body: { answer } },
+    ),
+  revealQuestion: (id: string, quizId: string, questionId: string) =>
+    request<StoryChangeSet>(
+      'POST',
+      `/stories/${seg(id)}/quizzes/${seg(quizId)}/questions/${seg(questionId)}/reveal`,
+    ),
+  reexplainQuestion: (id: string, quizId: string, questionId: string, body: StoryRunOptions = {}) =>
+    request<StoryChangeSet>(
+      'POST',
+      `/stories/${seg(id)}/quizzes/${seg(quizId)}/questions/${seg(questionId)}/reexplain`,
+      { body },
+    ),
 
   // ---- knowledge profile (of the active profile) ----
   getKnowledge: () => request<KnowledgeView>('GET', '/knowledge'),

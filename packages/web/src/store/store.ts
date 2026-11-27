@@ -85,6 +85,7 @@ export function initialUiState(): UiState {
     askMode: 'diagram',
     skipWarmUp: false,
     calibrationCursor: {},
+    quizDrafts: {},
   };
 }
 

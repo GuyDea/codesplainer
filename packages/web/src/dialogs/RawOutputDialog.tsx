@@ -10,11 +10,13 @@ type Props = (
   | { story: { storyId: string; runId: string }; conversationId?: undefined; graphId?: undefined }
 ) & {
   title: string;
+  /** Shown above the text (quiz runs: "This may contain the answers the agent intended."). */
+  note?: string;
   onClose: () => void;
 };
 
 /** The last raw agent answer of a diagram or story run (kept for failed / repaired runs). */
-export function RawOutputDialog({ conversationId, graphId, story, title, onClose }: Props) {
+export function RawOutputDialog({ conversationId, graphId, story, title, note, onClose }: Props) {
   const storyId = story?.storyId;
   const runId = story?.runId;
   const [state, setState] = useState<{
@@ -80,9 +82,14 @@ export function RawOutputDialog({ conversationId, graphId, story, title, onClose
       ) : state.error ? (
         <p className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{state.error}</p>
       ) : state.text ? (
-        <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-fg">
-          {state.text}
-        </pre>
+        <>
+          {note ? (
+            <p className="mb-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">{note}</p>
+          ) : null}
+          <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-fg">
+            {state.text}
+          </pre>
+        </>
       ) : (
         <EmptyState
           icon={FileQuestion}

@@ -9,10 +9,12 @@ import '../../styles.css';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BookOpen, Download, Map as MapIcon, Moon, Sun } from 'lucide-react';
-import type { CodeRef, GraphDirection, GraphSpec } from '@codesplainer/shared';
+import { quizView, type CodeRef, type GraphDirection, type GraphSpec } from '@codesplainer/shared';
 import { ChapterReader } from '../../screens/story/ChapterReader';
 import type { ReadFile } from '../../story/blocks/CodeBlock';
-import { setResolvedTheme } from '../../store';
+import { setQuizDraft, setResolvedTheme } from '../../store';
+import type { QuizActions } from '../../story/quiz/QuizQuestionCard';
+import { answerSample, revealSample, sampleQuizzes } from './sampleQuiz';
 import { Button, IconButton } from '../../ui';
 import {
   ConversationMap,
@@ -109,6 +111,8 @@ function Playground() {
   const [current, setCurrent] = useState<string>('g2');
   const [query, setQuery] = useState('');
   const [log, setLog] = useState<string[]>([]);
+  // The sample's quizzes are graded locally (the second chapter shows them).
+  const [quizzes, setQuizzes] = useState(sampleQuizzes);
   const [image, setImage] = useState<string | null>(null);
   const canvas = useRef<GraphCanvasHandle>(null);
   const map = useRef<ConversationMapHandle>(null);
@@ -280,15 +284,40 @@ function Playground() {
           </>
         ) : sample === 'story' ? (
           <div className="h-full overflow-y-auto" data-testid="sample-story">
-            {sampleStory.chapters.map((chapter) => (
-              <ChapterReader
-                key={chapter.id}
-                story={sampleStory}
-                chapter={chapter}
-                readOnly
-                readFile={readSampleFile}
-              />
-            ))}
+            {sampleStory.chapters.map((chapter, i) => {
+              const last = i === sampleStory.chapters.length - 1;
+              const shown = last
+                ? {
+                    ...chapter,
+                    quizzes: quizzes.map((q) => quizView(q, { version: chapter.version, quizzes })),
+                  }
+                : chapter;
+              const actions: QuizActions = {
+                answer: (quizId, questionId, answer) => {
+                  setQuizzes((qs) => answerSample(qs, quizId, questionId, answer));
+                  push(`answer ${quizId}/${questionId}`);
+                },
+                reveal: (quizId, questionId) => {
+                  setQuizzes((qs) => revealSample(qs, quizId, questionId));
+                  push(`reveal ${quizId}/${questionId}`);
+                },
+                reexplain: (quizId, questionId) => push(`re-explain ${quizId}/${questionId}`),
+                another: (quizId, questionId) => push(`try another ${quizId}/${questionId}`),
+                cancel: (runId) => push(`cancel ${runId}`),
+                retry: (runId) => push(`retry ${runId}`),
+                setDraft: setQuizDraft,
+              };
+              return (
+                <ChapterReader
+                  key={chapter.id}
+                  story={sampleStory}
+                  chapter={shown}
+                  readOnly
+                  readFile={readSampleFile}
+                  {...(last ? { quizActions: actions } : {})}
+                />
+              );
+            })}
           </div>
         ) : (
           <ConversationMap

@@ -772,6 +772,21 @@ export function releasableAttempts(
   return out;
 }
 
+/**
+ * The client side of the raw-output gate (over views, which have no keys): a quiz or grading run
+ * is locked while a question it could give away is open or its concept is still hidden. The
+ * server's `rawAccess` decides; this only hides the button.
+ */
+export function viewRawLocked(quiz: QuizView, questionId?: string): boolean {
+  const locked = (q: QuizQuestionView) =>
+    !isQuestionClosed(q) || q.concept.key === HIDDEN_CONCEPT.key;
+  if (questionId !== undefined) {
+    const q = quiz.questions.find((x) => x.id === questionId);
+    return q ? locked(q) : false;
+  }
+  return quiz.questions.some(locked) || (quiz.origin === 'another' && !quiz.focus);
+}
+
 /** Does this quiz verify the chapter (FR-92)? */
 export function isQuizVerifying(
   quiz: Pick<Quiz, 'origin' | 'chapterVersion' | 'questions'>,

@@ -6,7 +6,16 @@
  * profile can be reset.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Brain, Check, ChevronRight, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import {
+  Brain,
+  Check,
+  ChevronRight,
+  GraduationCap,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import {
   LEVELS,
   LEVEL_LABELS,
@@ -31,6 +40,7 @@ import { Badge, Button, EmptyState, IconButton, Input, Segmented, Select, Spinne
 
 type StatusFilter = 'all' | 'confirmed' | 'inferred';
 type LevelFilter = 'all' | Level;
+type QuizFilter = 'all' | 'passed' | 'failed' | 'none';
 
 const LEVEL_OPTIONS = LEVELS.map((l) => ({ value: l, label: LEVEL_LABELS[l] }));
 
@@ -105,6 +115,15 @@ function EntryRow({
                 Confirmed
               </Badge>
             )}
+            {entry.quiz?.state === 'passed' ? (
+              <Badge tone="ok" icon={GraduationCap}>
+                Verified by quiz
+              </Badge>
+            ) : entry.quiz?.state === 'failed' ? (
+              <Badge tone="warn" icon={GraduationCap}>
+                Quiz suggests a gap
+              </Badge>
+            ) : null}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
             <LevelSteps level={entry.level} />
@@ -219,6 +238,7 @@ export function KnowledgeScreen() {
   const [text, setText] = useState('');
   const [level, setLevel] = useState<LevelFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [quiz, setQuiz] = useState<QuizFilter>('all');
   useEffect(() => {
     void loadKnowledge();
   }, []);
@@ -230,8 +250,9 @@ export function KnowledgeScreen() {
       .filter((e) => !q || e.label.toLowerCase().includes(q) || e.key.includes(q))
       .filter((e) => level === 'all' || e.level === level)
       .filter((e) => status === 'all' || e.status === status)
+      .filter((e) => quiz === 'all' || (e.quiz?.state ?? 'none') === quiz)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [knowledge, text, level, status]);
+  }, [knowledge, text, level, status, quiz]);
   const total = knowledge?.entries.length ?? 0;
 
   return (
@@ -275,6 +296,17 @@ export function KnowledgeScreen() {
             value={level}
             onChange={(e) => setLevel(e.target.value as LevelFilter)}
             options={[{ value: 'all', label: 'Any level' }, ...LEVEL_OPTIONS]}
+          />
+          <Select
+            aria-label="Filter by quiz result"
+            value={quiz}
+            onChange={(e) => setQuiz(e.target.value as QuizFilter)}
+            options={[
+              { value: 'all', label: 'Any quiz result' },
+              { value: 'passed', label: 'Verified by quiz' },
+              { value: 'failed', label: 'Quiz suggests a gap' },
+              { value: 'none', label: 'No quiz yet' },
+            ]}
           />
           <Segmented<StatusFilter>
             aria-label="Filter by status"

@@ -1,0 +1,99 @@
+/**
+ * One quiz ("Check your understanding"): its concepts (only those the view doesn't hide), the run
+ * state while the questions are written, and one card per question.
+ */
+import {
+  HIDDEN_CONCEPT,
+  PROVIDER_LABELS,
+  isRunPending,
+  viewRawLocked,
+  type ChapterView,
+  type QuizView,
+  type StoryView,
+} from '@codesplainer/shared';
+import { RunProgress } from '../../screens/story/RunProgress';
+import { RunState } from '../../screens/story/RunState';
+import { useAppStore } from '../../store';
+import { Badge } from '../../ui';
+import { QuizQuestionCard, type QuizActions } from './QuizQuestionCard';
+
+export const QUIZ_RAW_NOTE = 'This may contain the answers the agent intended.';
+
+export function QuizPanel({
+  story,
+  chapter,
+  quiz,
+  actions,
+}: {
+  story: StoryView;
+  chapter: ChapterView;
+  quiz: QuizView;
+  actions: QuizActions;
+}) {
+  const drafts = useAppStore((s) => s.quizDrafts);
+  const concepts = [
+    ...new Map(
+      quiz.questions
+        .map((q) => q.concept)
+        .filter((c) => c.key !== HIDDEN_CONCEPT.key)
+        .map((c) => [c.key, c]),
+    ).values(),
+  ];
+  const older = quiz.chapterVersion < chapter.version;
+  const title = quiz.origin === 'another' ? 'Another question' : 'Check your understanding';
+  return (
+    <section
+      aria-label={title}
+      data-quiz={quiz.id}
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2/40 p-4"
+    >
+      <header className="flex flex-wrap items-center gap-1.5">
+        <h2 className="mr-1 text-sm font-semibold text-fg">{title}</h2>
+        {concepts.map((c) => (
+          <Badge key={c.key}>{c.label}</Badge>
+        ))}
+        {older ? <Badge tone="warn">About an earlier version</Badge> : null}
+      </header>
+      {isRunPending(quiz.run) ? (
+        <RunProgress
+          story={story}
+          run={quiz.run}
+          label="Writing the questions…"
+          className="h-auto p-3"
+        />
+      ) : quiz.run.status === 'error' || quiz.run.status === 'cancelled' ? (
+        <RunState
+          storyId={story.id}
+          run={quiz.run}
+          what="Writing the questions"
+          compact
+          rawLocked={viewRawLocked(quiz)}
+          rawNote={QUIZ_RAW_NOTE}
+          onRetry={() => actions.retry(quiz.run.id)}
+        />
+      ) : (
+        <>
+          {quiz.origin === 'chapter' && quiz.questions.length === 1 ? (
+            <p className="text-xs text-muted">Answer a longer quiz to verify this chapter.</p>
+          ) : null}
+          {quiz.questions.map((q, i) => (
+            <QuizQuestionCard
+              key={`${quiz.id}:${q.id}`}
+              chapterId={chapter.id}
+              quiz={quiz}
+              question={q}
+              index={i}
+              draft={drafts[`${quiz.id}:${q.id}`]}
+              actions={actions}
+            />
+          ))}
+          {quiz.run.warnings.length ? (
+            <p className="text-xs text-muted">
+              {PROVIDER_LABELS[quiz.run.provider]}: {quiz.run.warnings.join(' ')}
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,13 +1,14 @@
-/** Mark as understood / Next, Undo, Explain differently, Explain more simply. */
-import { ArrowRight, Check, RefreshCw, Undo2, Wand2 } from 'lucide-react';
+/** Mark as understood / Next, Undo, Test my understanding, Explain differently, Explain more simply. */
+import { ArrowRight, Check, GraduationCap, RefreshCw, Undo2, Wand2 } from 'lucide-react';
 import {
   canUseChapter,
+  isRunPending,
   type ChapterView as Chapter,
   type StoryChangeSet,
   type StoryView,
 } from '@codesplainer/shared';
 import { navigate, routes } from '../../lib/router';
-import { regenerateChapter, setUnderstood } from '../../store';
+import { regenerateChapter, setUnderstood, startQuiz } from '../../store';
 import { Button } from '../../ui';
 
 /** After a change, follow the server when it moved the current chapter (or show the completion). */
@@ -28,6 +29,7 @@ export function ChapterActions({ story, chapter }: { story: StoryView; chapter: 
   const index = story.chapters.findIndex((c) => c.id === chapter.id);
   const next = story.chapters[index + 1];
   const hint = usable ? undefined : 'Available when the rewrite finishes';
+  const writing = chapter.quizzes.some((q) => isRunPending(q.run));
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
       {chapter.understoodAt ? (
@@ -65,6 +67,15 @@ export function ChapterActions({ story, chapter }: { story: StoryView; chapter: 
         </Button>
       )}
       <span className="flex-1" />
+      <Button
+        variant="ghost"
+        icon={GraduationCap}
+        disabled={!usable || writing}
+        title={!usable ? hint : writing ? 'A quiz is being written' : undefined}
+        onClick={() => void startQuiz(story.id, chapter.id)}
+      >
+        Test my understanding
+      </Button>
       <Button
         variant="ghost"
         icon={RefreshCw}

@@ -10,6 +10,7 @@ import type {
   KnowledgeView,
   ProviderId,
   ProviderInfo,
+  QuizAnswer,
   Settings,
   SettingsPatch,
   StoryChangeSet,
@@ -119,7 +120,7 @@ export type DialogState =
   | { type: 'workspace-create'; initialFolders?: string[] }
   | { type: 'workspace-edit'; workspaceId: string }
   | { type: 'raw-output'; conversationId: string; graphId: string; title: string }
-  | { type: 'story-raw-output'; storyId: string; runId: string; title: string }
+  | { type: 'story-raw-output'; storyId: string; runId: string; title: string; note?: string }
   | { type: 'profiles' };
 
 export interface ConfirmRequest {
@@ -210,6 +211,8 @@ export interface UiState {
   skipWarmUp: boolean;
   /** Position of the calibration card per round id (question index; = length → summary). */
   calibrationCursor: Record<string, number>;
+  /** Unsent quiz answers by `${quizId}:${questionId}` (question ids repeat across quizzes). */
+  quizDrafts: Record<string, QuizAnswer>;
 }
 
 export type AppState = DataState & UiState;

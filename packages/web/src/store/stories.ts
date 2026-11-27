@@ -9,6 +9,7 @@ import {
   summarizeStory,
   type CalibrationBody,
   type Level,
+  type QuizAnswer,
   type RegenerateBody,
   type StoryChangeSet,
   type StoryRetryBody,
@@ -297,6 +298,57 @@ export async function deleteStoryFlow(
   }
 }
 
-export function showStoryRawOutput(storyId: string, runId: string, title: string): void {
-  openDialog({ type: 'story-raw-output', storyId, runId, title });
+export function showStoryRawOutput(
+  storyId: string,
+  runId: string,
+  title: string,
+  note?: string,
+): void {
+  openDialog({ type: 'story-raw-output', storyId, runId, title, ...(note ? { note } : {}) });
 }
+
+// ---- control questions -----------------------------------------------------------------------
+
+export const quizDraftKey = (quizId: string, questionId: string) => `${quizId}:${questionId}`;
+
+export function setQuizDraft(quizId: string, questionId: string, answer: QuizAnswer): void {
+  setState((s) => ({
+    quizDrafts: { ...s.quizDrafts, [quizDraftKey(quizId, questionId)]: answer },
+  }));
+}
+
+/** "Test my understanding". */
+export const startQuiz = (storyId: string, chapterId: string) =>
+  mutate("Couldn't start the quiz", () => api.createQuiz(storyId, chapterId, storyRunChoice()));
+
+/** "Try another question": shows this question's answer and asks a new one on its concept. */
+export const tryAnotherQuestion = (
+  storyId: string,
+  chapterId: string,
+  quizId: string,
+  questionId: string,
+) =>
+  mutate("Couldn't ask another question", () =>
+    api.createQuiz(storyId, chapterId, { anotherOf: { quizId, questionId }, ...storyRunChoice() }),
+  );
+
+/** Check answer: graded on the server (typed kinds at once, free text by a grading run). */
+export const answerQuestion = (
+  storyId: string,
+  quizId: string,
+  questionId: string,
+  answer: QuizAnswer,
+) =>
+  mutate("Couldn't check the answer", () =>
+    api.answerQuestion(storyId, quizId, questionId, answer),
+  );
+
+/** Show the answer (also "Move on"). */
+export const revealQuestion = (storyId: string, quizId: string, questionId: string) =>
+  mutate("Couldn't show the answer", () => api.revealQuestion(storyId, quizId, questionId));
+
+/** "Re-explain differently": a catch-up aimed at the misconception. */
+export const reexplainQuestion = (storyId: string, quizId: string, questionId: string) =>
+  mutate("Couldn't start the re-explanation", () =>
+    api.reexplainQuestion(storyId, quizId, questionId, storyRunChoice()),
+  );

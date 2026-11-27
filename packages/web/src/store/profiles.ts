@@ -35,6 +35,7 @@ function adopt(profileId: string): void {
     askMode: loadAskMode(profileId),
     skipWarmUp: readString(profileKey('skipWarmUp', profileId)) === '1',
     calibrationCursor: {},
+    quizDrafts: {},
   }));
 }
 

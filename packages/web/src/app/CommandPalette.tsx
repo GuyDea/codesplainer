@@ -4,6 +4,7 @@ import { Command } from 'cmdk';
 import {
   BookOpen,
   Brain,
+  GraduationCap,
   Check,
   FileDown,
   FileText,
@@ -54,6 +55,7 @@ import {
   openSettings,
   redetectProviders,
   regenerateChapter,
+  startQuiz,
   retryStoryRun,
   selectNode,
   setAskMode,
@@ -371,6 +373,14 @@ function Palette({ route }: { route: Route }) {
                         onSelect={() =>
                           run(() => void regenerateChapter(inStory.id, shownChapter.id, 'simpler'))
                         }
+                      />
+                      <ActionItem
+                        id="story-quiz"
+                        icon={GraduationCap}
+                        label="Test my understanding"
+                        shortcut="T"
+                        keywords={['quiz', 'test', 'check', 'questions', 'understanding']}
+                        onSelect={() => run(() => void startQuiz(inStory.id, shownChapter.id))}
                       />
                     </>
                   ) : null}

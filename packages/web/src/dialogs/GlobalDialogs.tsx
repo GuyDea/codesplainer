@@ -53,6 +53,7 @@ function renderDialog(dialog: DialogState | null, editWorkspace: Workspace | und
         <RawOutputDialog
           story={{ storyId: dialog.storyId, runId: dialog.runId }}
           title={dialog.title}
+          {...(dialog.note ? { note: dialog.note } : {})}
           onClose={closeDialog}
         />
       );

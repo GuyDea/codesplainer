@@ -16,10 +16,25 @@ export interface RunStateProps {
   what: string;
   onRetry: (body: StoryRetryBody) => void;
   compact?: boolean;
+  /** Quiz and grading runs: raw output is gated while a question it could give away is open. */
+  rawLocked?: boolean;
+  /** Shown above the raw text (quiz runs). */
+  rawNote?: string;
   className?: string;
 }
 
-export function RunState({ storyId, run, what, onRetry, compact, className }: RunStateProps) {
+export const RAW_LOCKED_HINT = 'Available once the quiz is finished';
+
+export function RunState({
+  storyId,
+  run,
+  what,
+  onRetry,
+  compact,
+  rawLocked,
+  rawNote,
+  className,
+}: RunStateProps) {
   const providers = useAppStore((s) => s.providers);
   const others = useMemo(
     () => providers.filter((p) => p.id !== run.provider && isProviderReady(p)),
@@ -68,8 +83,15 @@ export function RunState({ storyId, run, what, onRetry, compact, className }: Ru
           size="xs"
           variant="ghost"
           icon={FileText}
+          disabled={rawLocked}
+          title={rawLocked ? RAW_LOCKED_HINT : undefined}
           onClick={() =>
-            showStoryRawOutput(storyId, run.id, `${what} · ${PROVIDER_LABELS[run.provider]}`)
+            showStoryRawOutput(
+              storyId,
+              run.id,
+              `${what} · ${PROVIDER_LABELS[run.provider]}`,
+              rawNote,
+            )
           }
         >
           Raw output

@@ -38,10 +38,12 @@ const endsName = (c: string | undefined) => c === undefined || isSpace(c) || c =
 /**
  * Read a tag starting at `p` (the `<`): consume until `>` outside quotes. Quoted values end only
  * at the same quote character. Returns the end (after `>`) or -1 when no `>` is found within
- * MAX_TAG characters.
+ * MAX_TAG characters. `nextGt` is the position of the first `>` after `p` (or -1): without one in
+ * reach the read fails at once.
  */
-function readTag(s: string, p: number): number {
+function readTag(s: string, p: number, nextGt: number): number {
   const limit = Math.min(s.length, p + MAX_TAG);
+  if (nextGt < 0 || nextGt >= limit) return -1;
   let quote = '';
   for (let i = p + 1; i < limit; i++) {
     const c = s[i];
@@ -57,6 +59,13 @@ function readTag(s: string, p: number): number {
 export function scanStructure(html: string): Structure {
   const s = html.toLowerCase();
   const tags: StructTag[] = [];
+  // Cached position of the next `>` (positions only grow, so the whole scan stays linear even
+  // for thousands of tag candidates without a `>`).
+  let cachedGt = -2;
+  const gtAfter = (p: number): number => {
+    if (cachedGt !== -1 && cachedGt <= p) cachedGt = s.indexOf('>', p + 1);
+    return cachedGt;
+  };
   let i = 0;
   while (i < s.length) {
     const p = s.indexOf('<', i);
@@ -70,7 +79,7 @@ export function scanStructure(html: string): Structure {
       (name) => s.startsWith(name, p + 1) && endsName(s[p + 1 + name.length]),
     );
     if (raw) {
-      const open = readTag(s, p);
+      const open = readTag(s, p, gtAfter(p));
       if (open < 0) {
         i = p + 1;
         continue;
@@ -94,7 +103,7 @@ export function scanStructure(html: string): Structure {
       i = p + 1;
       continue;
     }
-    const end = readTag(s, p);
+    const end = readTag(s, p, gtAfter(p));
     if (end < 0) {
       i = p + 1;
       continue;

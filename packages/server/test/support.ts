@@ -363,7 +363,7 @@ export interface Res<T = unknown> {
   headers: Record<string, string | string[] | number | undefined>;
 }
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
 /** app.inject with the client header, a localhost Host and JSON bodies. */
 export async function call<T = unknown>(

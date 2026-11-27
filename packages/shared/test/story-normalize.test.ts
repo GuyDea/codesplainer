@@ -291,6 +291,23 @@ describe('sanitizeAgentHtml', () => {
     sanitizeAgentHtml(hostile);
     expect(performance.now() - t).toBeLessThan(500);
   });
+
+  it('reaches a fixed point, so a removal never rebuilds a tag', () => {
+    const nested = '<me<meta http-equiv>ta http-equiv="refresh" content="0;url=https://x">y';
+    expect(sanitizeAgentHtml(nested)).not.toMatch(/<meta[^>]*http-equiv/i);
+    expect(sanitizeAgentHtml('<ba<base>se href="https://x">z')).toBe('z');
+    expect(sanitizeAgentHtml('<li<link>nk rel="preconnect" href="https://x">w')).toBe('w');
+    // deeper than the pass budget: what remains is neutralised to text
+    let deep = '<meta http-equiv="refresh" content="0">';
+    for (let i = 0; i < 20; i++) deep = deep.replace('<meta', '<me<meta http-equiv>ta');
+    const out = sanitizeAgentHtml(deep);
+    expect(out).not.toMatch(/<(meta|base|link)\b/i);
+    expect(sanitizeAgentHtml(out)).toBe(out);
+    // honest input is untouched
+    expect(sanitizeAgentHtml('<meta charset="utf-8"><p>hi</p>')).toBe(
+      '<meta charset="utf-8"><p>hi</p>',
+    );
+  });
 });
 
 describe('clipAtParagraph', () => {

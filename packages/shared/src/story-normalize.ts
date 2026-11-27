@@ -164,15 +164,33 @@ const META_RE = new RegExp(`<meta\\b${TAG_BODY}>?`, 'gi');
 const BASE_RE = new RegExp(`<base\\b${TAG_BODY}>?`, 'gi');
 const LINK_RE = new RegExp(`<link\\b${TAG_BODY}>?`, 'gi');
 
-/**
- * Second layer for agent HTML (the sandbox and its CSP are the boundary): removes every
- * `<meta http-equiv>` (refresh, CSP, …), `<base>` and `<link>` tag, also inside comments.
- */
-export function sanitizeAgentHtml(html: string): string {
+/** `<` starting a meta/base/link tag name (used to neutralise input that never settles). */
+const TAG_START_RE = /<(?=(?:meta|base|link)\b)/gi;
+const SANITIZE_PASSES = 8;
+
+function sanitizePass(html: string): string {
   return html
     .replace(META_RE, (tag) => (/http-equiv/i.test(tag) ? '' : tag))
     .replace(BASE_RE, '')
     .replace(LINK_RE, '');
+}
+
+/**
+ * Second layer for agent HTML (the sandbox and its CSP are the boundary): removes every
+ * `<meta http-equiv>` (refresh, CSP, …), `<base>` and `<link>` tag, also inside comments.
+ * Passes repeat until the output stops changing, so a removal can't rebuild a tag
+ * (`<me<meta http-equiv>ta http-equiv=…>`). Input still changing after a few passes is
+ * adversarial: every remaining `<meta`, `<base` and `<link` is then turned into text (`&lt;`),
+ * which can't form a tag again.
+ */
+export function sanitizeAgentHtml(html: string): string {
+  let current = html;
+  for (let pass = 0; pass < SANITIZE_PASSES; pass++) {
+    const next = sanitizePass(current);
+    if (next === current) return current;
+    current = next;
+  }
+  return current.replace(TAG_START_RE, '&lt;');
 }
 
 // ---- concepts --------------------------------------------------------------------------------

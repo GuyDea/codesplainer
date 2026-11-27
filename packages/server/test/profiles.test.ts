@@ -27,6 +27,7 @@ import {
   storyCall,
   waitFor,
   waitForStory,
+  type Method,
   type TestServer,
 } from './support';
 
@@ -145,6 +146,61 @@ describe('profile header scoping', () => {
     expect(list.stories).toEqual([]);
     const mine = expectStatus(await storyCall<StoriesResponse>(server, 'GET', '/api/stories'), 200);
     expect(mine.stories.map((x) => x.id)).toContain(s.id);
+    expectStatus(await call(server, 'DELETE', `/api/profiles/${bob.id}`), 200);
+  });
+
+  it("every run, chapter, follow-up and export route is 404 for another profile's story", async () => {
+    const bob = await createProfile('Bob');
+    const created = await createStory(server, {
+      workspaceId: ws.id,
+      question: 'Q?',
+      provider: 'claude',
+    });
+    const ready = await waitForStory(
+      server,
+      created.id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const ch = ready.chapters[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${ready.id}/chapters/${ch.id}/ask`, {
+        question: 'Where is it stored?',
+      }),
+      200,
+    );
+    const s = await waitForStory(
+      server,
+      ready.id,
+      (v) => v.chapters[0]!.followUps[0]?.run.status === 'done',
+    );
+    const fu = s.chapters[0]!.followUps[0]!;
+    const base = `/api/stories/${s.id}`;
+    const runIds = [s.outline.run!.id, ch.run.id, fu.run.id];
+    const routes: [Method, string, unknown?][] = [
+      ['GET', `${base}/export`],
+      ['PATCH', base, { title: 'Stolen' }],
+      ...runIds.flatMap((id): [Method, string, unknown?][] => [
+        ['GET', `${base}/runs/${id}/raw`],
+        ['GET', `${base}/runs/${id}/activity`],
+        ['POST', `${base}/runs/${id}/cancel`, {}],
+        ['POST', `${base}/runs/${id}/retry`, {}],
+      ]),
+      ['POST', `${base}/chapters/${ch.id}/generate`, {}],
+      ['POST', `${base}/chapters/${ch.id}/regenerate`, { variant: 'simpler' }],
+      ['POST', `${base}/chapters/${ch.id}/ask`, { question: 'Hi?' }],
+      ['PATCH', `${base}/chapters/${ch.id}`, { understood: true }],
+      ['DELETE', `${base}/followups/${fu.id}`],
+    ];
+    for (const [method, path, body] of routes) {
+      const res = await storyCall<{ error: { code: string } }>(server, method, path, body, bob.id);
+      expect({ method, path, status: res.status }).toEqual({ method, path, status: 404 });
+    }
+    // Nothing changed for the owner.
+    const after = await getStory(server, s.id);
+    expect(after.title).toBe(s.title);
+    expect(after.chapters[0]!.understoodAt).toBeUndefined();
+    expect(after.chapters[0]!.version).toBe(ch.version);
+    expect(after.chapters[0]!.followUps.map((f) => f.id)).toEqual([fu.id]);
     expectStatus(await call(server, 'DELETE', `/api/profiles/${bob.id}`), 200);
   });
 });

@@ -10,7 +10,7 @@ const nullableString = { type: ['string', 'null'] } as const;
 const nullableInt = { type: ['integer', 'null'] } as const;
 
 /** A code location (boxes and arrows). */
-const REF_ITEM_SCHEMA = {
+export const REF_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['folder', 'path', 'startLine', 'endLine', 'symbol'],

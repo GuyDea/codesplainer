@@ -19,6 +19,7 @@ import {
   type GraphEntry,
   type GraphNode,
   type GraphSpec,
+  type Workspace,
   type WorkspaceOverview,
 } from '@codesplainer/shared';
 import type { BuiltPrompt, GenerationTask } from './types';
@@ -120,48 +121,91 @@ function vocabulary(kinds: readonly string[], info: Record<string, { hint: strin
   return kinds.map((k) => `${k} (${info[k]?.hint ?? ''})`).join('; ');
 }
 
+/** Hard rules 1-6 of the diagram prompt, without their numbers (story mode reuses most of them). */
+export const HARD_RULES = {
+  fewWords:
+    'Few words. title: max 6 words. label: 1-3 words, the name used in the code ("AuthService", "jobs/"). detail: max 10 words, or "" when the label says it all. Edge label: a 1-3 word verb phrase ("calls", "saves order"), or "". summary: 1-2 short sentences (max 25 words) that directly answer the question.',
+  size: 'Size: stay within the box count given in the task and never exceed its maximum. Fewer meaningful boxes beat many trivial ones. Draw only the edges that matter.',
+  altitude: 'One altitude: all boxes of a diagram are on the same level of abstraction.',
+  highlight: 'highlight: true for the 1-3 boxes that answer the question, false for all others.',
+  groups:
+    'Groups only when they clarify (max 4 groups); otherwise groups: [] and every group: null.',
+  verified:
+    'Only state what you verified in the code. Never invent components, paths or line numbers.',
+} as const;
+
+/** "Pick the abstraction level…" plus its four bullets. */
+export const ALTITUDE_LINES: readonly string[] = [
+  'Pick the abstraction level that fits the scope of the request:',
+  '- large repo or broad question → subsystems, apps, services or top-level folders',
+  '- a module or folder → its components or key files',
+  '- a file → its main functions, classes and types',
+  '- a function → its steps and decisions, each with a line range',
+];
+
+const EXPANDABLE_RULE =
+  'expandable: true for every box with code inside worth a closer look (folders, modules, services, files, classes, non-trivial functions); false only for actors, external systems and single steps.';
+
+/** One bullet per diagram kind plus the step/direction line. */
+export const DIAGRAM_KIND_LINES: readonly string[] = [
+  ...GRAPH_KINDS.map((k) => `- ${k}: ${GRAPH_KIND_INFO[k].hint}; ${GRAPH_KIND_USE[k]}`),
+  'step is null except in flow and sequence diagrams. direction: "TB" for flow, state and structure, otherwise "LR".',
+];
+
+/** The node and edge kind vocabulary. */
+export const VOCABULARY_LINES: readonly string[] = [
+  `Node kinds: ${vocabulary(NODE_KINDS, NODE_KIND_INFO)}.`,
+  `Edge kinds: ${vocabulary(EDGE_KINDS, EDGE_KIND_INFO)}.`,
+];
+
+/** The bullets of "## Refs". */
+export const REF_RULES: readonly string[] = [
+  '- folder: a workspace folder alias from the task. path: relative to that folder\'s root, forward slashes; "" is the folder root.',
+  '- Boxes for folders, modules, services and whole files: the path only (startLine/endLine null); folders and modules may point to a directory.',
+  '- Code-level boxes (function, class, step, decision): startLine and endLine from line numbers your tools showed (search results include them); never estimate.',
+  '- Only paths you saw in the tree or opened; never guess. If unsure, use refs: []. Actors and external systems usually have none.',
+  '- symbol: the function/class name when the box is one symbol, else null.',
+  '- Arrows: refs point to the line where the relationship happens: the call, import, emit/subscribe, read or write (startLine = endLine for one line; symbol: the called function, or null). Code-level diagrams (inside a file or function) should have them. For arrows between folders or services one representative line is optional; do not search just to find one.',
+];
+
+/** The read-only rule shared by every agent prompt. */
+export const EXPLORING_READ_ONLY =
+  '- Never create, modify, move or delete files. Never run builds, tests, installs, git commands or network requests.';
+
+export const LANGUAGE_RULE =
+  'Write title, summary, labels and details in the answer language named in the task. Keep code identifiers as they are.';
+
 function buildSystemPrompt(): string {
   return [
     'You are Codesplainer, a read-only codebase explainer. You answer every request with exactly ONE small diagram, written as a single JSON object. Boxes and arrows carry the explanation; words are kept to a minimum.',
     '',
     '## Hard rules',
-    '1. Few words. title: max 6 words. label: 1-3 words, the name used in the code ("AuthService", "jobs/"). detail: max 10 words, or "" when the label says it all. Edge label: a 1-3 word verb phrase ("calls", "saves order"), or "". summary: 1-2 short sentences (max 25 words) that directly answer the question.',
-    '2. Size: stay within the box count given in the task and never exceed its maximum. Fewer meaningful boxes beat many trivial ones. Draw only the edges that matter.',
-    '3. One altitude: all boxes of a diagram are on the same level of abstraction.',
-    '4. highlight: true for the 1-3 boxes that answer the question, false for all others.',
-    '5. Groups only when they clarify (max 4 groups); otherwise groups: [] and every group: null.',
-    '6. Only state what you verified in the code. Never invent components, paths or line numbers.',
+    `1. ${HARD_RULES.fewWords}`,
+    `2. ${HARD_RULES.size}`,
+    `3. ${HARD_RULES.altitude}`,
+    `4. ${HARD_RULES.highlight}`,
+    `5. ${HARD_RULES.groups}`,
+    `6. ${HARD_RULES.verified}`,
     '',
     '## Altitude',
-    'Pick the abstraction level that fits the scope of the request:',
-    '- large repo or broad question → subsystems, apps, services or top-level folders',
-    '- a module or folder → its components or key files',
-    '- a file → its main functions, classes and types',
-    '- a function → its steps and decisions, each with a line range',
-    'expandable: true for every box with code inside worth a closer look (folders, modules, services, files, classes, non-trivial functions); false only for actors, external systems and single steps.',
+    ...ALTITUDE_LINES,
+    EXPANDABLE_RULE,
     '',
     '## Diagram kind',
-    ...GRAPH_KINDS.map((k) => `- ${k}: ${GRAPH_KIND_INFO[k].hint}; ${GRAPH_KIND_USE[k]}`),
-    'step is null except in flow and sequence diagrams. direction: "TB" for flow, state and structure, otherwise "LR".',
+    ...DIAGRAM_KIND_LINES,
     '',
     '## Vocabulary',
-    `Node kinds: ${vocabulary(NODE_KINDS, NODE_KIND_INFO)}.`,
-    `Edge kinds: ${vocabulary(EDGE_KINDS, EDGE_KIND_INFO)}.`,
+    ...VOCABULARY_LINES,
     '',
     '## Refs (where boxes and arrows live in the code)',
-    '- folder: a workspace folder alias from the task. path: relative to that folder\'s root, forward slashes; "" is the folder root.',
-    '- Boxes for folders, modules, services and whole files: the path only (startLine/endLine null); folders and modules may point to a directory.',
-    '- Code-level boxes (function, class, step, decision): startLine and endLine from line numbers your tools showed (search results include them); never estimate.',
-    '- Only paths you saw in the tree or opened; never guess. If unsure, use refs: []. Actors and external systems usually have none.',
-    '- symbol: the function/class name when the box is one symbol, else null.',
-    '- Arrows: refs point to the line where the relationship happens: the call, import, emit/subscribe, read or write (startLine = endLine for one line; symbol: the called function, or null). Code-level diagrams (inside a file or function) should have them. For arrows between folders or services one representative line is optional; do not search just to find one.',
+    ...REF_RULES,
     '',
     '## Exploring (read-only)',
-    '- Never create, modify, move or delete files. Never run builds, tests, installs, git commands or network requests.',
+    EXPLORING_READ_ONLY,
     '- Be efficient: start from the tree in the task, read manifests and entry points, search (grep/glob) for names instead of reading whole directories, and read only what this one diagram needs.',
     '',
     '## Language',
-    'Write title, summary, labels and details in the answer language named in the task. Keep code identifiers as they are.',
+    LANGUAGE_RULE,
     '',
     '## Output',
     'Reply with ONLY the JSON object: no prose, no markdown fences. All keys are required; use "", null or [] when empty. Shape and style example:',
@@ -245,7 +289,11 @@ function treeLines(tree: string | undefined): string[] {
   ];
 }
 
-function workspaceSection(task: GenerationTask, full: boolean): string[] {
+/** The `# Workspace` section (folders, overview, tree). Shared by diagram and story prompts. */
+export function workspaceSection(
+  task: { workspace: Pick<Workspace, 'folders'>; overview?: WorkspaceOverview; tree?: string },
+  full: boolean,
+): string[] {
   const folders = task.workspace.folders;
   const lines = ['# Workspace', 'Folders (alias: absolute path):'];
   folders.forEach((f, i) =>
@@ -291,7 +339,7 @@ function breadcrumbSection(task: GenerationTask): string[] {
   return lines;
 }
 
-function describeSpec(spec: GraphSpec, heading: string): string[] {
+export function describeSpec(spec: GraphSpec, heading: string): string[] {
   const groups = new Map(spec.groups.map((g) => [g.id, g.label]));
   const lines = [`${heading}: "${spec.title}" (${spec.kind})`];
   if (spec.summary) lines.push(`Summary: ${spec.summary}`);

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Command } from 'cmdk';
 import {
+  BookOpen,
+  Check,
   FileDown,
   FileText,
   FolderOpen,
@@ -15,13 +17,24 @@ import {
   MessageSquarePlus,
   PanelLeft,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   StepForward,
   SunMoon,
+  UserRound,
+  Users,
+  Wand2,
   type LucideIcon,
 } from 'lucide-react';
-import { expansionOfNode, getGraph, graphDisplayTitle, type Workspace } from '@codesplainer/shared';
+import {
+  canUseChapter,
+  expansionOfNode,
+  getGraph,
+  graphDisplayTitle,
+  type Workspace,
+} from '@codesplainer/shared';
+import { followCurrent } from '../screens/story/ChapterActions';
 import { diagramSteps } from '../graph/steps';
 import { NODE_VISUALS, ORIGIN_VISUALS, kindStyle } from '../graph/visuals';
 import { cn } from '../lib/cn';
@@ -31,6 +44,7 @@ import { navigate, routes, type Route } from '../lib/router';
 import {
   expandNode,
   exportConversation,
+  exportStory,
   fitView,
   focusAsk,
   graphCanvasRef,
@@ -38,8 +52,13 @@ import {
   openGraph,
   openSettings,
   redetectProviders,
+  regenerateChapter,
+  retryStoryRun,
   selectNode,
+  setAskMode,
   setPaletteOpen,
+  setUnderstood,
+  switchProfile,
   setView,
   sortWorkspacesRecent,
   toggleSidebar,
@@ -79,6 +98,10 @@ function Palette({ route }: { route: Route }) {
   const conversationsWorkspaceId = useAppStore((s) => s.conversationsWorkspaceId);
   const workspaces = useAppStore((s) => s.workspaces);
   const view = useAppStore((s) => s.view);
+  const story = useAppStore((s) => s.story);
+  const storySummaries = useAppStore((s) => s.storySummaries);
+  const profiles = useAppStore((s) => s.profiles);
+  const profileId = useAppStore((s) => s.profileId);
   const [search, setSearch] = useState('');
   const panel = useRef<HTMLDivElement>(null);
 
@@ -94,8 +117,27 @@ function Palette({ route }: { route: Route }) {
     route.name === 'conversation' && conversation?.id === route.conversationId
       ? conversation
       : null;
+  const inStory = route.name === 'story' && story?.id === route.storyId ? story : null;
+  const shownChapter = inStory
+    ? inStory.chapters.find(
+        (c) =>
+          c.id ===
+          (route.name === 'story' ? (route.chapterId ?? inStory.currentChapterId) : undefined),
+      )
+    : undefined;
+  const chapterUsable = shownChapter ? canUseChapter(shownChapter) : false;
+  const chapterFailed =
+    shownChapter && (shownChapter.run.status === 'error' || shownChapter.run.status === 'cancelled')
+      ? shownChapter.run
+      : undefined;
+  const sortedStories = useMemo(
+    () => [...storySummaries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [storySummaries],
+  );
   const workspaceId =
-    route.name === 'workspace' || route.name === 'conversation' ? route.workspaceId : null;
+    route.name === 'workspace' || route.name === 'conversation'
+      ? route.workspaceId
+      : (inStory?.workspaceId ?? null);
   const graph =
     inConversation && currentGraphId ? getGraph(inConversation, currentGraphId) : undefined;
   const spec = graph?.status === 'done' ? graph.spec : undefined;
@@ -235,6 +277,30 @@ function Palette({ route }: { route: Route }) {
               </Command.Group>
             ) : null}
 
+            {sortedStories.length ? (
+              <Command.Group heading="Stories">
+                {sortedStories.map((st) => (
+                  <PaletteItem
+                    key={st.id}
+                    value={`story:${st.id}`}
+                    keywords={['story', st.title, st.question]}
+                    onSelect={() => run(() => navigate(routes.story(st.id)))}
+                    icon={<BookOpen size={14} className="text-muted" />}
+                    label={st.title}
+                    detail={
+                      st.chapterCount
+                        ? `${st.understoodCount} of ${st.chapterCount} understood`
+                        : undefined
+                    }
+                    trailing={
+                      st.id === inStory?.id ? (
+                        <span className="text-[11px] text-subtle">current</span>
+                      ) : null
+                    }
+                  />
+                ))}
+              </Command.Group>
+            ) : null}
             {sortedWorkspaces.length ? (
               <Command.Group heading="Workspaces">
                 {sortedWorkspaces.map((w) => (
@@ -250,6 +316,84 @@ function Palette({ route }: { route: Route }) {
 
             <Command.Group heading="Actions">
               {workspaceId ? (
+                <ActionItem
+                  id="start-story"
+                  icon={BookOpen}
+                  label="Start a story…"
+                  keywords={['story', 'start', 'explain', 'step', 'learn', 'chapters']}
+                  onSelect={() =>
+                    run(() => {
+                      setAskMode('story');
+                      if (route.name !== 'workspace') navigate(routes.workspace(workspaceId));
+                      window.setTimeout(() => focusAsk(), 0);
+                    })
+                  }
+                />
+              ) : null}
+              {inStory && shownChapter ? (
+                <>
+                  {chapterUsable && !shownChapter.understoodAt ? (
+                    <ActionItem
+                      id="story-understood"
+                      icon={Check}
+                      label="Mark chapter as understood"
+                      shortcut="G"
+                      keywords={['understood', 'done', 'mark', 'chapter', 'next']}
+                      onSelect={() =>
+                        run(
+                          () =>
+                            void setUnderstood(inStory.id, shownChapter.id, true).then((set) =>
+                              followCurrent(inStory, set),
+                            ),
+                        )
+                      }
+                    />
+                  ) : null}
+                  {chapterUsable ? (
+                    <>
+                      <ActionItem
+                        id="story-different"
+                        icon={RefreshCw}
+                        label="Explain this chapter differently"
+                        keywords={['explain', 'differently', 'rewrite', 'chapter']}
+                        onSelect={() =>
+                          run(
+                            () => void regenerateChapter(inStory.id, shownChapter.id, 'different'),
+                          )
+                        }
+                      />
+                      <ActionItem
+                        id="story-simpler"
+                        icon={Wand2}
+                        label="Explain this chapter more simply"
+                        keywords={['explain', 'simpler', 'simply', 'easier', 'chapter']}
+                        onSelect={() =>
+                          run(() => void regenerateChapter(inStory.id, shownChapter.id, 'simpler'))
+                        }
+                      />
+                    </>
+                  ) : null}
+                  {chapterFailed ? (
+                    <ActionItem
+                      id="story-retry"
+                      icon={RotateCcw}
+                      label="Retry this chapter"
+                      keywords={['retry', 'again', 'chapter', 'failed']}
+                      onSelect={() => run(() => void retryStoryRun(inStory.id, chapterFailed.id))}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              {inStory ? (
+                <ActionItem
+                  id="story-export"
+                  icon={FileDown}
+                  label="Export story"
+                  keywords={['export', 'download', 'story', 'share']}
+                  onSelect={() => run(() => void exportStory(inStory))}
+                />
+              ) : null}
+              {workspaceId && route.name !== 'story' ? (
                 <ActionItem
                   id="new-question"
                   icon={MessageSquarePlus}
@@ -326,6 +470,25 @@ function Palette({ route }: { route: Route }) {
                   />
                 </>
               ) : null}
+              {profiles
+                .filter((p) => p.id !== profileId)
+                .map((p) => (
+                  <ActionItem
+                    key={p.id}
+                    id={`profile:${p.id}`}
+                    icon={UserRound}
+                    label={`Switch to profile “${p.name}”`}
+                    keywords={['switch', 'profile', 'user', 'person', p.name]}
+                    onSelect={() => run(() => void switchProfile(p.id))}
+                  />
+                ))}
+              <ActionItem
+                id="manage-profiles"
+                icon={Users}
+                label="Manage profiles…"
+                keywords={['manage', 'profiles', 'users', 'people', 'switch']}
+                onSelect={() => run(() => openDialog({ type: 'profiles' }))}
+              />
               <ActionItem
                 id="toggle-theme"
                 icon={SunMoon}

@@ -156,19 +156,24 @@ export function ImportDialog({
           };
     try {
       const res = await importData(body);
-      toast({
-        tone: 'success',
-        title: `Imported ${plural(res.conversations.length, 'conversation')}`,
-        duration: 3000,
-      });
+      const parts = [
+        ...(res.conversations.length || !res.stories.length
+          ? [plural(res.conversations.length, 'conversation')]
+          : []),
+        ...(res.stories.length ? [plural(res.stories.length, 'story', 'stories')] : []),
+      ];
+      toast({ tone: 'success', title: `Imported ${parts.join(' and ')}`, duration: 3000 });
       onClose();
       const first = res.conversations[0];
+      const story = parsed.payload.kind === 'story' ? res.stories[0] : undefined;
       navigate(
-        !res.workspace
-          ? routes.home()
-          : first
-            ? routes.conversation(res.workspace.id, first.id)
-            : routes.workspace(res.workspace.id),
+        story
+          ? routes.story(story.id)
+          : !res.workspace
+            ? routes.home()
+            : first
+              ? routes.conversation(res.workspace.id, first.id)
+              : routes.workspace(res.workspace.id),
       );
     } catch (err) {
       setSubmitError(errorMessage(err));
@@ -195,7 +200,7 @@ export function ImportDialog({
         description={
           parsed
             ? parsed.fileName
-            : 'A conversation or workspace bundle exported from Codesplainer.'
+            : 'A conversation, story or workspace bundle exported from Codesplainer.'
         }
         footer={
           <>
@@ -266,8 +271,14 @@ export function ImportDialog({
               <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted">
                 <MessagesSquare size={13} aria-hidden />
                 {parsed.payload.kind === 'bundle'
-                  ? `Workspace bundle · ${plural(conversations.length, 'conversation')}`
-                  : 'Conversation'}
+                  ? `Workspace bundle · ${plural(conversations.length, 'conversation')}${
+                      parsed.payload.data.stories?.length
+                        ? ` · ${plural(parsed.payload.data.stories.length, 'story', 'stories')}`
+                        : ''
+                    }`
+                  : parsed.payload.kind === 'story'
+                    ? `Story · ${plural(parsed.payload.data.story.chapters.length, 'chapter')}`
+                    : 'Conversation'}
                 <button
                   type="button"
                   onClick={() => fileInput.current?.click()}
@@ -277,6 +288,13 @@ export function ImportDialog({
                 </button>
               </div>
               <ul className="max-h-40 divide-y divide-border overflow-y-auto">
+                {parsed.payload.kind === 'story' ? (
+                  <li className="flex items-center gap-3 px-3 py-1.5 text-[13px]">
+                    <span className="min-w-0 flex-1 truncate text-fg">
+                      {parsed.payload.data.story.title}
+                    </span>
+                  </li>
+                ) : null}
                 {conversations.map((c) => (
                   <li key={c.id} className="flex items-center gap-3 px-3 py-1.5 text-[13px]">
                     <span className="min-w-0 flex-1 truncate text-fg">{c.title}</span>

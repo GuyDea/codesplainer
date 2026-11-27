@@ -33,6 +33,16 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
     ],
   },
   {
+    title: 'Story',
+    items: [
+      { keys: ['[', ']'], label: 'Previous / next chapter', pair: true },
+      { keys: ['g'], label: 'Mark as understood and go on' },
+      { keys: ['/'], label: 'Ask about this chapter' },
+      { keys: ['Escape'], label: 'Close the code panel / leave the input' },
+      { keys: ['mod+b'], label: 'Toggle the chapter list' },
+    ],
+  },
+  {
     title: 'General',
     items: [
       { keys: ['/'], label: 'Ask a question' },

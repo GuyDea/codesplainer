@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultSettings,
   summarizeConversation,
+  summarizeStory,
   type Conversation,
   type GraphEntry,
   type ProviderInfo,
+  type StoryView,
   type Workspace,
 } from '@codesplainer/shared';
 import { App } from '../src/App';
@@ -18,12 +20,15 @@ import { initialDataState } from '../src/store/reducers';
 import { stopEvents } from '../src/store/session';
 import { initialUiState } from '../src/store/store';
 import { conversation, graph, workspace } from './fixtures';
+import { AT, chapter, storyView } from './story/fixtures';
 
 interface FakeServer {
   down: boolean;
   workspaces: Workspace[];
   conversations: Conversation[];
   providers: ProviderInfo[];
+  stories: StoryView[];
+  storyBodies: unknown[];
 }
 
 const provider = (id: ProviderInfo['id'], available: boolean): ProviderInfo => ({
@@ -65,6 +70,32 @@ function installServer(server: FakeServer) {
       });
     }
     if (path === '/api/providers') return json({ providers: server.providers });
+    if (path === '/api/profiles' && method === 'GET')
+      return json({
+        profiles: [{ id: 'default', name: 'Default', createdAt: AT, updatedAt: AT }],
+        lastUsedId: 'default',
+      });
+    if (path === '/api/stories' && method === 'GET')
+      return json({ stories: server.stories.map(summarizeStory) });
+    if (path === '/api/stories' && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { workspaceId: string; question: string };
+      server.storyBodies.push(body);
+      const created = storyView({
+        id: `s-new-${server.stories.length}`,
+        workspaceId: body.workspaceId,
+        title: body.question,
+        question: body.question,
+        chapters: [chapter({ id: 'ch-1', title: 'First steps' })],
+        currentChapterId: 'ch-1',
+      });
+      server.stories.push(created);
+      return json(created);
+    }
+    const st = /^\/api\/stories\/([^/]+)$/.exec(path);
+    if (st && method === 'GET') {
+      const found = server.stories.find((x) => x.id === st[1]);
+      return found ? json(found) : json({ error: { code: 'not_found', message: 'No story' } }, 404);
+    }
     if (path === '/api/settings') return json({ ...defaultSettings(), defaultProvider: 'mock' });
     if (path === '/api/workspaces' && method === 'GET')
       return json({ workspaces: server.workspaces });
@@ -161,6 +192,8 @@ describe('app shell', () => {
       workspaces: [],
       conversations: [],
       providers: [provider('kiro', false), provider('mock', true)],
+      stories: [],
+      storyBodies: [],
     };
     installServer(server);
     vi.stubGlobal('EventSource', FakeEventSource);
@@ -224,6 +257,32 @@ describe('app shell', () => {
     expect(screen.getByText('What is the high-level architecture?')).toBeTruthy();
   });
 
+  it('starts a story from the workspace ask bar in Story mode and opens it', async () => {
+    server.workspaces = [workspace('w1')];
+    server.stories = [storyView({ id: 's-old', workspaceId: 'w1', title: 'Older story' })];
+    window.history.replaceState(null, '', '#/w/w1');
+    render(<App />);
+    const stories = await screen.findByRole('region', { name: 'Stories' });
+    expect(await within(stories).findByText('Older story')).toBeTruthy();
+    const input = (await screen.findByLabelText('Question')) as HTMLTextAreaElement;
+    expect(input.placeholder).toBe('Ask anything about this code…');
+    fireEvent.click(screen.getByRole('radio', { name: 'Story' }));
+    expect(input.placeholder).toBe('What should I explain step by step?');
+    fireEvent.change(input, { target: { value: 'How does login work?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(server.storyBodies).toEqual([
+      expect.objectContaining({ workspaceId: 'w1', question: 'How does login work?' }),
+    ]);
+    expect(window.location.hash).toBe('#/s/s-new-1');
+    expect(await screen.findByRole('heading', { name: 'First steps' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Story title: How does login work?' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(within(palette).getByText('Older story')).toBeTruthy();
+    expect(within(palette).getByText('Mark chapter as understood')).toBeTruthy();
+    expect(within(palette).getByText('Manage profiles…')).toBeTruthy();
+  });
   it('renders a conversation and resolves the current diagram into the URL', async () => {
     server.workspaces = [workspace('w1')];
     server.conversations = [conversation('c1', [graph('g1'), graph('g2')])];

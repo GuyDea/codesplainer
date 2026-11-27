@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Download, FolderSearch, Import, Pencil } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Download, FolderSearch, Import, Network, Pencil } from 'lucide-react';
 import type { ConversationSummary, Workspace } from '@codesplainer/shared';
 // Direct import (not the panels index) keeps the code viewer / CodeMirror out of the main chunk;
 // the conversation screen (canvas, editor) is loaded lazily.
@@ -7,6 +7,7 @@ import { AskBar } from '../../panels/AskBar';
 import { navigate, routes } from '../../lib/router';
 import {
   askInWorkspace,
+  createStory,
   effectiveAskChoice,
   exportWorkspaceBundle,
   fetchWorkspace,
@@ -16,16 +17,23 @@ import {
   setAskEffort,
   setAskFast,
   setAskModel,
+  setAskMode,
   setAskProvider,
   useAppStore,
 } from '../../store';
-import { Button, EmptyState, IconButton, Spinner } from '../../ui';
+import { Button, EmptyState, IconButton, Segmented, Spinner } from '../../ui';
 import { FolderChips } from '../common/FolderChips';
 import { StarterQuestions } from '../common/StarterQuestions';
 import { ConversationList } from './ConversationList';
+import { StoryList } from './StoryList';
 import { WorkspaceOverview } from './WorkspaceOverview';
 
 const EMPTY: ConversationSummary[] = [];
+type AskMode = 'diagram' | 'story';
+const ASK_MODES = [
+  { value: 'diagram' as const, label: 'Diagram', icon: Network, title: 'Answer with a diagram' },
+  { value: 'story' as const, label: 'Story', icon: BookOpen, title: 'Explain step by step' },
+];
 const NEW_SCOPE = { type: 'new' } as const;
 const NEW_SCOPES = [NEW_SCOPE];
 
@@ -94,8 +102,28 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
   const askFocus = useAppStore((s) => s.askFocus);
   const askDraft = useAppStore((s) => s.askDraft);
   const askBusy = useAppStore((s) => s.askBusy);
+  const askMode = useAppStore((s) => s.askMode);
+  const allStories = useAppStore((s) => s.storySummaries);
+  const storiesLoaded = useAppStore((s) => s.storySummariesLoaded);
+  const stories = useMemo(
+    () =>
+      allStories
+        .filter((s) => s.workspaceId === workspace.id)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [allStories, workspace.id],
+  );
+  const [storyBusy, setStoryBusy] = useState(false);
   const choice = effectiveAskChoice(askPrefs, settings, providers);
-  const ask = (question: string) => askInWorkspace(workspace.id, question);
+  const story = askMode === 'story';
+  const ask = async (question: string) => {
+    if (!story) return askInWorkspace(workspace.id, question);
+    const text = question.trim();
+    if (!text || storyBusy) return;
+    setStoryBusy(true);
+    await createStory(workspace.id, text);
+    setStoryBusy(false);
+  };
+  const busy = story ? storyBusy : askBusy;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -150,13 +178,34 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
             onEffortChange={setAskEffort}
             onFastChange={setAskFast}
             onSubmit={ask}
-            busy={askBusy}
+            busy={busy}
             focusSignal={askFocus}
             draft={askDraft}
-            placeholder="Ask anything about this code…"
+            placeholder={
+              story ? 'What should I explain step by step?' : 'Ask anything about this code…'
+            }
+            leading={
+              <Segmented<AskMode>
+                aria-label="Answer as"
+                size="xs"
+                value={askMode}
+                onChange={setAskMode}
+                options={ASK_MODES}
+              />
+            }
             autoFocus
           />
-          <StarterQuestions onPick={(q) => void ask(q)} disabled={askBusy} />
+          <StarterQuestions onPick={(q) => void ask(q)} disabled={busy} />
+        </section>
+        <section aria-label="Stories" className="flex flex-col gap-2">
+          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+            Stories
+          </h2>
+          <StoryList
+            stories={stories}
+            loading={!storiesLoaded}
+            empty="No stories yet. Switch the ask bar to Story to start one."
+          />
         </section>
 
         <section aria-label="Conversations" className="flex flex-col gap-2">

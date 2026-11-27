@@ -23,6 +23,7 @@ import {
 } from '../../store';
 import { Button, IconButton, Menu } from '../../ui';
 import { FolderChips } from '../common/FolderChips';
+import { RecentStories } from './RecentStories';
 
 const MAX_COUNTED = 24;
 
@@ -77,6 +78,7 @@ export function WorkspaceGallery({ workspaces }: { workspaces: Workspace[] }) {
             </Button>
           </div>
         </header>
+        <RecentStories className="mt-6" />
         <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {sorted.map((w) => (
             <WorkspaceCard key={w.id} workspace={w} count={counts[w.id]} now={now} />

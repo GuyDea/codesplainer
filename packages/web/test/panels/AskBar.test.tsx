@@ -147,4 +147,13 @@ describe('AskBar', () => {
     rerender(<AskBar {...props} focusSignal={1} />);
     expect(document.activeElement).toBe(input);
   });
+  it('renders the leading slot before the scope chip', () => {
+    setup({
+      scope: scopes[1],
+      leading: <button type="button">Mode</button>,
+    });
+    const mode = screen.getByRole('button', { name: 'Mode' });
+    const chip = screen.getByRole('button', { name: /^Scope:/ });
+    expect(mode.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

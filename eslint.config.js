@@ -49,6 +49,26 @@ export default tseslint.config(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+      // Agent-authored HTML is rendered only by the sandboxed frame (story/sandbox/SandboxFrame.tsx).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXAttribute[name.name=/^(dangerouslySetInnerHTML|srcDoc)$/]',
+          message: 'Render agent HTML only through SandboxFrame.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/web/src/story/sandbox/SandboxFrame.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+          message: 'Render agent HTML only through SandboxFrame.',
+        },
+      ],
     },
   },
 );

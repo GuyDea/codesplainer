@@ -1,0 +1,55 @@
+/** Renders a list of story blocks, each in its own labelled section. */
+import type { Block, CodeRef } from '@codesplainer/shared';
+import { CodeBlock } from './CodeBlock';
+import { DiagramBlock } from './DiagramBlock';
+import { HtmlBlock } from './HtmlBlock';
+import type { BlockScope } from './ids';
+import { PlaygroundBlock } from './PlaygroundBlock';
+import { ProseBlock } from './ProseBlock';
+import { SnippetBlock } from './SnippetBlock';
+
+const LABELS: Record<Block['type'], string> = {
+  prose: 'Text',
+  diagram: 'Diagram',
+  code: 'Code',
+  snippet: 'Example',
+  html: 'Visualisation',
+  playground: 'Playground',
+};
+
+export interface BlockListProps {
+  blocks: Block[];
+  scope: BlockScope;
+  workspaceId: string | null;
+  onOpenRef?: (ref: CodeRef) => void;
+  onAsk?: (text: string) => void;
+}
+
+export function BlockList({ blocks, scope, workspaceId, onOpenRef, onAsk }: BlockListProps) {
+  return (
+    <div className="flex flex-col gap-5">
+      {blocks.map((b) => (
+        <section key={b.id} aria-label={LABELS[b.type]} data-block-type={b.type}>
+          {b.type === 'prose' ? (
+            <ProseBlock block={b} />
+          ) : b.type === 'diagram' ? (
+            <DiagramBlock
+              block={b}
+              scope={scope}
+              {...(onOpenRef ? { onOpenRef } : {})}
+              {...(onAsk ? { onAsk } : {})}
+            />
+          ) : b.type === 'code' ? (
+            <CodeBlock block={b} workspaceId={workspaceId} />
+          ) : b.type === 'snippet' ? (
+            <SnippetBlock block={b} />
+          ) : b.type === 'html' ? (
+            <HtmlBlock block={b} scope={scope} />
+          ) : (
+            <PlaygroundBlock block={b} scope={scope} />
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}

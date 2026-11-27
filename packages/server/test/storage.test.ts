@@ -1,7 +1,7 @@
-import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { defaultSettings, type Conversation } from '@codesplainer/shared';
+import { defaultSettings, storySchema, type Conversation } from '@codesplainer/shared';
 import { memoryLogger } from '../src/log';
 import {
   loadJsonFile,
@@ -10,6 +10,7 @@ import {
   writeFileSerialized,
 } from '../src/storage/atomic';
 import { ConversationStore } from '../src/storage/conversations';
+import { ProfileStore } from '../src/storage/profiles';
 import { RunStore } from '../src/storage/runs';
 import { SettingsStore } from '../src/storage/settings';
 import { WorkspaceStore } from '../src/storage/workspaces';
@@ -186,5 +187,127 @@ describe('run store', () => {
     await mkdir(join(dir, 'runs'), { recursive: true });
     await runs.save('../escape', 'nope');
     expect(await readdir(dir)).not.toContain('escape.txt');
+  });
+});
+
+describe('run store close', () => {
+  it('ignores a save queued behind another operation on the same file', async () => {
+    const runs = new RunStore(join(dir, 'runs'));
+    let release!: () => void;
+    const held = serialized(
+      join(dir, 'runs', 'r1.txt'),
+      () => new Promise<void>((r) => (release = r)),
+    );
+    const save = runs.save('r1', 'late');
+    const closing = runs.close();
+    await new Promise((r) => setTimeout(r, 0));
+    release();
+    await Promise.all([held, save, closing]);
+    expect(await runs.read('r1')).toBeNull();
+    await runs.save('r2', 'after close');
+    expect(await runs.read('r2')).toBeNull();
+  });
+});
+
+function storyFile(id: string, profileId: string) {
+  const now = new Date().toISOString();
+  return {
+    id,
+    profileId,
+    kind: 'code',
+    workspaceId: 'w1',
+    title: 'T',
+    question: 'Q?',
+    createdAt: now,
+    updatedAt: now,
+    provider: 'mock',
+    detail: 'balanced',
+    phase: 'outlining',
+    outline: { run: null },
+  };
+}
+
+describe('profile store', () => {
+  it('creates Default on first start, with private directories', async () => {
+    const store = await ProfileStore.open(dir, memoryLogger());
+    expect(store.list().map((p) => [p.id, p.name])).toEqual([['default', 'Default']]);
+    expect(store.lastUsedId).toBe('default');
+    const file = JSON.parse(await readFile(join(dir, 'profiles.json'), 'utf8'));
+    expect(file).toMatchObject({ format: 'codesplainer/profiles', version: 1 });
+    expect(store.space('default')?.stories.all()).toEqual([]);
+    if (process.platform !== 'win32') {
+      expect((await stat(join(dir, 'profiles', 'default'))).mode & 0o777).toBe(0o700);
+      expect((await stat(join(dir, 'profiles.json'))).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('rebuilds a corrupt registry from the profile directories', async () => {
+    await mkdir(join(dir, 'profiles', 'alice', 'stories'), { recursive: true });
+    await mkdir(join(dir, 'profiles', 'default'), { recursive: true });
+    await mkdir(join(dir, 'profiles', 'bad id!'), { recursive: true });
+    await writeFile(join(dir, 'profiles.json'), '{ nope');
+    const log = memoryLogger();
+    const store = await ProfileStore.open(dir, log);
+    expect(store.list().map((p) => [p.id, p.name])).toEqual([
+      ['alice', 'alice'],
+      ['default', 'Default'],
+    ]);
+    expect(store.lastUsedId).toBe('default');
+    expect(log.lines.some((l) => l.includes('profiles.json is corrupted'))).toBe(true);
+    expect((await readdir(dir)).some((n) => n.startsWith('profiles.json.corrupt-'))).toBe(true);
+  });
+
+  it('loads stories and quarantines corrupt ones and ones of another profile', async () => {
+    const stories = join(dir, 'profiles', 'default', 'stories');
+    await mkdir(stories, { recursive: true });
+    await writeFile(join(stories, 's1.json'), JSON.stringify(storyFile('s1', 'default')));
+    await writeFile(join(stories, 's2.json'), JSON.stringify(storyFile('s2', 'alice')));
+    await writeFile(join(stories, 's3.json'), '{ broken');
+    const log = memoryLogger();
+    const store = await ProfileStore.open(dir, log);
+    expect(
+      store
+        .space('default')
+        ?.stories.all()
+        .map((s) => s.id),
+    ).toEqual(['s1']);
+    const names = await readdir(stories);
+    expect(names.filter((n) => n.includes('.corrupt-'))).toHaveLength(2);
+    expect(log.lines.some((l) => l.includes('belongs to another profile'))).toBe(true);
+  });
+
+  it('creates, renames, detaches and removes profiles', async () => {
+    const store = await ProfileStore.open(dir, memoryLogger(), { debounceMs: 5 });
+    const now = new Date().toISOString();
+    await store.create({ id: 'p2', name: 'Bob', createdAt: now, updatedAt: now });
+    expect(store.space('p2')).toBeDefined();
+    expect((await store.rename('p2', 'Robert'))?.name).toBe('Robert');
+    await store.setLastUsed('p2');
+    expect(store.detach('p2')).toBeDefined();
+    expect(store.space('p2')).toBeUndefined();
+    await store.remove('p2');
+    expect(store.lastUsedId).toBe('default');
+    const reopened = await ProfileStore.open(dir, memoryLogger());
+    expect(reopened.list().map((p) => p.id)).toEqual(['default']);
+  });
+});
+
+describe('story store', () => {
+  it('saves debounced, replaces for rollback and deletes', async () => {
+    const store = await ProfileStore.open(dir, memoryLogger(), { debounceMs: 5 });
+    const stories = store.space('default')!.stories;
+    const parsed = storySchema.parse(storyFile('s1', 'default'));
+    await stories.add(parsed);
+    parsed.title = 'Changed';
+    stories.save('s1');
+    await stories.flush();
+    const onDisk = JSON.parse(await readFile(join(stories.dir, 's1.json'), 'utf8'));
+    expect(onDisk.title).toBe('Changed');
+    const snapshot = structuredClone(parsed);
+    parsed.title = 'Mutated';
+    stories.replace('s1', snapshot);
+    expect(stories.get('s1')?.title).toBe('Changed');
+    expect(await stories.delete('s1')).toBe(true);
+    expect(await readdir(stories.dir)).toEqual([]);
   });
 });

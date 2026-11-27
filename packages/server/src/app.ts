@@ -21,6 +21,7 @@ import { registerSecurity } from './http/security';
 import { registerStatic } from './http/static';
 import { GenerationService } from './jobs/generation';
 import { JobQueue } from './jobs/queue';
+import { KnowledgeService } from './knowledge/service';
 import { consoleLogger, type Logger } from './log';
 import { ProfileService } from './profiles/service';
 import { registerRoutes } from './routes';
@@ -95,6 +96,7 @@ export async function createApp(
   if (interrupted > 0) {
     log.info(`Marked ${interrupted} diagram(s) left unfinished by the last run as interrupted.`);
   }
+  const knowledge = new KnowledgeService({ bus, log });
   const storyRunner = new StoryRunner({
     profiles,
     workspaces,
@@ -103,6 +105,7 @@ export async function createApp(
     bus,
     overview,
     queue,
+    knowledge,
     log,
   });
   const interruptedRuns = storyRunner.repairInterrupted();
@@ -116,6 +119,7 @@ export async function createApp(
     workspaces,
     settings,
     runner: storyRunner,
+    knowledge,
     bus,
     log,
   });
@@ -150,6 +154,7 @@ export async function createApp(
     profiles: profileService,
     stories,
     storyRunner,
+    knowledge,
     workspaces: workspaceService,
     conversations: conversationService,
     exchange,

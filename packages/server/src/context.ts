@@ -7,6 +7,7 @@ import type { OverviewCache } from './fs/overview';
 import type { FolderPicker } from './fs/picker';
 import type { GenerationService } from './jobs/generation';
 import type { JobQueue } from './jobs/queue';
+import type { KnowledgeService } from './knowledge/service';
 import type { Logger } from './log';
 import type { ConversationService } from './services/conversations';
 import type { ProfileService } from './profiles/service';
@@ -43,6 +44,8 @@ export interface AppContext {
   profiles: ProfileService;
   stories: StoryService;
   storyRunner: StoryRunner;
+  /** Knowledge profiles (one per user profile). */
+  knowledge: KnowledgeService;
   workspaces: WorkspaceService;
   conversations: ConversationService;
   exchange: ExchangeService;

@@ -28,8 +28,16 @@ export type NormalizeStoryResult<T> =
 export interface StoryNormalizeContext {
   kind: StoryKind;
   detail?: DetailLevel;
-  /** Mid-story questions are accepted only on a chapter's first run before calibration. */
+  /** Mid-story questions are accepted only while the chapter hasn't asked before. */
   allowQuestions?: boolean;
+  /** Concept keys confirmed in the learner's profile (questions about them are dropped unless they drill down). */
+  confirmedKeys?: ReadonlySet<string>;
+  /** Questions the story's calibration already asked (the story total stays ≤ 12). */
+  askedCount?: number;
+  /** Prefix of this round's question ids ("r2" → r2q1, r2q2, …). */
+  questionIdPrefix?: string;
+  /** Question ids of earlier rounds (valid `parentQuestionId` values). */
+  knownQuestionIds?: ReadonlySet<string>;
 }
 
 // ---- small helpers ---------------------------------------------------------------------------
@@ -709,42 +717,210 @@ function keyPoints(v: unknown, warnings: string[]): string[] {
     );
 }
 
-/** Minimal mid-story question normalisation (questions are only asked from M2 on). */
-function chapterQuestions(v: unknown, warnings: string[]): CalibrationQuestion[] {
-  const out: CalibrationQuestion[] = [];
-  for (const item of arr(v)) {
-    if (!isObj(item)) continue;
+// ---- calibration questions ---------------------------------------------------------------------
+
+const QUESTION_LIST_KEYS = ['questions', 'items', 'ask'];
+
+/** A level option value; null, '' and unknown words mean "no level" (option-specific choices). */
+function optionalLevel(v: unknown): Level | undefined {
+  if (v === null || v === undefined) return undefined;
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (!s) return undefined;
+  if ((LEVELS as readonly string[]).includes(s)) return s as Level;
+  return LEVEL_SYNONYMS[s];
+}
+
+function optionConcept(o: Json): Concept | undefined {
+  if (o.concept !== undefined && o.concept !== null) return toConcept(o.concept);
+  const label = str(o.conceptLabel);
+  const key = str(o.conceptKey);
+  if (!label && !key) return undefined;
+  const l = conceptLabel(label ?? key ?? '');
+  return l ? { key: conceptKey(key ?? l), label: l } : undefined;
+}
+
+interface RawQuestion {
+  agentId?: string;
+  parent?: string;
+  question: Omit<CalibrationQuestion, 'id' | 'parentQuestionId'>;
+}
+
+/** Structurally valid questions (text, concept, 2-6 options), in order. */
+function structuralQuestions(v: unknown, warnings: string[]): RawQuestion[] {
+  const out: RawQuestion[] = [];
+  arr(v).forEach((item, i) => {
+    if (!isObj(item)) return;
+    const n = `Question ${i + 1}`;
     const textValue = str(pick(item, ['text', 'question', 'prompt']));
     const concept = toConcept(item.concept) ?? (textValue ? toConcept(textValue) : undefined);
-    if (!textValue || !concept) continue;
-    const options = arr(item.options)
-      .map((o, i) => {
-        const label = isObj(o) ? str(pick(o, ['label', 'text'])) : str(o);
-        if (!label) return undefined;
-        const level = isObj(o) && o.level != null ? toLevel(o.level, 'idea') : undefined;
-        return {
-          id: (isObj(o) && str(o.id)) || `o${i + 1}`,
-          label: label.slice(0, STORY_LIMITS.calibrationOptionChars),
-          ...(level ? { level } : {}),
-        };
-      })
-      .filter((o): o is NonNullable<typeof o> => !!o)
-      .slice(0, STORY_LIMITS.calibrationOptionsMax);
-    if (options.length < STORY_LIMITS.calibrationOptionsMin) continue;
+    if (!textValue || !concept) {
+      warnings.push(`${n}: no text or concept; dropped.`);
+      return;
+    }
+    const seen = new Set<string>();
+    const options: CalibrationQuestion['options'] = [];
+    for (const o of arr(item.options)) {
+      const obj = isObj(o) ? o : {};
+      const label = isObj(o) ? str(pick(o, ['label', 'text', 'name'])) : str(o);
+      if (!label) continue;
+      const clipped = label.slice(0, STORY_LIMITS.calibrationOptionChars);
+      if (seen.has(clipped.toLowerCase())) continue;
+      seen.add(clipped.toLowerCase());
+      const level = optionalLevel(obj.level);
+      const oc = optionConcept(obj);
+      options.push({
+        id: `o${options.length + 1}`,
+        label: clipped,
+        ...(level ? { level } : {}),
+        ...(oc ? { concept: oc } : {}),
+      });
+    }
+    if (options.length < STORY_LIMITS.calibrationOptionsMin) {
+      warnings.push(`${n}: fewer than ${STORY_LIMITS.calibrationOptionsMin} options; dropped.`);
+      return;
+    }
+    if (options.length > STORY_LIMITS.calibrationOptionsMax) {
+      warnings.push(`${n}: kept the first ${STORY_LIMITS.calibrationOptionsMax} options.`);
+      options.length = STORY_LIMITS.calibrationOptionsMax;
+    }
+    const why = str(pick(item, ['why', 'reason', 'rationale']));
+    const kind = String(item.kind ?? item.type ?? '').toLowerCase();
     out.push({
-      id: `q${out.length + 1}`,
-      concept,
-      text: textValue.slice(0, STORY_LIMITS.calibrationQuestionChars),
-      kind: item.kind === 'multi' ? 'multi' : 'single',
-      options,
-      parentQuestionId: null,
+      agentId: str(item.id),
+      parent: str(pick(item, ['parentQuestionId', 'parentId', 'parent'])),
+      question: {
+        concept,
+        text: clipChars(textValue, STORY_LIMITS.calibrationQuestionChars, `${n} text`, warnings),
+        kind: kind === 'multi' || kind === 'multiple' ? 'multi' : 'single',
+        options,
+        ...(why
+          ? { why: clipChars(why, STORY_LIMITS.calibrationWhyChars, `${n} why`, warnings) }
+          : {}),
+      },
     });
-  }
-  if (out.length > STORY_LIMITS.midStoryQuestions) {
-    warnings.push(`Kept the first ${STORY_LIMITS.midStoryQuestions} questions.`);
-    out.length = STORY_LIMITS.midStoryQuestions;
-  }
+  });
   return out;
+}
+
+/** Final ids (`<prefix>q<k>`) and parent references (earlier rounds or this round). */
+function assignQuestionIds(raw: RawQuestion[], ctx: StoryNormalizeContext): CalibrationQuestion[] {
+  const prefix = ctx.questionIdPrefix ?? '';
+  const known = ctx.knownQuestionIds ?? new Set<string>();
+  const local = new Map<string, string>();
+  raw.forEach((r, i) => {
+    if (r.agentId && !local.has(r.agentId)) local.set(r.agentId, `${prefix}q${i + 1}`);
+  });
+  return raw.map((r, i) => {
+    const id = `${prefix}q${i + 1}`;
+    const parent =
+      r.parent && known.has(r.parent)
+        ? r.parent
+        : r.parent && local.get(r.parent) !== id
+          ? (local.get(r.parent) ?? null)
+          : null;
+    return { id, ...r.question, parentQuestionId: parent };
+  });
+}
+
+/** Drop questions about concepts the learner confirmed (unless they drill into a parent). */
+function dropConfirmed(raw: RawQuestion[], ctx: StoryNormalizeContext): RawQuestion[] {
+  const confirmed = ctx.confirmedKeys;
+  if (!confirmed?.size) return raw;
+  const known = ctx.knownQuestionIds ?? new Set<string>();
+  const agentIds = new Set(raw.map((r) => r.agentId).filter(Boolean));
+  return raw.filter(
+    (r) =>
+      !confirmed.has(r.question.concept.key) ||
+      (!!r.parent && (known.has(r.parent) || agentIds.has(r.parent))),
+  );
+}
+
+export const CONFIRMED_SKIP_WARNING = 'Skipped questions about concepts you already confirmed.';
+export const QUESTION_CAP_WARNING = 'The warm-up question limit was reached.';
+
+export interface CalibrationDraft {
+  outcome: 'ask' | 'ready';
+  questions: CalibrationQuestion[];
+  inferences: InferenceDecl[];
+}
+
+/**
+ * A calibration round's answer: `ready`, or `ask` with 1-5 questions. `ready` with questions is
+ * treated as `ask`. An `ask` without a structurally valid question is invalid (repair round);
+ * when the confirmed-concept filter or the story's 12-question cap leaves nothing, the round is
+ * `ready` with a warning instead, so returning learners are never stuck.
+ */
+export function normalizeCalibrationAnswer(
+  raw: unknown,
+  ctx: StoryNormalizeContext,
+): NormalizeStoryResult<CalibrationDraft> {
+  const warnings: string[] = [];
+  const root = Array.isArray(raw)
+    ? { questions: raw }
+    : unwrap(raw, [...QUESTION_LIST_KEYS, 'status']);
+  if (!root) return { ok: false, error: 'Not a JSON object.', warnings };
+  const status = String(root.status ?? '').toLowerCase();
+  const rawQuestions = arr(pick(root, QUESTION_LIST_KEYS));
+  const inferences = inferenceList(root.inferences);
+  if (rawQuestions.length === 0) {
+    if (status === 'ready' || status === 'done')
+      return { ok: true, value: { outcome: 'ready', questions: [], inferences }, warnings };
+    return {
+      ok: false,
+      error: 'Reply with status "ask" and 1-5 questions, or status "ready".',
+      warnings,
+    };
+  }
+  const structural = structuralQuestions(rawQuestions, warnings);
+  if (!structural.length)
+    return {
+      ok: false,
+      error: 'No valid question: each needs text, a concept and 2-6 options.',
+      warnings,
+    };
+  let kept = dropConfirmed(structural, ctx);
+  if (kept.length < structural.length) warnings.push(CONFIRMED_SKIP_WARNING);
+  if (kept.length > STORY_LIMITS.calibrationQuestionsPerRound) {
+    warnings.push(
+      `Kept the first ${STORY_LIMITS.calibrationQuestionsPerRound} of ${kept.length} questions.`,
+    );
+    kept = kept.slice(0, STORY_LIMITS.calibrationQuestionsPerRound);
+  }
+  const room = Math.max(0, STORY_LIMITS.calibrationQuestionsTotal - (ctx.askedCount ?? 0));
+  if (kept.length > room) {
+    warnings.push(QUESTION_CAP_WARNING);
+    kept = kept.slice(0, room);
+  }
+  if (!kept.length)
+    return { ok: true, value: { outcome: 'ready', questions: [], inferences }, warnings };
+  return {
+    ok: true,
+    value: { outcome: 'ask', questions: assignQuestionIds(kept, ctx), inferences },
+    warnings,
+  };
+}
+
+/** Mid-story questions of a chapter answer (≤ 3, confirmed concepts dropped). */
+function chapterQuestions(
+  v: unknown,
+  ctx: StoryNormalizeContext,
+  warnings: string[],
+): NormalizeStoryResult<CalibrationQuestion[]> {
+  const structural = structuralQuestions(v, warnings);
+  if (!structural.length) return { ok: false, error: 'No valid question.', warnings };
+  let kept = dropConfirmed(structural, ctx);
+  if (!kept.length)
+    return {
+      ok: false,
+      error: 'The questions are about concepts the learner already confirmed; reply with content.',
+      warnings,
+    };
+  if (kept.length < structural.length) warnings.push(CONFIRMED_SKIP_WARNING);
+  if (kept.length > STORY_LIMITS.midStoryQuestions) {
+    warnings.push(`Kept the first ${STORY_LIMITS.midStoryQuestions} questions.`);
+    kept = kept.slice(0, STORY_LIMITS.midStoryQuestions);
+  }
+  return { ok: true, value: assignQuestionIds(kept, ctx), warnings };
 }
 
 export function normalizeChapterAnswer(
@@ -765,11 +941,15 @@ export function normalizeChapterAnswer(
         error: 'Questions are not allowed now; reply with content.',
         warnings,
       };
-    const questions = chapterQuestions(root.questions, warnings);
-    if (!questions.length) return { ok: false, error: 'No valid question.', warnings };
+    const questions = chapterQuestions(root.questions, ctx, warnings);
+    if (!questions.ok) return questions;
     return {
       ok: true,
-      value: { status: 'questions', questions, inferences: inferenceList(root.inferences) },
+      value: {
+        status: 'questions',
+        questions: questions.value,
+        inferences: inferenceList(root.inferences),
+      },
       warnings,
     };
   }

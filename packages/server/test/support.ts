@@ -191,6 +191,8 @@ const prose = (markdown: string) => ({ type: 'prose', markdown });
 /** A valid minimal story answer for the request's purpose (raw output shape). */
 export function storyOutput(req: StoryRunRequest, n: number): unknown {
   switch (req.purpose) {
+    case 'story-calibration':
+      return { status: 'ready', questions: [], inferences: [] };
     case 'story-outline':
       return {
         title: `Fake story ${n}`,
@@ -521,13 +523,20 @@ export function storyCall<T = unknown>(
   return call<T>(server, method, url, body, profileHeaders(profile));
 }
 
+/** Create a story; warm-up questions are off unless the body asks for them. */
 export async function createStory(
   server: CodesplainerApp,
   body: CreateStoryBody,
   profile = DEFAULT_PROFILE_ID,
 ): Promise<StoryView> {
   return expectStatus(
-    await storyCall<StoryView>(server, 'POST', '/api/stories', body, profile),
+    await storyCall<StoryView>(
+      server,
+      'POST',
+      '/api/stories',
+      { calibrate: false, ...body },
+      profile,
+    ),
     201,
   );
 }

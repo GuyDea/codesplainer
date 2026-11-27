@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   STORY_LIMITS,
   clipAtParagraph,
+  CONFIRMED_SKIP_WARNING,
+  QUESTION_CAP_WARNING,
   normalizeBlocks,
+  normalizeCalibrationAnswer,
   normalizeCatchUpAnswer,
   normalizeChapterAnswer,
   normalizeFollowUpAnswer,
@@ -377,5 +380,153 @@ describe('chapter, follow-up and catch-up answers', () => {
     expect(f.ok && f.value.blocks.length).toBe(6);
     const c = normalizeCatchUpAnswer({ answer: { blocks } }, ctx);
     expect(c.ok && c.value.blocks.length).toBe(4);
+  });
+});
+
+describe('normalizeCalibrationAnswer (AC 39)', () => {
+  const levels = ['none', 'idea', 'used', 'expert'];
+  const q = (label: string, patch: Record<string, unknown> = {}) => ({
+    id: `agent-${label}`,
+    concept: { key: label.toLowerCase(), label },
+    text: `How well do you know ${label}?`,
+    kind: 'single',
+    options: levels.map((level) => ({
+      id: level,
+      label: level,
+      level,
+      conceptKey: null,
+      conceptLabel: null,
+    })),
+    parentQuestionId: null,
+    why: '',
+    ...patch,
+  });
+  const cal = (questions: unknown[], c: Partial<StoryNormalizeContext> = {}, status = 'ask') =>
+    normalizeCalibrationAnswer(
+      { status, questions, inferences: [] },
+      { ...ctx, questionIdPrefix: 'r1', ...c },
+    );
+
+  it('6 questions → 5 plus a warning; ids r<n>q<k>; option ids and levels', () => {
+    const r = cal(['A', 'B', 'C', 'D', 'E', 'F'].map((l) => q(l)));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.questions.map((x) => x.id)).toEqual(['r1q1', 'r1q2', 'r1q3', 'r1q4', 'r1q5']);
+    expect(r.warnings).toContain('Kept the first 5 of 6 questions.');
+    expect(r.value.questions[0]!.options).toEqual([
+      { id: 'o1', label: 'none', level: 'none' },
+      { id: 'o2', label: 'idea', level: 'idea' },
+      { id: 'o3', label: 'used', level: 'used' },
+      { id: 'o4', label: 'expert', level: 'expert' },
+    ]);
+  });
+
+  it('option-specific choices keep their concept; null level means none; < 2 options drops the question', () => {
+    const r = cal([
+      q('Tools', {
+        kind: 'multi',
+        options: [
+          {
+            id: 'x',
+            label: 'Fastify',
+            level: 'used',
+            conceptKey: 'fastify',
+            conceptLabel: 'Fastify',
+          },
+          { id: 'y', label: 'None of these', level: null, conceptKey: null, conceptLabel: null },
+        ],
+      }),
+      q('Lonely', { options: [{ id: 'a', label: 'Only one', level: 'used' }] }),
+    ]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.questions).toHaveLength(1);
+    expect(r.value.questions[0]!.kind).toBe('multi');
+    expect(r.value.questions[0]!.options).toEqual([
+      { id: 'o1', label: 'Fastify', level: 'used', concept: { key: 'fastify', label: 'Fastify' } },
+      { id: 'o2', label: 'None of these' },
+    ]);
+    expect(r.warnings).toContain('Question 2: fewer than 2 options; dropped.');
+  });
+
+  it('an ask without a structurally valid question is invalid (repair); ready without questions is fine', () => {
+    expect(cal([q('X', { options: [] })])).toMatchObject({ ok: false });
+    expect(cal([], {}, 'ask')).toMatchObject({ ok: false });
+    expect(cal([], {}, 'ready')).toMatchObject({
+      ok: true,
+      value: { outcome: 'ready', questions: [] },
+    });
+    expect(cal([q('X')], {}, 'ready')).toMatchObject({ ok: true, value: { outcome: 'ask' } });
+    expect(normalizeCalibrationAnswer('not json', ctx).ok).toBe(false);
+  });
+
+  it('confirmed concepts are dropped unless they drill down; nothing left → ready with a warning', () => {
+    const confirmedKeys = new Set(['a', 'b']);
+    const r = cal([q('A'), q('B', { parentQuestionId: 'r1q1' }), q('C')], {
+      confirmedKeys,
+      questionIdPrefix: 'r2',
+      knownQuestionIds: new Set(['r1q1']),
+    });
+    expect(r.ok && r.value.questions.map((x) => [x.concept.key, x.parentQuestionId])).toEqual([
+      ['b', 'r1q1'],
+      ['c', null],
+    ]);
+    expect(r.warnings).toContain(CONFIRMED_SKIP_WARNING);
+    const all = cal([q('A')], { confirmedKeys });
+    expect(all).toMatchObject({ ok: true, value: { outcome: 'ready', questions: [] } });
+    expect(all.warnings).toEqual([CONFIRMED_SKIP_WARNING]);
+  });
+
+  it('the story total stays ≤ 12 questions; at the cap the round is ready', () => {
+    const r = cal(
+      ['A', 'B', 'C', 'D'].map((l) => q(l)),
+      { askedCount: 10 },
+    );
+    expect(r.ok && r.value.questions).toHaveLength(2);
+    expect(r.warnings).toContain(QUESTION_CAP_WARNING);
+    expect(cal([q('A')], { askedCount: 12 })).toMatchObject({
+      ok: true,
+      value: { outcome: 'ready' },
+    });
+  });
+
+  it('parents within the round are mapped; unknown parents become null; inferences keep otherOf', () => {
+    const r = normalizeCalibrationAnswer(
+      {
+        status: 'ask',
+        questions: [
+          q('A'),
+          q('B', { parentQuestionId: 'agent-A' }),
+          q('C', { parentQuestionId: 'zzz' }),
+        ],
+        inferences: [{ key: 'Some Thing', label: 'Some thing', level: 'used', otherOf: 'r1q2' }],
+      },
+      { ...ctx, questionIdPrefix: 'r2' },
+    );
+    expect(r.ok && r.value.questions.map((x) => x.parentQuestionId)).toEqual([null, 'r2q1', null]);
+    expect(r.ok && r.value.inferences).toEqual([
+      { key: 'some-thing', label: 'Some thing', level: 'used', otherOf: 'r1q2' },
+    ]);
+  });
+
+  it('chapter questions: ≤ 3, confirmed ones dropped, all confirmed → invalid', () => {
+    const answer = (questions: unknown[]) => ({ status: 'questions', blocks: [], questions });
+    const r = normalizeChapterAnswer(answer(['A', 'B', 'C', 'D'].map((l) => q(l))), {
+      ...ctx,
+      allowQuestions: true,
+      questionIdPrefix: 'm1',
+    });
+    expect(r.ok && r.value.status === 'questions' && r.value.questions.map((x) => x.id)).toEqual([
+      'm1q1',
+      'm1q2',
+      'm1q3',
+    ]);
+    expect(
+      normalizeChapterAnswer(answer([q('A')]), {
+        ...ctx,
+        allowQuestions: true,
+        confirmedKeys: new Set(['a']),
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/already confirmed/) });
   });
 });

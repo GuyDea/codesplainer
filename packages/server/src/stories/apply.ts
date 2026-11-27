@@ -4,15 +4,25 @@
  * mutate the story inside an open transaction; they never commit.
  */
 import {
+  STORY_LIMITS,
   allRunIds,
+  askedQuestionCount,
+  classifyAssumption,
+  entriesByKey,
+  normalizeCalibrationAnswer,
   normalizeCatchUpAnswer,
   normalizeChapterAnswer,
   normalizeFollowUpAnswer,
   normalizeOutline,
+  type AssumptionDecl,
+  type Assumption,
   type Block,
   type BlocksAnswerDraft,
+  type CalibrationDraft,
+  type CalibrationRound,
   type Chapter,
   type ChapterAnswerDraft,
+  type InferenceDecl,
   type NormalizeStoryResult,
   type OutlineDraft,
   type RunLocation,
@@ -23,17 +33,19 @@ import {
   type Workspace,
 } from '@codesplainer/shared';
 import {
+  CALIBRATION_OUTPUT_SCHEMA,
   CATCHUP_OUTPUT_SCHEMA,
   CHAPTER_OUTPUT_SCHEMA,
   FOLLOWUP_OUTPUT_SCHEMA,
   OUTLINE_OUTPUT_SCHEMA,
 } from '../agents/story-schema';
 import { newId } from '../ids';
+import { storyEvidence, type InferenceInput } from '../knowledge/service';
 import { nowIso } from '../time';
 import { nextPrefetch } from './policy';
 import { StoryRunError } from './errors';
 import type { StoryRunner, StoryTx } from './runner';
-import type { StoryTarget } from './task';
+import { otherAnswersFor, type OtherAnswer, type StoryTarget } from './task';
 import { verifyBlocks } from './verify';
 
 type RunDefaults = Pick<StoryRun, 'provider' | 'model' | 'detail' | 'effort' | 'fast'>;
@@ -88,21 +100,201 @@ export function setCurrent(tx: StoryTx, story: Story, chapterId: string): void {
   maybePrefetch(tx, story);
 }
 
+// ---- calibration ---------------------------------------------------------------------------
+
+/** End the warm-up questions and plan the story (the outline is enqueued). */
+export function endCalibration(tx: StoryTx, story: Story): void {
+  story.calibration.endedAt = nowIso();
+  story.phase = 'outlining';
+  story.outline.run ??= newRun('story-outline', runDefaults(story));
+  tx.enqueue(story.outline.run, 'user');
+}
+
+/** Add and enqueue the next calibration round of the story. */
+export function startRound(tx: StoryTx, story: Story): CalibrationRound {
+  const round: CalibrationRound = {
+    id: newId(),
+    run: newRun('story-calibration', runDefaults(story)),
+    scope: 'story',
+    questions: [],
+  };
+  story.calibration.rounds.push(round);
+  tx.enqueue(round.run, 'user');
+  return round;
+}
+
+/** After a round was answered: the next round, or the outline once a cap is reached. */
+export function afterRoundAnswered(tx: StoryTx, story: Story): void {
+  if (
+    story.calibration.rounds.length >= STORY_LIMITS.calibrationRounds ||
+    askedQuestionCount(story) >= STORY_LIMITS.calibrationQuestionsTotal
+  )
+    endCalibration(tx, story);
+  else startRound(tx, story);
+}
+
+/**
+ * Record agent inferences (after the commit, so a rolled-back transaction writes nothing). An
+ * inference that interprets an "Other" answer carries that text as evidence; one naming a
+ * question without such an answer is ignored. Returns run warnings.
+ */
+export function recordInferences(
+  tx: StoryTx,
+  runner: StoryRunner,
+  story: Story,
+  inferences: InferenceDecl[],
+  others: OtherAnswer[],
+  extra: InferenceInput[] = [],
+  chapter?: Chapter,
+): string[] {
+  const warnings: string[] = [];
+  const items: InferenceInput[] = [...extra];
+  for (const inf of inferences) {
+    const base = storyEvidence(story, chapter);
+    if (inf.otherOf) {
+      const other = others.find((o) => o.questionId === inf.otherOf);
+      if (!other) {
+        warnings.push('Ignored an inference about a question without an "Other" answer.');
+        continue;
+      }
+      items.push({
+        concept: { key: inf.key, label: inf.label },
+        level: inf.level,
+        evidence: { ...base, question: other.question, answer: other.text },
+      });
+    } else
+      items.push({ concept: { key: inf.key, label: inf.label }, level: inf.level, evidence: base });
+  }
+  if (!items.length) return warnings;
+  const known = new Set(tx.space.knowledge.get().entries.map((e) => e.key));
+  const fresh = new Set(items.map((i) => i.concept.key).filter((k) => !known.has(k))).size;
+  if (fresh > runner.knowledge.freeSlots(tx.space))
+    warnings.push('Your knowledge profile is full; some inferred entries were skipped.');
+  tx.afterCommit(() => runner.knowledge.infer(tx.space, items));
+  return warnings;
+}
+
+// ---- assumptions ---------------------------------------------------------------------------
+
+/**
+ * Replace the assumption records of the given scopes with new declarations. Records the learner
+ * answered (corrected/confirmed) are kept, and a new record with the key of a kept one is skipped,
+ * so chips never duplicate. Records of scopes that no longer exist (discarded chapters) go too.
+ * Each new record is classified against the profile with a snapshot; unbacked ones become
+ * inferred entries, conflicts become run warnings.
+ */
+export function replaceAssumptions(
+  tx: StoryTx,
+  story: Story,
+  scopes: Set<string>,
+  decls: { scope: string; decl: AssumptionDecl; chapter?: Chapter }[],
+): { warnings: string[]; inferences: InferenceInput[] } {
+  const live = new Set(['story', ...story.chapters.map((c) => c.id)]);
+  const kept = story.assumptions.filter(
+    (a) => live.has(a.scope) && (!scopes.has(a.scope) || a.correctedAt || a.confirmedAt),
+  );
+  const taken = new Set(kept.map((a) => `${a.scope}\u0000${a.key}`));
+  const byKey = entriesByKey(tx.space.knowledge.get().entries);
+  const warnings: string[] = [];
+  const inferences: InferenceInput[] = [];
+  const fresh: Assumption[] = [];
+  for (const { scope, decl, chapter } of decls) {
+    const id = `${scope}\u0000${decl.key}`;
+    if (taken.has(id)) continue;
+    taken.add(id);
+    const entry = byKey.get(decl.key);
+    const cls = classifyAssumption(decl, byKey);
+    fresh.push({
+      id: newId(),
+      key: decl.key,
+      label: decl.label,
+      level: decl.level,
+      treatment: decl.treatment,
+      scope,
+      class: cls,
+      snapshot: entry ? { level: entry.level, status: entry.status } : null,
+    });
+    if (cls === 'unbacked')
+      inferences.push({
+        concept: { key: decl.key, label: decl.label },
+        level: decl.level,
+        evidence: storyEvidence(story, chapter),
+      });
+    else if (cls === 'conflict')
+      warnings.push(`Assumed "${decl.label}", but you said you don't know it.`);
+  }
+  story.assumptions = [...kept, ...fresh];
+  return { warnings, inferences };
+}
+
 // ---- handlers --------------------------------------------------------------------------------
+
+/** What the normalisers need to know about the learner. */
+export interface LearnerContext {
+  confirmedKeys: ReadonlySet<string>;
+}
 
 export interface Handler<T, V> {
   /** "outline", "chapter", … (used in "The answer is not a valid <name>"). */
   name: string;
   schema: Record<string, unknown>;
   target(story: Story, where: RunLocation): StoryTarget;
-  context(story: Story, target: StoryTarget): StoryNormalizeContext;
+  context(story: Story, target: StoryTarget, learner: LearnerContext): StoryNormalizeContext;
   normalize(raw: unknown, ctx: StoryNormalizeContext): NormalizeStoryResult<T>;
   verify(value: T, workspace: Workspace | null): Promise<{ value: V; warnings: string[] }>;
-  /** Apply a verified answer (the run is already marked done). */
-  apply(tx: StoryTx, story: Story, where: RunLocation, value: V, runner: StoryRunner): void;
+  /** Apply a verified answer (the run is already marked done). Returns extra run warnings. */
+  apply(
+    tx: StoryTx,
+    story: Story,
+    where: RunLocation,
+    value: V,
+    runner: StoryRunner,
+  ): string[] | void;
 }
 
 const ctxOf = (story: Story): StoryNormalizeContext => ({ kind: story.kind, detail: story.detail });
+
+const calibration: Handler<CalibrationDraft, CalibrationDraft> = {
+  name: 'calibration',
+  schema: CALIBRATION_OUTPUT_SCHEMA,
+  target: (_story, where) => ({
+    purpose: 'story-calibration',
+    roundId: where.kind === 'round' ? where.roundId : '',
+  }),
+  context(story, target, learner) {
+    const rounds = story.calibration.rounds;
+    const index =
+      target.purpose === 'story-calibration'
+        ? rounds.findIndex((r) => r.id === target.roundId)
+        : -1;
+    const earlier = rounds.slice(0, Math.max(0, index));
+    return {
+      ...ctxOf(story),
+      confirmedKeys: learner.confirmedKeys,
+      askedCount: earlier.reduce((n, r) => n + r.questions.length, 0),
+      questionIdPrefix: `r${index + 1}`,
+      knownQuestionIds: new Set(earlier.flatMap((r) => r.questions.map((q) => q.id))),
+    };
+  },
+  normalize: normalizeCalibrationAnswer,
+  verify: async (value) => ({ value, warnings: [] }),
+  apply(tx, story, where, value, runner) {
+    if (where.kind !== 'round') return;
+    const round = story.calibration.rounds.find((r) => r.id === where.roundId);
+    if (!round || story.phase !== 'calibrating') return;
+    round.outcome = value.outcome;
+    round.questions = value.questions;
+    const warnings = recordInferences(
+      tx,
+      runner,
+      story,
+      value.inferences,
+      otherAnswersFor(story, { purpose: 'story-calibration', roundId: round.id }),
+    );
+    if (value.outcome === 'ready') endCalibration(tx, story);
+    return warnings;
+  },
+};
 
 const outline: Handler<OutlineDraft, OutlineDraft> = {
   name: 'outline',
@@ -111,7 +303,7 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
   context: ctxOf,
   normalize: normalizeOutline,
   verify: async (value) => ({ value, warnings: [] }),
-  apply(tx, story, _where, value) {
+  apply(tx, story, _where, value, runner) {
     const discarded = story.chapters;
     const chapters: Chapter[] = value.chapters.map((c) => ({
       id: newId(),
@@ -128,6 +320,30 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
       quizzes: [],
     }));
     story.chapters = chapters;
+    const decls = [
+      ...value.prerequisites.map((decl) => ({ scope: 'story', decl })),
+      ...value.chapters.flatMap((c, i) => {
+        const ch = chapters[i] as Chapter;
+        return c.assumes.map((decl) => ({ scope: ch.id, decl, chapter: ch }));
+      }),
+    ];
+    const assumed = replaceAssumptions(
+      tx,
+      story,
+      new Set(['story', ...chapters.map((c) => c.id)]),
+      decls,
+    );
+    const warnings = [
+      ...assumed.warnings,
+      ...recordInferences(
+        tx,
+        runner,
+        story,
+        value.inferences,
+        otherAnswersFor(story, { purpose: 'story-outline' }),
+        assumed.inferences,
+      ),
+    ];
     story.outline.title = value.title;
     story.outline.summary = value.summary;
     if (!value.title) delete story.outline.title;
@@ -144,13 +360,17 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
         tx.afterCommit(() => tx.space.runs.delete(id));
     const first = chapters[0];
     if (first) setCurrent(tx, story, first.id);
+    return warnings;
   },
 };
 
-interface VerifiedChapter {
-  draft: Extract<ChapterAnswerDraft, { status: 'content' }>;
-  blocks: Block[];
-}
+type VerifiedChapter =
+  | { draft: Extract<ChapterAnswerDraft, { status: 'content' }>; blocks: Block[] }
+  | { draft: Extract<ChapterAnswerDraft, { status: 'questions' }> };
+
+/** Prefix of a chapter round's question ids (m1, m2, … across the story). */
+const chapterRoundPrefix = (story: Story) =>
+  `m${story.chapters.filter((c) => c.needsInput).length + 1}`;
 
 const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
   name: 'chapter',
@@ -158,20 +378,29 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
   target(story, where) {
     const id = where.kind === 'chapter' ? where.chapterId : '';
     const ch = chapterOf(story, id);
+    const record = ch?.needsInput;
+    const afterQuestions =
+      !!ch &&
+      !!record &&
+      (!!record.answers || !!record.skipped) &&
+      ch.run.attempt === record.run.attempt + 1;
     return {
       purpose: 'story-chapter',
       chapterId: id,
-      allowQuestions: false,
+      allowQuestions: !!ch && !ch.calibrated,
+      ...(afterQuestions ? { afterQuestions } : {}),
       ...(ch?.variant ? { variant: ch.variant } : {}),
     };
   },
-  context: (story, target) => ({
+  context: (story, target, learner) => ({
     ...ctxOf(story),
     allowQuestions: target.purpose === 'story-chapter' && target.allowQuestions,
+    confirmedKeys: learner.confirmedKeys,
+    questionIdPrefix: chapterRoundPrefix(story),
   }),
   normalize: normalizeChapterAnswer,
   async verify(value, workspace) {
-    if (value.status !== 'content') throw new Error('Mid-story questions are not supported yet.');
+    if (value.status !== 'content') return { value: { draft: value }, warnings: [] };
     const { blocks, warnings } = await verifyBlocks(value.content.blocks, workspace);
     if (!blocks.length)
       throw new StoryRunError(
@@ -179,10 +408,27 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
       );
     return { value: { draft: value, blocks }, warnings };
   },
-  apply(tx, story, where, value) {
+  apply(tx, story, where, value, runner) {
     if (where.kind !== 'chapter') return;
     const ch = chapterOf(story, where.chapterId);
     if (!ch) return;
+    const target = this.target(story, where);
+    const others = otherAnswersFor(story, target);
+    if (value.draft.status === 'questions') {
+      // Mid-story questions: the run is done; a record of it (own id, session kept) asks them.
+      ch.needsInput = {
+        id: newId(),
+        scope: 'chapter',
+        run: { ...structuredClone(ch.run), id: newId() },
+        outcome: 'ask',
+        questions: value.draft.questions,
+      };
+      ch.calibrated = true;
+      const warnings = recordInferences(tx, runner, story, value.draft.inferences, others, [], ch);
+      maybePrefetch(tx, story);
+      return warnings;
+    }
+    if (!('blocks' in value)) return;
     const hadContent = ch.content !== undefined;
     const { content } = value.draft;
     ch.content = {
@@ -198,8 +444,26 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
       delete ch.verifiedAt;
       delete story.completedAt;
     }
+    const assumed = replaceAssumptions(
+      tx,
+      story,
+      new Set([ch.id]),
+      value.draft.assumes.map((decl) => ({ scope: ch.id, decl, chapter: ch })),
+    );
     tx.touch({ kind: 'content', chapterId: ch.id });
     maybePrefetch(tx, story);
+    return [
+      ...assumed.warnings,
+      ...recordInferences(
+        tx,
+        runner,
+        story,
+        value.draft.inferences,
+        others,
+        assumed.inferences,
+        ch,
+      ),
+    ];
   },
 };
 
@@ -253,6 +517,7 @@ const catchUp: Handler<BlocksAnswerDraft, Block[]> = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const HANDLERS: Partial<Record<StoryPurpose, Handler<any, any>>> = {
+  'story-calibration': calibration,
   'story-outline': outline,
   'story-chapter': chapter,
   'story-followup': followUp,

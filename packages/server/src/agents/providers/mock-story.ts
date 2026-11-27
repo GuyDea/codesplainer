@@ -3,22 +3,33 @@
  * and the real file tree, written in the raw shape of the story output schemas so they go through
  * normalisation, verification and validation like real answers.
  *
- * - outline: 5 chapters, always one assumption ("Git", abbreviated)
+ * - calibration round 1: "How well do you know <language>?" (the four levels) + "Which of these
+ *   have you used?" (tools from the manifests, or three generic options when fewer than 2 are
+ *   found, + "None of these"); round 2 only after none/idea: one drill-down about modules and
+ *   imports (parentQuestionId = question 1); otherwise ready. "Other" texts → inferences.
+ * - outline: 5 chapters, always one assumption ("Git", abbreviated); a "<language> in a
+ *   nutshell" first chapter when the learner knows the language at none/idea, else the language
+ *   is a story-level assumption (skipped)
  * - chapter 1: prose + overview diagram + html bar chart (inline SVG, --cs-* colours)
  * - chapter 2: prose + code excerpt of the entry file + illustrative snippet + playground
  *   (Previous/Next through the top-level modules, aria-live caption); suggests a quiz
- * - chapters 3-5: prose + key points
+ * - chapter 3: one mid-story question about modules and imports when the profile doesn't know the
+ *   concept and questions are allowed; else prose + key points (as chapters 4-5)
+ * - nutshell / prerequisite chapters: prose + a small diagram
  * - follow-ups: prose quoting the question (+ a small diagram when the chapter has one)
  * - catch-ups: "X in a nutshell" prose + a 3-box diagram
  * Every step calls scan.step() (activity + CODESPLAINER_MOCK_DELAY_MS) and honours abort.
  */
-import { basename, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import {
   DETAIL_LEVEL_INFO,
+  LEVELS,
+  LEVEL_LABELS,
   conceptKey,
   toPosixPath,
   type Chapter,
   type GraphSpec,
+  type Level,
 } from '@codesplainer/shared';
 import type { StoryTask } from '../../stories/task';
 import { AgentError, type AgentRunResult, type StoryRunRequest } from '../types';
@@ -99,6 +110,156 @@ function snippetFor(language: string) {
       code: 'module math:\n  add(a, b) = a + b\n\nmodule app:\n  use math.add\n  print(add(2, 3))',
     }
   );
+}
+
+// ---- calibration ---------------------------------------------------------------------------------
+
+const MODULES = { key: 'modules-and-imports', label: 'Modules and imports' };
+
+const levelOptions = () =>
+  LEVELS.map((level, i) => ({
+    id: `o${i + 1}`,
+    label: LEVEL_LABELS[level],
+    level,
+    conceptKey: null,
+    conceptLabel: null,
+  }));
+
+function question(patch: Record<string, unknown>) {
+  return { kind: 'single', options: levelOptions(), parentQuestionId: null, why: '', ...patch };
+}
+
+const KNOWN_TOOLS: Record<string, string> = {
+  react: 'React',
+  vue: 'Vue',
+  svelte: 'Svelte',
+  fastify: 'Fastify',
+  express: 'Express',
+  koa: 'Koa',
+  vite: 'Vite',
+  webpack: 'webpack',
+  zod: 'zod',
+  vitest: 'Vitest',
+  jest: 'Jest',
+  electron: 'Electron',
+  tailwindcss: 'Tailwind CSS',
+};
+
+const GENERIC_TOOLS = [
+  { key: 'package-managers', label: 'A package manager (npm, pip…)' },
+  { key: 'test-runners', label: 'A test runner' },
+  { key: 'build-tools', label: 'A bundler or build tool' },
+];
+
+/** Tools named in the first folder's manifests (package.json dependencies, go.mod, …). */
+async function manifestTools(scan: Scan): Promise<{ key: string; label: string }[]> {
+  const folder = scan.folders[0];
+  if (!folder) return [];
+  await scan.step('Reading the manifests', folder.path);
+  const tools: { key: string; label: string }[] = [];
+  try {
+    const pkg = JSON.parse((await readText(join(folder.path, 'package.json'))) || '{}') as Record<
+      string,
+      unknown
+    >;
+    const deps = { ...(pkg.dependencies as object), ...(pkg.devDependencies as object) };
+    for (const name of Object.keys(deps).sort()) {
+      const label = KNOWN_TOOLS[name];
+      if (label) tools.push({ key: conceptKey(label), label });
+    }
+  } catch {
+    // Not JSON: no tools from package.json.
+  }
+  const has = async (name: string) => (await readText(join(folder.path, name))) !== '';
+  if (await has('go.mod')) tools.push({ key: 'go-modules', label: 'Go modules' });
+  if (await has('Cargo.toml')) tools.push({ key: 'cargo', label: 'Cargo' });
+  if ((await has('pyproject.toml')) || (await has('requirements.txt')))
+    tools.push({ key: 'pip', label: 'pip' });
+  return tools.slice(0, 5);
+}
+
+/** The level the learner gave for a concept: calibration answers first, then the profile. */
+function knownLevel(task: StoryTask, key: string): Level | undefined {
+  for (const round of task.story.calibration.rounds) {
+    const q = round.questions.find((x) => x.concept.key === key);
+    const a = q && round.answers?.find((x) => x.questionId === q.id);
+    const level = a && q.options.find((o) => a.optionIds.includes(o.id))?.level;
+    if (level) return level;
+  }
+  return task.knowledge.find((k) => k.key === key)?.level;
+}
+
+const otherInferences = (task: StoryTask) =>
+  task.otherAnswers.map((o) => ({
+    key: o.concept.key,
+    label: o.concept.label,
+    level: 'idea',
+    otherOf: o.questionId,
+  }));
+
+async function calibrationAnswer(task: StoryTask, scan: Scan) {
+  const t = task.target;
+  const rounds = task.story.calibration.rounds;
+  const index = t.purpose === 'story-calibration' ? rounds.findIndex((r) => r.id === t.roundId) : 0;
+  const language = primaryLanguage(task);
+  const inferences = otherInferences(task);
+  await scan.step('Thinking about what you already know');
+  if (index <= 0) {
+    const found = await manifestTools(scan);
+    const tools = found.length >= 2 ? found : GENERIC_TOOLS;
+    return {
+      status: 'ask',
+      questions: [
+        question({
+          id: 'q1',
+          concept: { key: conceptKey(language), label: words(language, 6) },
+          text: `How well do you know ${language}?`,
+          why: `So I know how much ${language} to explain`,
+        }),
+        question({
+          id: 'q2',
+          concept: { key: 'project-tools', label: 'Project tools' },
+          kind: 'multi',
+          text: 'Which of these have you used?',
+          why: 'So I can skip the tools you already know',
+          options: [
+            ...tools.map((tool, i) => ({
+              id: `t${i + 1}`,
+              label: tool.label,
+              level: 'used',
+              conceptKey: tool.key,
+              conceptLabel: tool.label,
+            })),
+            {
+              id: 'none',
+              label: 'None of these',
+              level: null,
+              conceptKey: null,
+              conceptLabel: null,
+            },
+          ],
+        }),
+      ],
+      inferences,
+    };
+  }
+  const first = rounds[0]?.questions[0];
+  const level = first ? knownLevel(task, first.concept.key) : undefined;
+  if (index === 1 && first && (level === 'none' || level === 'idea'))
+    return {
+      status: 'ask',
+      questions: [
+        question({
+          id: 'q1',
+          concept: MODULES,
+          text: 'Have you worked with modules and imports?',
+          parentQuestionId: first.id,
+          why: 'Every file in the project uses them',
+        }),
+      ],
+      inferences,
+    };
+  return { status: 'ready', questions: [], inferences };
 }
 
 // ---- workspace facts ---------------------------------------------------------------------------
@@ -222,18 +383,46 @@ async function outline(task: StoryTask, scan: Scan) {
   await scan.step('Planning the chapters');
   const language = primaryLanguage(task);
   const subject = task.workspace?.name ?? 'the project';
+  const known = task.overview?.languages[0] !== undefined;
+  const level = known ? knownLevel(task, conceptKey(language)) : undefined;
+  const gap = level === 'none' || level === 'idea';
+  const nutshell = gap
+    ? [
+        {
+          title: `${words(language, 5)} in a nutshell`,
+          goal: `Learn the ${language} basics the rest of this story relies on`,
+          why: `The later chapters read ${language} code`,
+          assumes: [],
+          explains: [{ key: conceptKey(language), label: words(language, 6) }],
+        },
+      ]
+    : [];
+  const languageAssumption =
+    known && !gap
+      ? [
+          {
+            key: conceptKey(language),
+            label: words(language, 6),
+            level: 'used',
+            treatment: 'skipped',
+          },
+        ]
+      : [];
   return {
     title: words(`How ${subject} works`, 6),
     summary: `A short tour of ${subject}, written in ${language}: its parts, where it starts and how the parts work together.`,
-    prerequisites: [GIT],
-    chapters: CHAPTERS.map((c, i) => ({
-      title: c.title,
-      goal: c.goal,
-      why: c.why,
-      assumes: i === 0 ? [GIT] : [],
-      explains: c.explains.map(concept),
-    })),
-    inferences: [],
+    prerequisites: [GIT, ...languageAssumption],
+    chapters: [
+      ...nutshell,
+      ...CHAPTERS.map((c, i) => ({
+        title: c.title,
+        goal: c.goal,
+        why: c.why,
+        assumes: i === 0 ? [GIT] : [],
+        explains: c.explains.map(concept),
+      })),
+    ],
+    inferences: otherInferences(task),
   };
 }
 
@@ -258,8 +447,8 @@ async function chapterAnswer(task: StoryTask, scan: Scan, chapter: Chapter, inde
     assumes: index === 0 ? [GIT] : [],
     explains: (CHAPTERS[index]?.explains ?? [chapter.title]).map(concept),
     suggestQuiz: false,
-    questions: [],
-    inferences: [],
+    questions: [] as unknown[],
+    inferences: otherInferences(task),
   };
   const max = Math.min(DETAIL_LEVEL_INFO[task.detail].max, 8);
   if (index === 0) {
@@ -338,6 +527,24 @@ async function chapterAnswer(task: StoryTask, scan: Scan, chapter: Chapter, inde
     base.suggestQuiz = true;
     return base;
   }
+  const allowQuestions = task.target.purpose === 'story-chapter' && task.target.allowQuestions;
+  if (index === 2 && allowQuestions && !task.knowledge.some((k) => k.key === MODULES.key)) {
+    await scan.step('Checking what you know about imports');
+    return {
+      ...base,
+      status: 'questions',
+      blocks: [],
+      keyPoints: [],
+      questions: [
+        question({
+          id: 'q1',
+          concept: MODULES,
+          text: 'Have you worked with modules and imports?',
+          why: 'This chapter follows imports between files',
+        }),
+      ],
+    };
+  }
   await scan.step(`Writing "${chapter.title}"`);
   base.blocks = [
     prose(
@@ -346,6 +553,35 @@ async function chapterAnswer(task: StoryTask, scan: Scan, chapter: Chapter, inde
   ];
   base.keyPoints = [chapter.goal, chapter.why];
   return base;
+}
+
+/** A nutshell / prerequisite chapter: prose + a small diagram. */
+async function nutshellAnswer(task: StoryTask, scan: Scan, chapter: Chapter) {
+  const label = chapter.explains[0]?.label ?? chapter.title.replace(/ in a nutshell$/i, '');
+  await scan.step(`Explaining ${label}`);
+  return {
+    status: 'content',
+    summary: `${label} in a nutshell.`,
+    keyPoints: [`${label} is what the next chapters build on`],
+    blocks: [
+      prose(
+        `${variantIntro(task)}**${label} in a nutshell.** Before going further, here is just enough ${label} to follow the rest of the story: what it is, what it is for and the one idea to keep in mind.`,
+      ),
+      block({
+        type: 'diagram',
+        diagram: miniDiagram(`${label} in a nutshell`, [
+          'What it is',
+          label,
+          'How the story uses it',
+        ]),
+      }),
+    ],
+    assumes: [],
+    explains: chapter.explains.length ? chapter.explains : [concept(label)],
+    suggestQuiz: false,
+    questions: [],
+    inferences: otherInferences(task),
+  };
 }
 
 function miniDiagram(title: string, labels: string[]): RawSpec {
@@ -436,14 +672,24 @@ export async function runMockStory(
   const { target, story } = task;
   let output: unknown;
   switch (target.purpose) {
+    case 'story-calibration':
+      output = await calibrationAnswer(task, scan);
+      break;
     case 'story-outline':
       output = await outline(task, scan);
       break;
     case 'story-chapter': {
-      const index = story.chapters.findIndex((c) => c.id === target.chapterId);
-      const chapter = story.chapters[index];
+      const chapter = story.chapters.find((c) => c.id === target.chapterId);
       if (!chapter) throw new AgentError('unknown', 'Chapter not found.');
-      output = await chapterAnswer(task, scan, chapter, index);
+      const regular = story.chapters.filter(
+        (c) => c.kind === 'regular' && !/ in a nutshell$/i.test(c.title),
+      );
+      const known = CHAPTERS.findIndex((c) => c.title === chapter.title);
+      const index = known >= 0 ? known : regular.indexOf(chapter);
+      output =
+        index < 0
+          ? await nutshellAnswer(task, scan, chapter)
+          : await chapterAnswer(task, scan, chapter, index);
       break;
     }
     case 'story-followup': {

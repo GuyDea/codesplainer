@@ -78,6 +78,7 @@ export class ProfileService {
     if (space) {
       for (const story of space.stories.all()) this.deps.runner.stopStory(story);
       await space.stories.close();
+      await space.knowledge.close();
       await space.runs.close();
     }
     try {

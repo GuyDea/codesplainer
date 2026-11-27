@@ -35,6 +35,8 @@ export type ServerEvent =
       item: ActivityItem;
     }
   | { type: 'story.deleted'; profileId: string; storyId: string; workspaceId: string | null }
+  /** The knowledge profile changed; clients refetch GET /api/knowledge when `revision` is newer. */
+  | { type: 'knowledge.updated'; profileId: string; revision: number }
   | { type: 'profiles.updated'; profiles: UserProfile[]; lastUsedId: string };
 
 export type ServerEventType = ServerEvent['type'];
@@ -54,5 +56,6 @@ export const SERVER_EVENT_TYPES: ServerEventType[] = [
   'story.summary',
   'story.activity',
   'story.deleted',
+  'knowledge.updated',
   'profiles.updated',
 ];

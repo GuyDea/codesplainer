@@ -64,6 +64,21 @@
  *  PATCH  /api/stories/:id/chapters/:cid  UpdateChapterBody -> StoryChangeSet
  *  POST   /api/stories/:id/chapters/:cid/ask  StoryAskBody  -> StoryChangeSet
  *  DELETE /api/stories/:id/followups/:fid               -> StoryChangeSet
+ *  POST   /api/stories/:id/calibration  CalibrationBody  -> StoryChangeSet  (409 when the round isn't open)
+ *  POST   /api/stories/:id/calibration/skip             -> StoryChangeSet  ("Skip, just explain"; 409 when not calibrating)
+ *  POST   /api/stories/:id/chapters/:cid/calibration  CalibrationBody -> StoryChangeSet  (mid-story questions)
+ *  POST   /api/stories/:id/chapters/:cid/calibration/skip  -> StoryChangeSet
+ *  POST   /api/stories/:id/assumptions/:aid/correct  CorrectAssumptionBody -> StoryChangeSet
+ *                                                          ("I don't actually know this": catch-up / prerequisite chapter)
+ *  POST   /api/stories/:id/assumptions/:aid/confirm     -> StoryChangeSet  ("Yes, I know this")
+ *  DELETE /api/stories/:id/catchups/:cuid               -> StoryChangeSet
+ *
+ *  Knowledge profile of the header's profile (every route needs `x-codesplainer-profile`):
+ *  GET    /api/knowledge                                -> KnowledgeView
+ *  POST   /api/knowledge/entries  KnowledgeEntryBody    -> KnowledgeEntry (manual; an existing key is updated)
+ *  PATCH  /api/knowledge/entries/:eid  KnowledgePatchBody -> KnowledgeEntry (level → confirmed; confirm keeps it)
+ *  DELETE /api/knowledge/entries/:eid                   -> { ok: true }
+ *  POST   /api/knowledge/reset                          -> { ok: true }   (removes every entry)
  *
  *  GET    /api/events?profile=<id>                      -> text/event-stream of ServerEvent (see events.ts);
  *                                                          story events only for that profile
@@ -82,6 +97,7 @@ export const DEFAULT_PORT = 4777;
 import { z } from 'zod';
 import { graphOriginSchema, type Conversation, type GraphEntry } from './conversation';
 import { DETAIL_LEVELS } from './kinds';
+import { levelSchema } from './knowledge';
 import { profileNameSchema, type UserProfile } from './profiles';
 import { effortSchema, providerIdSchema, type ProviderInfo } from './providers';
 import { STORY_KINDS, storyRunOptionsSchema, type StorySummary } from './story';
@@ -243,7 +259,7 @@ export const createStoryBodySchema = storyRunOptionsSchema
     kind: z.enum(STORY_KINDS).optional(),
     workspaceId: z.string().min(1).optional(),
     question: storyQuestion,
-    /** Ask warm-up questions first (from M2; ignored before). */
+    /** Ask warm-up questions first (calibration rounds); false starts the outline directly. */
     calibrate: z.boolean().default(true),
   })
   .superRefine((b, ctx) => {
@@ -292,6 +308,49 @@ export const storyRetryBodySchema = storyRunOptionsSchema.extend({
   discardChapters: z.boolean().optional(),
 });
 export type StoryRetryBody = z.infer<typeof storyRetryBodySchema>;
+
+// ---- calibration, assumptions, knowledge ---------------------------------------------------------
+
+export const calibrationAnswerBodySchema = z.object({
+  questionId: z.string().min(1).max(40),
+  optionIds: z.array(z.string().min(1).max(40)).max(STORY_LIMITS.calibrationOptionsMax).default([]),
+  /** Free-text "Other" answer (never paste secrets). */
+  other: z.string().trim().max(STORY_LIMITS.otherChars).optional(),
+  skipped: z.boolean().default(false),
+});
+
+/** Answers of one calibration round (story or chapter): exactly one per question. */
+export const calibrationBodySchema = z.object({
+  roundId: z.string().min(1),
+  answers: z
+    .array(calibrationAnswerBodySchema)
+    .min(1)
+    .max(STORY_LIMITS.calibrationQuestionsPerRound),
+});
+export type CalibrationBody = z.input<typeof calibrationBodySchema>;
+
+/** "I don't actually know this" (default level: none). */
+export const correctAssumptionBodySchema = z.object({ level: levelSchema.default('none') });
+export type CorrectAssumptionBody = z.input<typeof correctAssumptionBodySchema>;
+
+const knowledgeLabel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(STORY_LIMITS.conceptLabelChars)
+  .refine((s) => s.split(/\s+/).length <= STORY_LIMITS.conceptLabelWords, {
+    message: `A label has at most ${STORY_LIMITS.conceptLabelWords} words.`,
+  });
+
+export const knowledgeEntryBodySchema = z.object({ label: knowledgeLabel, level: levelSchema });
+export type KnowledgeEntryBody = z.infer<typeof knowledgeEntryBodySchema>;
+
+export const knowledgePatchBodySchema = z
+  .object({ level: levelSchema.optional(), confirm: z.literal(true).optional() })
+  .refine((b) => b.level !== undefined || b.confirm !== undefined, {
+    message: 'Nothing to change.',
+  });
+export type KnowledgePatchBody = z.infer<typeof knowledgePatchBodySchema>;
 
 export const listStoriesQuerySchema = z.object({
   workspaceId: z.string().min(1).optional(),

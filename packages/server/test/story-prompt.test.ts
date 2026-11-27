@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HARD_RULES } from '../src/agents/prompt';
 import { STORY_SYSTEM_PROMPT, buildStoryPrompt, quoteBlock } from '../src/agents/story-prompt';
-import { chapter, followUp, prose, story, task } from './story-fixtures';
+import { calibrationQa, profileDigest } from '../src/knowledge/digest';
+import { chapter, followUp, prose, run, story, task } from './story-fixtures';
 
 describe('story system prompt', () => {
   it('carries the read-only rules verbatim', () => {
@@ -141,5 +142,159 @@ describe('quoteBlock', () => {
     expect(q.split('⏎')).toHaveLength(20);
     expect(quoteBlock('a"b\u0007', 10)).toBe(`"a'b"`);
     expect(quoteBlock('abcdef', 4)).toBe('"abc…"');
+  });
+});
+
+describe('learner digest (AC 43)', () => {
+  const at = (i: number) => new Date(Date.UTC(2025, 0, 1) + i * 1000).toISOString();
+  const entry = (
+    key: string,
+    label: string,
+    i: number,
+    status: 'confirmed' | 'inferred' = 'confirmed',
+  ) => ({
+    id: key,
+    key,
+    label,
+    level: 'used' as const,
+    status,
+    createdAt: at(i),
+    updatedAt: at(i),
+    evidence: [
+      {
+        source: 'calibration' as const,
+        at: at(i),
+        storyTitle: 'Secret story title',
+        answer: 'evidence text',
+      },
+    ],
+  });
+
+  it('≤ 150 lines, relevant entries first, no evidence or story titles', () => {
+    const many = Array.from({ length: 200 }, (_, i) => entry(`k${i}`, `Concept ${i}`, i));
+    const relevant = [
+      entry('zod-schemas', 'Zod schemas', 1, 'inferred'),
+      entry('asked', 'Asked concept', 2),
+      entry('assumed', 'Assumed concept', 3),
+    ];
+    const s = story({
+      question: 'How are zod schemas used here?',
+      calibration: {
+        skipped: false,
+        rounds: [
+          {
+            id: 'r',
+            run: run({ purpose: 'story-calibration' }),
+            scope: 'story',
+            outcome: 'ask',
+            questions: [
+              {
+                id: 'r1q1',
+                concept: { key: 'asked', label: 'Asked concept' },
+                text: 'How well do you know it?',
+                kind: 'single',
+                parentQuestionId: null,
+                options: [
+                  { id: 'o1', label: 'Used it', level: 'used' },
+                  { id: 'o2', label: 'No' },
+                ],
+              },
+            ],
+            answers: [
+              {
+                questionId: 'r1q1',
+                optionIds: ['o1'],
+                other: 'In "two" projects',
+                skipped: false,
+                at: 'x',
+              },
+            ],
+          },
+        ],
+      },
+      assumptions: [
+        {
+          id: 'a1',
+          key: 'assumed',
+          label: 'Assumed concept',
+          level: 'used',
+          treatment: 'skipped',
+          scope: 'story',
+          class: 'backed',
+          snapshot: null,
+        },
+      ],
+    });
+    const digest = profileDigest([...many, ...relevant], s);
+    expect(digest).toHaveLength(150);
+    expect(
+      digest
+        .slice(0, 3)
+        .map((d) => d.key)
+        .sort(),
+    ).toEqual(['asked', 'assumed', 'zod-schemas']);
+    expect(digest[3]!.key).toBe('k199');
+    const t = task(
+      s,
+      { purpose: 'story-outline' },
+      { knowledge: digest, calibrationQa: calibrationQa(s) },
+    );
+    const user = buildStoryPrompt(t).user;
+    expect(user).toContain('# Learner');
+    expect(user).toContain('- zod-schemas | "Zod schemas" | used | inferred');
+    expect(user).toContain(
+      `Calibration Q&A:\n- "How well do you know it?" → "Used it, Other: In 'two' projects"`,
+    );
+    expect(user).not.toContain('Secret story title');
+    expect(user).not.toContain('evidence text');
+  });
+
+  it('every content purpose carries the learner section; calibration has its own task', () => {
+    const c = chapter({
+      id: 'c9',
+      followUps: [followUp({ id: 'f9' })],
+      catchUps: [
+        {
+          id: 'u9',
+          concept: { key: 'git', label: 'Git' },
+          trigger: 'assumption',
+          run: run({ purpose: 'story-catchup' }),
+        },
+      ],
+    });
+    const s = story({ chapters: [c] });
+    const knowledge = [
+      { key: 'git', label: 'Git', level: 'none' as const, status: 'confirmed' as const },
+    ];
+    for (const target of [
+      { purpose: 'story-outline' },
+      { purpose: 'story-chapter', chapterId: 'c9', allowQuestions: false },
+      { purpose: 'story-followup', chapterId: 'c9', followUpId: 'f9' },
+      { purpose: 'story-catchup', chapterId: 'c9', catchUpId: 'u9' },
+    ] as const) {
+      const user = buildStoryPrompt(task(s, target, { knowledge })).user;
+      expect(user).toContain('- git | "Git" | none | confirmed');
+    }
+    const empty = buildStoryPrompt(task(s, { purpose: 'story-outline' })).user;
+    expect(empty).toContain('(empty: nothing is known about the learner yet)');
+    const rounds = [
+      {
+        id: 'r1',
+        run: run({ purpose: 'story-calibration' }),
+        scope: 'story' as const,
+        questions: [],
+      },
+    ];
+    const cal = buildStoryPrompt(
+      task(story({ phase: 'calibrating', calibration: { rounds, skipped: false } }), {
+        purpose: 'story-calibration',
+        roundId: 'r1',
+      }),
+    ).user;
+    expect(cal).toContain('# Task: calibration (answer type: calibration)');
+    expect(cal).toContain('Warm-up round 1 of up to 3');
+    expect(cal).toContain('drill into the prerequisites');
+    expect(cal).toContain('Never ask about concepts answered "Know it well"');
+    expect(cal).toContain('Reply with ONLY the JSON object of type calibration.');
   });
 });

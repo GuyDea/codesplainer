@@ -108,6 +108,7 @@ export function task(s: Story, target: StoryTarget, patch: Partial<StoryTask> = 
     tree: 'demo/\n  src/\n    app.ts',
     knowledge: [],
     calibrationQa: [],
+    otherAnswers: [],
     ...patch,
   };
 }

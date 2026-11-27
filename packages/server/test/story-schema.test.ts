@@ -1,6 +1,7 @@
 /** Story output schemas must be accepted by every strict structured-output mode. */
 import { describe, expect, it } from 'vitest';
 import {
+  CALIBRATION_OUTPUT_SCHEMA,
   CATCHUP_OUTPUT_SCHEMA,
   CHAPTER_OUTPUT_SCHEMA,
   FOLLOWUP_OUTPUT_SCHEMA,
@@ -33,6 +34,7 @@ function walk(schema: Node, problems: string[], path = '$', depth = 0): number {
 
 describe('story output schemas', () => {
   it.each([
+    ['calibration', CALIBRATION_OUTPUT_SCHEMA],
     ['outline', OUTLINE_OUTPUT_SCHEMA],
     ['chapter', CHAPTER_OUTPUT_SCHEMA],
     ['follow-up', FOLLOWUP_OUTPUT_SCHEMA],

@@ -6,7 +6,7 @@ import {
   type ActivityItem,
 } from './conversation';
 import { DETAIL_LEVELS } from './kinds';
-import { conceptSchema, levelSchema } from './knowledge';
+import { ASSUMPTION_CLASSES, conceptSchema, levelSchema } from './knowledge';
 import { effortSchema, providerIdSchema } from './providers';
 import { blockListSchema } from './story-blocks';
 import { STORY_LIMITS } from './story-limits';
@@ -138,8 +138,6 @@ export const calibrationRoundSchema = z.object({
   skipped: z.boolean().optional(),
 });
 export type CalibrationRound = z.infer<typeof calibrationRoundSchema>;
-
-export const ASSUMPTION_CLASSES = ['backed', 'inferred', 'unbacked', 'conflict'] as const;
 
 export const assumptionSchema = z.object({
   id: z.string().min(1),
@@ -352,6 +350,46 @@ export function chapterStateLabel(
   const { state, rewriteFailed } = chapterDisplayState(c);
   const base = state === 'generating' && hasContent(c) ? 'Rewriting' : CHAPTER_STATE_LABELS[state];
   return rewriteFailed ? `${base} · rewrite failed` : base;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calibration helpers
+// ---------------------------------------------------------------------------------------------
+
+/** A round waits for answers: its run is done, it asked, and it was neither answered nor skipped. */
+export const isRoundOpen = (
+  r: Pick<CalibrationRound, 'run' | 'outcome' | 'answers' | 'skipped' | 'questions'>,
+): boolean =>
+  r.run.status === 'done' &&
+  r.outcome === 'ask' &&
+  r.questions.length > 0 &&
+  !r.answers &&
+  !r.skipped;
+
+/** The story's open calibration round (the latest round while calibrating), if any. */
+export function openRound(
+  story: Pick<Story, 'phase' | 'calibration'>,
+): CalibrationRound | undefined {
+  if (story.phase !== 'calibrating') return undefined;
+  const last = story.calibration.rounds[story.calibration.rounds.length - 1];
+  return last && isRoundOpen(last) ? last : undefined;
+}
+
+/** Questions asked so far by the story's calibration rounds (the 12-question cap counts these). */
+export const askedQuestionCount = (story: Pick<Story, 'calibration'>): number =>
+  story.calibration.rounds.reduce((n, r) => n + r.questions.length, 0);
+
+/** Human text of one answer ("Used it", "Other: …", "Skipped"). */
+export function calibrationAnswerText(
+  question: CalibrationQuestion,
+  answer: CalibrationAnswer,
+): string {
+  if (answer.skipped) return 'Skipped';
+  const labels = answer.optionIds
+    .map((id) => question.options.find((o) => o.id === id)?.label)
+    .filter((l): l is string => !!l);
+  const other = answer.other?.trim();
+  return [...labels, ...(other ? [`Other: ${other}`] : [])].join(', ') || 'No answer';
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { registerFsRoutes } from './fs';
 import { registerGraphRoutes } from './graphs';
 import { registerHealthRoutes } from './health';
 import { registerImportRoutes } from './import';
+import { registerKnowledgeRoutes } from './knowledge';
 import { registerProfileRoutes } from './profiles';
 import { registerProviderRoutes } from './providers';
 import { registerSettingsRoutes } from './settings';
@@ -27,4 +28,5 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext): void {
   registerProfileRoutes(app, ctx);
   registerStoryRoutes(app, ctx);
   registerStoryRunRoutes(app, ctx);
+  registerKnowledgeRoutes(app, ctx);
 }

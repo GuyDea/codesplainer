@@ -108,6 +108,12 @@ const CALIBRATION_QUESTION_SCHEMA: Schema = object({
   why: str('≤ 100 chars.'),
 });
 
+export const CALIBRATION_OUTPUT_SCHEMA: Schema = object({
+  status: { type: 'string', enum: ['ask', 'ready'] },
+  questions: list(CALIBRATION_QUESTION_SCHEMA, '1-5 questions when status is "ask"; else [].'),
+  inferences: INFERENCES_SCHEMA,
+});
+
 export const OUTLINE_OUTPUT_SCHEMA: Schema = object({
   title: str('Story title, ≤ 8 words.'),
   summary: str('One or two sentences.'),

@@ -57,6 +57,7 @@ describe('creating stories', () => {
     const res = await storyCall<StoryView>(server, 'POST', '/api/stories', {
       workspaceId: ws.id,
       question: 'How does it work?',
+      calibrate: false,
     });
     log.stop();
     const s = expectStatus(res, 201);
@@ -236,11 +237,19 @@ describe('progress', () => {
       const ch = st.chapters.find((c) => c.id === id)!;
       if (ch.run.status === 'idle')
         expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${id}/generate`), {}), 200);
-      await waitForStory(
+      const ready = await waitForStory(
         server,
         s.id,
         (v) => v.chapters.find((c) => c.id === id)!.run.status === 'done',
       );
+      if (!ready.chapters.find((c) => c.id === id)!.content) {
+        // Mid-story questions (the mock's chapter 3): skip them, the chapter is written anyway.
+        expectStatus(
+          await storyCall(server, 'POST', url(s, `/chapters/${id}/calibration/skip`)),
+          200,
+        );
+        await waitForStory(server, s.id, (v) => !!v.chapters.find((c) => c.id === id)!.content);
+      }
       set = expectStatus(
         await storyCall<StoryChangeSet>(server, 'PATCH', url(s, `/chapters/${id}`), {
           understood: true,

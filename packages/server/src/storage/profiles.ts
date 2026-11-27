@@ -1,6 +1,6 @@
 /**
  * Local user profiles: the registry (<dataDir>/profiles.json) and one ProfileSpace per profile
- * (<dataDir>/profiles/<id>/: stories and raw story outputs). Profiles are a convenience, not a
+ * (<dataDir>/profiles/<id>/: stories, raw story outputs and the knowledge profile). Profiles are a convenience, not a
  * security boundary.
  *
  * Missing registry → a "Default" profile is created. Corrupt registry → quarantined and rebuilt
@@ -20,6 +20,7 @@ import {
 import type { Logger } from '../log';
 import { nowIso } from '../time';
 import { loadJsonFile, writeJsonSerialized } from './atomic';
+import { KnowledgeStore } from './knowledge';
 import { RunStore } from './runs';
 import { StoryStore } from './stories';
 
@@ -28,6 +29,7 @@ export interface ProfileSpace {
   dir: string;
   stories: StoryStore;
   runs: RunStore;
+  knowledge: KnowledgeStore;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -131,6 +133,7 @@ export class ProfileStore {
       dir,
       stories: await StoryStore.open(dir, id, this.log, { debounceMs: this.debounceMs }),
       runs: new RunStore(join(dir, 'runs')),
+      knowledge: await KnowledgeStore.open(dir, this.log, { debounceMs: this.debounceMs }),
     };
   }
 
@@ -206,10 +209,14 @@ export class ProfileStore {
   }
 
   async flush(): Promise<void> {
-    await Promise.allSettled(this.allSpaces().map((s) => s.stories.flush()));
+    await Promise.allSettled(
+      this.allSpaces().flatMap((s) => [s.stories.flush(), s.knowledge.flush()]),
+    );
   }
 
   async close(): Promise<void> {
-    await Promise.allSettled(this.allSpaces().map((s) => s.stories.close()));
+    await Promise.allSettled(
+      this.allSpaces().flatMap((s) => [s.stories.close(), s.knowledge.close()]),
+    );
   }
 }

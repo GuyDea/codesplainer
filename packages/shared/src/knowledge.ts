@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { STORY_LIMITS } from './story-limits';
 
 /**
- * Concepts and knowledge levels. M1 ships the concept shape used by chapters (`explains`) and
- * assumptions; the knowledge profile itself (entries, evidence) arrives with calibration.
+ * Concepts, knowledge levels and the knowledge profile of a user profile
+ * (<dataDir>/profiles/<id>/knowledge.json). Entries are either `confirmed` (the learner said so)
+ * or `inferred` (an agent or the app guessed); only the learner promotes an inference. The merge
+ * rules live in the server's KnowledgeService; this module holds the shapes and pure helpers.
  */
 
 export const LEVELS = ['none', 'idea', 'used', 'expert'] as const;
@@ -38,4 +40,120 @@ export function conceptKey(label: string, fallback = 'concept'): string {
     .slice(0, STORY_LIMITS.conceptKeyChars)
     .replace(/-+$/g, '');
   return key || fallback;
+}
+
+/** Position of a level (none 0 … expert 3). */
+export const levelRank = (level: Level): number => LEVELS.indexOf(level);
+
+// ---- knowledge profile -------------------------------------------------------------------------
+
+export const KNOWLEDGE_FORMAT = 'codesplainer/knowledge-profile';
+
+export const EVIDENCE_SOURCES = [
+  'calibration',
+  'manual',
+  'inferred',
+  'correction',
+  'understood',
+  'quiz',
+] as const;
+export type EvidenceSource = (typeof EVIDENCE_SOURCES)[number];
+
+export const KNOWLEDGE_STATUSES = ['confirmed', 'inferred'] as const;
+export type KnowledgeStatus = (typeof KNOWLEDGE_STATUSES)[number];
+
+export const evidenceSchema = z.object({
+  source: z.enum(EVIDENCE_SOURCES),
+  at: z.string(),
+  storyId: z.string().optional(),
+  /** Snapshot: shown even after the story is deleted. */
+  storyTitle: z.string().max(200).optional(),
+  chapterTitle: z.string().max(200).optional(),
+  question: z.string().max(STORY_LIMITS.calibrationQuestionChars).optional(),
+  answer: z.string().max(STORY_LIMITS.otherChars).optional(),
+  /** The level this evidence speaks for (calibration, manual, correction, inferred). */
+  level: levelSchema.optional(),
+  result: z.enum(['correct', 'partial', 'incorrect']).optional(),
+});
+export type Evidence = z.infer<typeof evidenceSchema>;
+
+export const knowledgeEntrySchema = z.object({
+  id: z.string().min(1),
+  key: z.string().min(1).max(STORY_LIMITS.conceptKeyChars),
+  label: z.string().min(1).max(STORY_LIMITS.conceptLabelChars),
+  level: levelSchema,
+  status: z.enum(KNOWLEDGE_STATUSES),
+  quiz: z.object({ state: z.enum(['passed', 'failed']), at: z.string() }).optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** Newest first, at most 10. */
+  evidence: z.array(evidenceSchema).max(STORY_LIMITS.evidencePerEntry).default([]),
+});
+export type KnowledgeEntry = z.infer<typeof knowledgeEntrySchema>;
+
+export const knowledgeFileSchema = z.object({
+  format: z.literal(KNOWLEDGE_FORMAT),
+  version: z.literal(1),
+  revision: z.number().int().nonnegative().default(0),
+  entries: z
+    .array(knowledgeEntrySchema)
+    .max(STORY_LIMITS.profileEntries)
+    .default([])
+    .refine((entries) => new Set(entries.map((e) => e.key)).size === entries.length, {
+      message: 'Knowledge entries must have unique keys.',
+    }),
+});
+export type KnowledgeFile = z.infer<typeof knowledgeFileSchema>;
+
+export const emptyKnowledgeFile = (): KnowledgeFile => ({
+  format: KNOWLEDGE_FORMAT,
+  version: 1,
+  revision: 0,
+  entries: [],
+});
+
+/** What GET /api/knowledge returns (the whole profile; `knowledge.updated` carries only the revision). */
+export interface KnowledgeView {
+  revision: number;
+  entries: KnowledgeEntry[];
+}
+
+/**
+ * A free-text concept label as stored: squished, ≤ 6 words, ≤ 60 chars. Empty when nothing is
+ * left.
+ */
+export function cleanConceptLabel(value: string): string {
+  const w = value.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const label = w.slice(0, STORY_LIMITS.conceptLabelWords).join(' ');
+  return label.length > STORY_LIMITS.conceptLabelChars
+    ? label.slice(0, STORY_LIMITS.conceptLabelChars).trimEnd()
+    : label;
+}
+
+export const ASSUMPTION_CLASSES = ['backed', 'inferred', 'unbacked', 'conflict'] as const;
+export type AssumptionClass = (typeof ASSUMPTION_CLASSES)[number];
+
+/** Map of entries by concept key. */
+export function entriesByKey(
+  entries: readonly KnowledgeEntry[],
+): ReadonlyMap<string, KnowledgeEntry> {
+  return new Map(entries.map((e) => [e.key, e]));
+}
+
+/**
+ * Class of a declared assumption against a profile (FR-64):
+ * - backed: a confirmed entry at or above the assumed level;
+ * - conflict: a confirmed entry below the assumed level ("you said you don't know it");
+ * - inferred: only an inferred entry (it isn't confirmed, whatever its level);
+ * - unbacked: no entry at all.
+ * The server stores the class at generation time; the UI re-evaluates it with the live profile.
+ */
+export function classifyAssumption(
+  a: { key: string; level: Level },
+  byKey: ReadonlyMap<string, Pick<KnowledgeEntry, 'level' | 'status'>>,
+): AssumptionClass {
+  const entry = byKey.get(a.key);
+  if (!entry) return 'unbacked';
+  if (entry.status === 'inferred') return 'inferred';
+  return levelRank(entry.level) >= levelRank(a.level) ? 'backed' : 'conflict';
 }

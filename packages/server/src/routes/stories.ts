@@ -1,6 +1,11 @@
-/** Stories of the header's profile: list, create, read, rename/move, delete, export, chapters. */
+/**
+ * Stories of the header's profile: list, create, read, rename/move, delete, export, chapters,
+ * warm-up questions (story and chapter rounds), assumption corrections and catch-ups.
+ */
 import type { FastifyInstance } from 'fastify';
 import {
+  calibrationBodySchema,
+  correctAssumptionBodySchema,
   createStoryBodySchema,
   listStoriesQuerySchema,
   regenerateBodySchema,
@@ -18,6 +23,8 @@ import { sendDownload } from './download';
 type IdParams = { Params: { id: string } };
 type ChapterParams = { Params: { id: string; cid: string } };
 type FollowUpParams = { Params: { id: string; fid: string } };
+type CatchUpParams = { Params: { id: string; cuid: string } };
+type AssumptionParams = { Params: { id: string; aid: string } };
 
 export function registerStoryRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/stories', async (request): Promise<StoriesResponse> => {
@@ -67,5 +74,44 @@ export function registerStoryRoutes(app: FastifyInstance, ctx: AppContext): void
   });
   app.delete<FollowUpParams>('/api/stories/:id/followups/:fid', async (request) =>
     ctx.stories.deleteFollowUp(requireProfile(request, ctx), request.params.id, request.params.fid),
+  );
+  app.delete<CatchUpParams>('/api/stories/:id/catchups/:cuid', async (request) =>
+    ctx.stories.deleteCatchUp(requireProfile(request, ctx), request.params.id, request.params.cuid),
+  );
+
+  // Warm-up questions.
+  app.post<IdParams>('/api/stories/:id/calibration', async (request) => {
+    const space = requireProfile(request, ctx);
+    const body = parseWith(calibrationBodySchema, request.body);
+    return ctx.stories.submitCalibration(space, request.params.id, body);
+  });
+  app.post<IdParams>('/api/stories/:id/calibration/skip', async (request) =>
+    ctx.stories.skipCalibration(requireProfile(request, ctx), request.params.id),
+  );
+  app.post<ChapterParams>('/api/stories/:id/chapters/:cid/calibration', async (request) => {
+    const space = requireProfile(request, ctx);
+    const body = parseWith(calibrationBodySchema, request.body);
+    return ctx.stories.submitChapterCalibration(space, request.params.id, request.params.cid, body);
+  });
+  app.post<ChapterParams>('/api/stories/:id/chapters/:cid/calibration/skip', async (request) =>
+    ctx.stories.skipChapterCalibration(
+      requireProfile(request, ctx),
+      request.params.id,
+      request.params.cid,
+    ),
+  );
+
+  // Assumed knowledge.
+  app.post<AssumptionParams>('/api/stories/:id/assumptions/:aid/correct', async (request) => {
+    const space = requireProfile(request, ctx);
+    const body = parseWith(correctAssumptionBodySchema, request.body ?? {});
+    return ctx.stories.correctAssumption(space, request.params.id, request.params.aid, body.level);
+  });
+  app.post<AssumptionParams>('/api/stories/:id/assumptions/:aid/confirm', async (request) =>
+    ctx.stories.confirmAssumption(
+      requireProfile(request, ctx),
+      request.params.id,
+      request.params.aid,
+    ),
   );
 }

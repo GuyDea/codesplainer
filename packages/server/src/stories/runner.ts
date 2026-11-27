@@ -47,6 +47,7 @@ import { AgentError, type ActivityInput, type ProviderRegistry } from '../agents
 import { HttpError, conflict, notFound } from '../errors';
 import type { EventBus } from '../events';
 import type { OverviewCache } from '../fs/overview';
+import type { KnowledgeService } from '../knowledge/service';
 import { STORED_ACTIVITY_LIMIT, pushActivity, type LiveRun } from '../jobs/activity';
 import type { AbortReason, JobQueue } from '../jobs/queue';
 import type { Logger } from '../log';
@@ -82,6 +83,7 @@ export interface StoryRunnerDeps {
   bus: EventBus;
   overview: OverviewCache;
   queue: JobQueue;
+  knowledge: KnowledgeService;
   log: Logger;
 }
 
@@ -235,6 +237,11 @@ export class StoryRunner {
     return this.closing;
   }
 
+  /** The knowledge profile service (handlers record inferences after their commit). */
+  get knowledge(): KnowledgeService {
+    return this.deps.knowledge;
+  }
+
   assertOpen(): void {
     if (this.closing) throw new HttpError(503, 'shutting_down', 'The server is shutting down.');
   }
@@ -382,6 +389,17 @@ export class StoryRunner {
           'chapters_exist',
           'Retrying the outline replaces all chapters. Confirm to discard them.',
         );
+    } else if (where.kind === 'round') {
+      const rounds = story.calibration.rounds;
+      const round = rounds.find((r) => r.id === where.roundId);
+      if (
+        round !== rounds[rounds.length - 1] ||
+        round?.answers ||
+        story.calibration.endedAt ||
+        story.phase !== 'calibrating'
+      )
+        throw conflict('Only the latest unanswered warm-up round can be retried.');
+      if (run.status === 'done') throw conflict('This round already finished.');
     } else if (run.status === 'done') {
       throw conflict('Use Explain differently to regenerate.');
     } else if (run.status === 'idle') {
@@ -569,6 +587,7 @@ export class StoryRunner {
         settings,
         overview: this.deps.overview,
         log: this.deps.log,
+        knowledge: latest.space.knowledge.get().entries,
       });
       const ready = current();
       if (!ready) return;
@@ -580,7 +599,9 @@ export class StoryRunner {
         !this.fresh.has(jobKey(runId, attempt))
           ? source.id
           : undefined;
-      const ctx = handler.context(ready.story, target);
+      const ctx = handler.context(ready.story, target, {
+        confirmedKeys: this.deps.knowledge.confirmedKeys(ready.space),
+      });
       const result = await this.deps.registry.get(run.provider).run({
         purpose: run.purpose,
         storyTask: task,
@@ -624,7 +645,8 @@ export class StoryRunner {
         r.warnings = unique([...normalized.warnings, ...verified.warnings, ...result.warnings]);
         finalize(r);
         delete r.error;
-        handler.apply(tx, done.story, where, verified.value, this);
+        const extra = handler.apply(tx, done.story, where, verified.value, this);
+        if (extra?.length) r.warnings = unique([...r.warnings, ...extra]);
       } catch (e) {
         tx.abort();
         throw e;

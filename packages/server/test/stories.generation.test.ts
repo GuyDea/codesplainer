@@ -258,3 +258,231 @@ describe('story generation', () => {
     expect(done.outline.run).toMatchObject({ status: 'done', provider: 'codex', attempt: 2 });
   });
 });
+
+describe('warm-up and mid-story runs (fake provider)', () => {
+  const levels = ['none', 'idea', 'used', 'expert'];
+  /** A raw calibration question about `label` with the four level options. */
+  const rawQuestion = (id: string, label: string, parent: string | null = null) => ({
+    id,
+    concept: { key: label.toLowerCase(), label },
+    text: `How well do you know ${label}?`,
+    kind: 'single',
+    options: levels.map((level, i) => ({
+      id: `o${i}`,
+      label: level,
+      level,
+      conceptKey: null,
+      conceptLabel: null,
+    })),
+    parentQuestionId: parent,
+    why: '',
+  });
+  const skipAll = (round: { id: string; questions: { id: string }[] }) => ({
+    roundId: round.id,
+    answers: round.questions.map((q) => ({ questionId: q.id, optionIds: [], skipped: true })),
+  });
+
+  it('caps: 5 + 5 + 2 questions in 3 rounds, then the outline (no 4th round); rounds fork the previous one', async () => {
+    let round = 0;
+    claude.behaveStory(async (req) => {
+      if (req.purpose !== 'story-calibration') return storyAnswer(req, 0, 'claude');
+      round++;
+      const output = {
+        status: 'ask',
+        questions: Array.from({ length: 6 }, (_, i) => rawQuestion(`a${i}`, `Topic ${round}-${i}`)),
+        inferences: [],
+      };
+      return {
+        output,
+        rawText: JSON.stringify(output),
+        session: { provider: 'claude', id: `cal-${round}` },
+        warnings: [],
+      };
+    });
+    const s = await newStory({ calibrate: true });
+    for (let i = 0; i < 3; i++) {
+      const v = await waitForStory(
+        server,
+        s.id,
+        (x) => x.calibration.rounds[i]?.run.status === 'done',
+      );
+      const r = v.calibration.rounds[i]!;
+      expect(r.questions).toHaveLength(i < 2 ? 5 : 2);
+      expect(r.questions[0]!.id).toBe(`r${i + 1}q1`);
+      expectStatus(
+        await storyCall(server, 'POST', `/api/stories/${s.id}/calibration`, skipAll(r)),
+        200,
+      );
+    }
+    const planned = await outlineDone(s.id);
+    expect(planned.calibration.rounds).toHaveLength(3);
+    expect(planned.calibration.rounds[0]!.run.warnings).toContain(
+      'Kept the first 5 of 6 questions.',
+    );
+    expect(planned.calibration.rounds[2]!.run.warnings).toContain(
+      'The warm-up question limit was reached.',
+    );
+    const reqs = claude.storyRequests.filter((r) => r.storyTask.story.id === s.id);
+    const cal = reqs.filter((r) => r.purpose === 'story-calibration');
+    expect(cal.map((r) => r.forkSessionId)).toEqual([undefined, 'cal-1', 'cal-2']);
+    expect(reqs.find((r) => r.purpose === 'story-outline')!.forkSessionId).toBe('cal-3');
+  });
+
+  it('retry: only the latest unanswered round; a failed round can be retried', async () => {
+    let fail = true;
+    claude.behaveStory(async (req) => {
+      if (req.purpose === 'story-calibration' && fail) throw new AgentError('process', 'boom');
+      if (req.purpose !== 'story-calibration') return storyAnswer(req, 0, 'claude');
+      const output = { status: 'ask', questions: [rawQuestion('a', 'Rust')], inferences: [] };
+      return { output, rawText: JSON.stringify(output), warnings: [] };
+    });
+    const s = await newStory({ calibrate: true });
+    const failed = await waitForStory(
+      server,
+      s.id,
+      (v) => v.calibration.rounds[0]?.run.status === 'error',
+    );
+    const r1 = failed.calibration.rounds[0]!;
+    fail = false;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/runs/${r1.run.id}/retry`, {}),
+      200,
+    );
+    const asked = await waitForStory(
+      server,
+      s.id,
+      (v) => v.calibration.rounds[0]?.run.status === 'done',
+    );
+    const done = await storyCall<{ error: { message: string } }>(
+      server,
+      'POST',
+      `/api/stories/${s.id}/runs/${r1.run.id}/retry`,
+      {},
+    );
+    expect(done.status).toBe(409);
+    expectStatus(
+      await storyCall(
+        server,
+        'POST',
+        `/api/stories/${s.id}/calibration`,
+        skipAll(asked.calibration.rounds[0]!),
+      ),
+      200,
+    );
+    const two = await waitForStory(
+      server,
+      s.id,
+      (v) => v.calibration.rounds[1]?.run.status === 'done',
+    );
+    const answered = await storyCall<{ error: { message: string } }>(
+      server,
+      'POST',
+      `/api/stories/${s.id}/runs/${r1.run.id}/retry`,
+      {},
+    );
+    expect(answered.status).toBe(409);
+    expect(answered.json.error.message).toBe(
+      'Only the latest unanswered warm-up round can be retried.',
+    );
+    expect(two.calibration.rounds).toHaveLength(2);
+  });
+
+  it('AC 43: outline, chapter, follow-up and catch-up prompts carry the learner digest and the Q&A', async () => {
+    claude.behaveStory(async (req) => {
+      if (req.purpose !== 'story-calibration') return storyAnswer(req, 0, 'claude');
+      const output =
+        req.storyTask.story.calibration.rounds.length > 1
+          ? { status: 'ready', questions: [], inferences: [] }
+          : { status: 'ask', questions: [rawQuestion('a', 'Rust')], inferences: [] };
+      return { output, rawText: JSON.stringify(output), warnings: [] };
+    });
+    const s = await newStory({ calibrate: true });
+    const r1 = (
+      await waitForStory(server, s.id, (v) => v.calibration.rounds[0]?.run.status === 'done')
+    ).calibration.rounds[0]!;
+    const q = r1.questions[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/calibration`, {
+        roundId: r1.id,
+        answers: [{ questionId: q.id, optionIds: [q.options[2]!.id] }],
+      }),
+      200,
+    );
+    const ready = await chapterDone(s.id, 0);
+    const ch = ready.chapters[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/chapters/${ch.id}/ask`, {
+        question: 'Why?',
+      }),
+      200,
+    );
+    await waitForRun(server, s.id, (v) => v.chapters[0]!.followUps[0]?.run);
+    const reqs = claude.storyRequests.filter((r) => r.storyTask.story.id === s.id);
+    for (const purpose of ['story-outline', 'story-chapter', 'story-followup'] as const) {
+      const prompt = reqs.find((r) => r.purpose === purpose)!.prompt.user;
+      expect(prompt).toContain('# Learner');
+      expect(prompt).toContain(`- rust | "Rust" | used | confirmed`);
+      expect(prompt).toContain(`Calibration Q&A:\n- "How well do you know Rust?" → "used"`);
+    }
+  });
+
+  it('mid-story: the chapter re-run forks the record, quotes the answers and may not ask again', async () => {
+    let chapterCalls = 0;
+    claude.behaveStory(async (req) => {
+      if (req.purpose !== 'story-chapter') return storyAnswer(req, 0, 'claude');
+      chapterCalls++;
+      if (req.storyTask.target.purpose === 'story-chapter' && req.storyTask.target.allowQuestions) {
+        const output = {
+          ...(storyOutput(req, 0) as object),
+          status: 'questions',
+          blocks: [],
+          questions: [rawQuestion('a', 'Generics')],
+        };
+        return {
+          output,
+          rawText: JSON.stringify(output),
+          session: { provider: 'claude', id: 'asked' },
+          warnings: [],
+        };
+      }
+      // A second questions answer is invalid now.
+      const again = {
+        ...(storyOutput(req, 0) as object),
+        status: 'questions',
+        blocks: [],
+        questions: [rawQuestion('a', 'Generics')],
+      };
+      expect(req.validate(again)).toMatchObject({
+        ok: false,
+        error: 'Questions are not allowed now; reply with content.',
+      });
+      return storyAnswer(req, 0, 'claude');
+    });
+    const s = await newStory();
+    const asked = await waitForStory(server, s.id, (v) => !!v.chapters[0]?.needsInput);
+    const ch = asked.chapters[0]!;
+    const q = ch.needsInput!.questions[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', `/api/stories/${s.id}/chapters/${ch.id}/calibration`, {
+        roundId: ch.needsInput!.id,
+        answers: [{ questionId: q.id, optionIds: [q.options[1]!.id], other: 'Only in Java' }],
+      }),
+      200,
+    );
+    const written = await waitForStory(server, s.id, (v) => !!v.chapters[0]!.content);
+    expect(written.chapters[0]!.calibrated).toBe(true);
+    const rerun = claude.storyRequests
+      .filter((r) => r.storyTask.story.id === s.id && r.purpose === 'story-chapter')
+      .pop()!;
+    expect(chapterCalls).toBeGreaterThanOrEqual(2);
+    expect(rerun.forkSessionId).toBe('asked');
+    expect(rerun.prompt.user).toContain(
+      'You asked the learner these questions; here are the answers:',
+    );
+    expect(rerun.prompt.user).toContain('"idea, Other: Only in Java"');
+    expect(rerun.prompt.user).toContain('# Free-text answers to interpret');
+    expect(rerun.prompt.user).toContain(
+      'Reply with status "content". Questions are not allowed now.',
+    );
+  });
+});

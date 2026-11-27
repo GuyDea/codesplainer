@@ -99,6 +99,7 @@ export function ProgressView({
   providerName,
   queuePosition,
   onCancel,
+  label,
   className,
 }: ProgressViewProps) {
   const queued = graph.status === 'queued';
@@ -122,7 +123,7 @@ export function ProgressView({
       ? 'Starting…'
       : last?.kind === 'thinking'
         ? 'Thinking…'
-        : 'Exploring the code…';
+        : (label ?? 'Exploring the code…');
 
   return (
     <div

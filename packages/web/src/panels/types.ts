@@ -16,6 +16,7 @@ import type {
   ProviderInfo,
   Workspace,
 } from '@codesplainer/shared';
+import type { ReactNode } from 'react';
 
 export interface RetryOptions {
   provider?: ProviderId;
@@ -176,12 +177,17 @@ export interface AskBarProps {
   placeholder?: string;
   /** Focus the input on mount. */
   autoFocus?: boolean;
+  /** (Added) Controls shown before the scope chip, e.g. the Diagram | Story mode switch. */
+  leading?: ReactNode;
   className?: string;
 }
 
 /** Live view while a diagram is queued/running. */
 export interface ProgressViewProps {
-  graph: GraphEntry;
+  /** A diagram, or anything with its lifecycle fields (story runs). */
+  graph: Pick<GraphEntry, 'status' | 'createdAt' | 'startedAt' | 'model'>;
+  /** Status text while running (default "Exploring the code…"). */
+  label?: string;
   activity: ActivityItem[];
   providerName: string;
   /** 1-based position in the queue when queued. */

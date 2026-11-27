@@ -159,10 +159,13 @@ export function onUnknownProfile(handler: ((err: ApiRequestError) => void) | nul
 }
 
 /** Headers of every request: the active profile, plus the client header on mutations. */
-export function baseHeaders(withClientHeader: boolean): Record<string, string> {
+export function baseHeaders(
+  withClientHeader: boolean,
+  profile: string | null = activeProfile,
+): Record<string, string> {
   const headers: Record<string, string> = {};
   if (withClientHeader) headers[CLIENT_HEADER] = CLIENT_HEADER_VALUE;
-  if (activeProfile) headers[PROFILE_HEADER] = activeProfile;
+  if (profile) headers[PROFILE_HEADER] = profile;
   return headers;
 }
 
@@ -175,6 +178,8 @@ export interface RequestOptions {
   query?: Query;
   body?: unknown;
   signal?: AbortSignal;
+  /** Send this profile instead of the active one (profile management only). */
+  profile?: string;
 }
 
 /** Low-level JSON request. */
@@ -185,7 +190,7 @@ export async function request<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     accept: 'application/json',
-    ...baseHeaders(method !== 'GET'),
+    ...baseHeaders(method !== 'GET', options.profile ?? activeProfile),
   };
   let body: string | undefined;
   if (method !== 'GET') {
@@ -330,6 +335,9 @@ export const api = {
   // ---- stories ----
   listStories: (query: { workspaceId?: string; kind?: StoryKind } = {}) =>
     request<StoriesResponse>('GET', '/stories', { query }),
+  /** Story summaries of another profile (the management dialog shows their count). */
+  listStoriesOf: (profileId: string) =>
+    request<StoriesResponse>('GET', '/stories', { profile: profileId }),
   createStory: (body: CreateStoryBody) => request<StoryView>('POST', '/stories', { body }),
   getStory: (id: string, signal?: AbortSignal) =>
     request<StoryView>('GET', `/stories/${seg(id)}`, { signal }),

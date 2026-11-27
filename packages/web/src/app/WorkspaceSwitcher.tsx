@@ -8,8 +8,13 @@ const MAX_RECENT = 8;
 
 export function WorkspaceSwitcher({ route }: { route: Route }) {
   const workspaces = useAppStore((s) => s.workspaces);
+  const storyWorkspace = useAppStore((s) =>
+    route.name === 'story' && s.story?.id === route.storyId ? s.story.workspaceId : null,
+  );
   const currentId =
-    route.name === 'workspace' || route.name === 'conversation' ? route.workspaceId : null;
+    route.name === 'workspace' || route.name === 'conversation'
+      ? route.workspaceId
+      : storyWorkspace;
   const current = workspaces.find((w) => w.id === currentId);
   const recent = useMemo(() => sortWorkspacesRecent(workspaces).slice(0, MAX_RECENT), [workspaces]);
 

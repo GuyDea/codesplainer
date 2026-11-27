@@ -64,6 +64,7 @@ export function AskBar({
   draft,
   variant = 'bar',
   placeholder,
+  leading,
   autoFocus,
   className,
 }: AskBarProps) {
@@ -335,6 +336,7 @@ export function AskBar({
         )}
       />
       <div className={cn('flex min-w-0 items-center gap-1', hero ? 'px-3 pb-3' : 'px-2 pb-2')}>
+        {leading}
         {scopeControl}
         <div className="ml-auto flex min-w-0 shrink items-center gap-0.5">
           <Menu

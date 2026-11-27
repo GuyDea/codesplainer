@@ -1,6 +1,8 @@
 import {
   ChevronRight,
   Command,
+  Ellipsis,
+  FileDown,
   Keyboard,
   Map as MapIcon,
   Monitor,
@@ -8,6 +10,7 @@ import {
   Network,
   Settings,
   Sun,
+  Trash,
   WifiOff,
 } from 'lucide-react';
 import { PROVIDER_LABELS, type Theme } from '@codesplainer/shared';
@@ -16,17 +19,21 @@ import { shortcutLabel } from '../lib/platform';
 import { navigate, routes, type AppView, type Route } from '../lib/router';
 import {
   cycleTheme,
+  deleteStoryFlow,
+  exportStory,
   isProviderReady,
   openDialog,
   openSettings,
   reconnectEventsNow,
   renameConversationInline,
+  renameStory,
   setView,
   togglePalette,
   useAppStore,
 } from '../store';
-import { IconButton, InlineEdit, Segmented, Tooltip } from '../ui';
+import { IconButton, InlineEdit, Menu, Segmented, Tooltip } from '../ui';
 import { LogoMark } from './Logo';
+import { ProfilePicker } from './ProfilePicker';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 const THEME_ICONS: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon };
@@ -56,6 +63,18 @@ export function TopBar({ route }: { route: Route }) {
             <ConversationTitle conversationId={route.conversationId} />
           </>
         ) : null}
+        {route.name === 'story' ? (
+          <>
+            <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
+            <StoryTitle storyId={route.storyId} />
+          </>
+        ) : null}
+        {route.name === 'stories' ? (
+          <>
+            <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
+            <span className="truncate px-1.5 text-[13px] font-medium text-fg">Stories</span>
+          </>
+        ) : null}
       </nav>
       <div className="flex justify-center">
         {inConversation ? <ViewToggle view={route.view ?? 'diagram'} /> : null}
@@ -79,6 +98,7 @@ export function TopBar({ route }: { route: Route }) {
           />
         </span>
         <IconButton icon={Settings} label="Settings" onClick={() => openSettings('general')} />
+        <ProfilePicker />
       </div>
     </header>
   );
@@ -101,6 +121,46 @@ function ConversationTitle({ conversationId }: { conversationId: string }) {
       className="max-w-[28ch]"
       inputClassName="w-[28ch]"
     />
+  );
+}
+
+function StoryTitle({ storyId }: { storyId: string }) {
+  const story = useAppStore((s) => (s.story?.id === storyId ? s.story : null));
+  if (!story) {
+    return (
+      <span className="ml-1.5 h-3.5 w-32 animate-pulse-soft rounded bg-surface-2" aria-hidden />
+    );
+  }
+  return (
+    <>
+      <InlineEdit
+        value={story.title}
+        label="Story title"
+        onSubmit={(next) => void renameStory(story.id, next)}
+        className="max-w-[28ch]"
+        inputClassName="w-[28ch]"
+      />
+      <Menu
+        items={[
+          {
+            id: 'export',
+            label: 'Export story',
+            icon: FileDown,
+            onSelect: () => void exportStory(story),
+          },
+          { type: 'separator', id: 'sep' },
+          {
+            id: 'delete',
+            label: 'Delete story…',
+            icon: Trash,
+            danger: true,
+            onSelect: () => void deleteStoryFlow(story),
+          },
+        ]}
+      >
+        <IconButton icon={Ellipsis} label="Story actions" size="xs" />
+      </Menu>
+    </>
   );
 }
 

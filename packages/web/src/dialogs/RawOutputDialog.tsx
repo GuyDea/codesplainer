@@ -5,15 +5,18 @@ import { copyText } from '../lib/clipboard';
 import { toast } from '../store';
 import { Button, Dialog, EmptyState, Spinner } from '../ui';
 
-interface Props {
-  conversationId: string;
-  graphId: string;
+type Props = (
+  | { conversationId: string; graphId: string; story?: undefined }
+  | { story: { storyId: string; runId: string }; conversationId?: undefined; graphId?: undefined }
+) & {
   title: string;
   onClose: () => void;
-}
+};
 
-/** The last raw agent answer of a diagram (kept for failed / repaired runs). */
-export function RawOutputDialog({ conversationId, graphId, title, onClose }: Props) {
+/** The last raw agent answer of a diagram or story run (kept for failed / repaired runs). */
+export function RawOutputDialog({ conversationId, graphId, story, title, onClose }: Props) {
+  const storyId = story?.storyId;
+  const runId = story?.runId;
   const [state, setState] = useState<{
     loading: boolean;
     text: string | null;
@@ -26,8 +29,11 @@ export function RawOutputDialog({ conversationId, graphId, title, onClose }: Pro
 
   useEffect(() => {
     let alive = true;
-    api
-      .getRawOutput(conversationId, graphId)
+    const load =
+      storyId && runId
+        ? api.getStoryRunRaw(storyId, runId)
+        : api.getRawOutput(conversationId as string, graphId as string);
+    load
       .then((res) => alive && setState({ loading: false, text: res.text ?? null, error: null }))
       .catch(
         (err: unknown) =>
@@ -36,7 +42,7 @@ export function RawOutputDialog({ conversationId, graphId, title, onClose }: Pro
     return () => {
       alive = false;
     };
-  }, [conversationId, graphId]);
+  }, [conversationId, graphId, storyId, runId]);
 
   const copy = async () => {
     if (!state.text) return;

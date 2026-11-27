@@ -4,6 +4,7 @@ import { GlobalDialogs } from '../dialogs/GlobalDialogs';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { ServerDownScreen } from '../screens/ServerDownScreen';
 import { Splash } from '../screens/Splash';
+import { StoriesScreen } from '../screens/stories/StoriesScreen';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
 import { useAppStore } from '../store';
 import { Spinner } from '../ui';
@@ -27,6 +28,9 @@ const ConversationScreen = lazy(() =>
   })),
 );
 
+const StoryScreen = lazy(() =>
+  import('../screens/story/StoryScreen').then((m) => ({ default: m.StoryScreen })),
+);
 function ScreenFallback() {
   return (
     <div className="flex h-full items-center justify-center">
@@ -89,6 +93,12 @@ function Screen({ route }: { route: Route }) {
           view={route.view ?? 'diagram'}
         />
       );
+    case 'story':
+      return (
+        <StoryScreen key={route.storyId} storyId={route.storyId} chapterId={route.chapterId} />
+      );
+    case 'stories':
+      return <StoriesScreen />;
     case 'unknown':
       return null;
   }

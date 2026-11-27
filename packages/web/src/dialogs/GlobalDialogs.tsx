@@ -2,6 +2,7 @@ import type { Workspace } from '@codesplainer/shared';
 import { closeDialog, useAppStore, type DialogState } from '../store';
 import { ImportDialog } from './ImportDialog';
 import { ModalHost } from './ModalHost';
+import { ProfilesDialog } from './ProfilesDialog';
 import { RawOutputDialog } from './RawOutputDialog';
 import { SettingsDialog } from './settings/SettingsDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -47,6 +48,16 @@ function renderDialog(dialog: DialogState | null, editWorkspace: Workspace | und
           onClose={closeDialog}
         />
       );
+    case 'story-raw-output':
+      return (
+        <RawOutputDialog
+          story={{ storyId: dialog.storyId, runId: dialog.runId }}
+          title={dialog.title}
+          onClose={closeDialog}
+        />
+      );
+    case 'profiles':
+      return <ProfilesDialog onClose={closeDialog} />;
     default:
       return null;
   }

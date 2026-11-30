@@ -2,15 +2,25 @@
 import { useRef } from 'react';
 import { MessageCircleQuestion } from 'lucide-react';
 import {
+  defaultDirection,
   findNode,
   type CodeRef,
+  type GraphSpec,
   type DiagramBlock as DiagramBlockData,
 } from '@codesplainer/shared';
 import { GraphCanvas } from '../../graph';
 import { useNearViewport } from '../useNearViewport';
 import { storyGraphId, type BlockScope } from './ids';
 
-export function diagramHeight(nodes: number): number {
+/**
+ * Height of a lesson diagram. Top-to-bottom layouts (and sequences, whose messages stack) get room per box
+ * (a 7-box flow ≈ 850 px instead of a 376 px box that fits at 46 % zoom); left-to-right ones
+ * spread across the reader's width.
+ */
+export function diagramHeight(spec: Pick<GraphSpec, 'kind' | 'direction' | 'nodes'>): number {
+  const nodes = spec.nodes.length;
+  const vertical = defaultDirection(spec) === 'TB' || spec.kind === 'sequence';
+  if (vertical) return Math.min(900, Math.max(320, 80 + nodes * 110));
   return Math.min(560, Math.max(320, 40 + nodes * 48));
 }
 
@@ -27,7 +37,7 @@ export function DiagramBlock({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNearViewport(box);
-  const height = diagramHeight(block.spec.nodes.length);
+  const height = diagramHeight(block.spec);
   return (
     <figure className="flex flex-col gap-1.5">
       <div

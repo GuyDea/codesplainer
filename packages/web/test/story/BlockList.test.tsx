@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Block, CodeBlockRef, FileContent } from '@codesplainer/shared';
 import { BlockList } from '../../src/story/blocks/BlockList';
+import { diagramHeight } from '../../src/story/blocks/DiagramBlock';
 import type { BlockScope } from '../../src/story/blocks/ids';
 
 // Mount immediately (happy-dom's IntersectionObserver never reports).
@@ -96,5 +97,30 @@ describe('prose tables', () => {
     expect(table.querySelector('b')).toBeNull();
     expect(table.textContent).toContain('<b>x</b>');
     expect(table.parentElement?.className).toContain('overflow-x-auto');
+  });
+});
+
+describe('diagram heights (L6)', () => {
+  const spec = (
+    n: number,
+    kind: 'architecture' | 'flow' | 'sequence',
+    direction?: 'LR' | 'TB',
+  ) => ({
+    kind,
+    ...(direction ? { direction } : {}),
+    nodes: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, label: `N${i}`, refs: [] })),
+  });
+  it.each([
+    [3, 'architecture', 'LR', 320],
+    [7, 'architecture', 'LR', 376],
+    [14, 'architecture', 'LR', 560],
+    [3, 'flow', 'TB', 410],
+    [7, 'flow', 'TB', 850],
+    [14, 'flow', 'TB', 900],
+    [7, 'flow', undefined, 850],
+    [7, 'flow', 'LR', 376],
+    [7, 'sequence', undefined, 850],
+  ] as const)('%i %s %s → %i px', (n, kind, direction, px) => {
+    expect(diagramHeight(spec(n, kind, direction) as never)).toBe(px);
   });
 });

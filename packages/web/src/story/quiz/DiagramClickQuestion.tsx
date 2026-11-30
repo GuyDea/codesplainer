@@ -23,7 +23,7 @@ export function DiagramClickQuestion({
         ref={box}
         role="group"
         aria-label={`${label}: click a box in the diagram`}
-        style={{ height: diagramHeight(question.spec.nodes.length) }}
+        style={{ height: diagramHeight(question.spec) }}
         className="overflow-hidden rounded-lg border border-border bg-canvas"
       >
         {near ? (

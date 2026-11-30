@@ -46,7 +46,7 @@ Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: 
 - Each whyWrong must say why this option is wrong without naming or describing the right one.
 - A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.
 - order: list the items in the correct order. match: every right item names the left item it belongs to. The app shuffles both.
-- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box.
+- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box. Box details and refs are removed before the learner sees the diagram; the box labels alone must make the question answerable.
 - free-text: a rubric (what a correct answer must contain) and a sample answer; both stay hidden from the learner.
 - interactive-html: a small widget (same rules as playgrounds) that calls codesplainer.submit(value) with the current answer (number, string, boolean, array or object) whenever it changes. It has no submit button of its own (the app submits) and must not contain or hint at the answer. Put the expected value into check (equals/range/set), or type "agent" with a rubric.
 - Unused fields: "", [], null, an empty diagram, an illustration of type "prose" with empty fields, and check { "type": "equals", "value": "", "min": null, "max": null }.
@@ -107,7 +107,7 @@ Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: 
 - Each whyWrong must say why this option is wrong without naming or describing the right one.
 - A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.
 - order: list the items in the correct order. match: every right item names the left item it belongs to. The app shuffles both.
-- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box.
+- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box. Box details and refs are removed before the learner sees the diagram; the box labels alone must make the question answerable.
 - free-text: a rubric (what a correct answer must contain) and a sample answer; both stay hidden from the learner.
 - interactive-html: a small widget (same rules as playgrounds) that calls codesplainer.submit(value) with the current answer (number, string, boolean, array or object) whenever it changes. It has no submit button of its own (the app submits) and must not contain or hint at the answer. Put the expected value into check (equals/range/set), or type "agent" with a rubric.
 - Unused fields: "", [], null, an empty diagram, an illustration of type "prose" with empty fields, and check { "type": "equals", "value": "", "min": null, "max": null }.

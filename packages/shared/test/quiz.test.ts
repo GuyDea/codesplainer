@@ -29,6 +29,7 @@ import {
   type QuizQuestion,
 } from '../src';
 import { AT, graded, quiz, raw, run } from './story-fixtures';
+import { kiroSample } from './fixtures/kiro';
 
 const CTX = {
   kind: 'code' as const,
@@ -675,5 +676,64 @@ describe('closing, secrets and views (R3#5, R6#1)', () => {
       ],
     };
     expect(isQuizVerifying(revealed, { version: 1 })).toBe(false);
+  });
+});
+
+describe('diagram-click questions hide box details and refs (M4)', () => {
+  const sample = () => kiroSample<{ questions: Record<string, unknown>[] }>('quiz-code-de.json');
+
+  it('the real Kiro diagram question: no details or refs in the public spec; the key still resolves', () => {
+    const r = normalizeQuizAnswer(sample(), { kind: 'code' });
+    if (!r.ok) throw new Error(r.error);
+    const q = r.value.questions.find((x) => x.kind === 'diagram-click');
+    if (q?.kind !== 'diagram-click') throw new Error('no diagram question');
+    expect(q.spec.nodes.length).toBeGreaterThan(3);
+    expect(q.spec.nodes.every((n) => n.detail === undefined && n.refs.length === 0)).toBe(true);
+    expect(q.spec.edges.every((e) => e.refs === undefined)).toBe(true);
+    expect(JSON.stringify(q)).not.toContain('Reads the run choices');
+    const key = r.value.keys[q.id];
+    expect(key?.kind === 'diagram-click' && key.nodeId).toBe('submitask');
+  });
+
+  it('an open question stored with details shows none in the view; closed, it shows them', () => {
+    const z = quiz([
+      {
+        kind: 'diagram-click',
+        concept: 'Stores',
+        whyHard: 'Two boxes look alike.',
+        prompt: 'Click the box that reads the settings.',
+        diagram: {
+          title: 'Flow',
+          kind: 'flow',
+          nodes: [
+            { id: 'a', label: 'Bar', kind: 'component' },
+            { id: 'b', label: 'Extras', kind: 'function' },
+          ],
+          edges: [{ from: 'a', to: 'b' }],
+        },
+        correctNodeId: 'b',
+        explanation: 'Because.',
+      },
+    ]);
+    const stored = z.questions[0]!;
+    if (stored.kind !== 'diagram-click') throw new Error('kind');
+    // As stored before the fix: details and refs on the boxes.
+    stored.spec = {
+      ...stored.spec,
+      nodes: stored.spec.nodes.map((n) => ({
+        ...n,
+        detail: 'Reads the run choices',
+        refs: [{ folder: 'demo', path: 'src/flows.ts', startLine: 73, endLine: 84 }],
+      })),
+      edges: stored.spec.edges.map((e) => ({ ...e, refs: [{ folder: 'demo', path: 'src/x.ts' }] })),
+    };
+    const chapter = chapterOf(z);
+    const open = quizView(z, chapter).questions[0]!;
+    expect(JSON.stringify(open)).not.toContain('Reads the run choices');
+    expect(JSON.stringify(open)).not.toContain('flows.ts');
+    const key = z.keys[stored.id]!;
+    stored.revealed = revealOf(key);
+    const closed = quizView(z, chapter).questions[0]!;
+    expect(JSON.stringify(closed)).toContain('Reads the run choices');
   });
 });

@@ -15,6 +15,7 @@ import {
   type BlockType,
 } from './story-blocks';
 import {
+  clickSpec,
   namesAny,
   publicIds,
   shuffleSeeded,
@@ -1451,7 +1452,7 @@ function diagramParts(
   if (!r.ok) return reject('noBox');
   const cleared = kind === 'general' ? clearSpecRefs(r.spec) : { spec: r.spec, removed: false };
   if (r.warnings.length || cleared.removed) warnings.push(`${n}: the diagram needed fixes.`);
-  const spec = strip(cleared.spec);
+  const spec = clickSpec(cleared.spec);
   const want = str(pick(raw, ['correctNodeId', 'nodeId', 'correct']));
   if (!want) return reject('noBox');
   const rawNode = arr((input as Json).nodes).find((x) => isObj(x) && str(x.id) === want) as

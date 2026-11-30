@@ -548,6 +548,25 @@ function attemptView(
  * The client view of a quiz: no keys; concepts, focus, whyHard and the grader's misconception
  * hidden while they'd give an answer away.
  */
+/**
+ * The diagram of a diagram-click question as the learner sees it while it is open: no box details
+ * and no refs (they can name or point at the box to click), no highlights, no summary.
+ */
+export function clickSpec(spec: GraphSpec): GraphSpec {
+  const { summary: _s, ...rest } = spec;
+  return {
+    ...rest,
+    nodes: spec.nodes.map((n) => {
+      const { detail: _d, highlight: _h, ...node } = n;
+      return { ...node, refs: [] };
+    }),
+    edges: spec.edges.map((e) => {
+      const { refs: _r, ...edge } = e;
+      return edge;
+    }),
+  };
+}
+
 export function quizView(quiz: Quiz, chapter: QuizChapter): QuizView {
   const { keys: _keys, questions, focus, ...rest } = quiz;
   const all = openSecrets(chapter);
@@ -559,8 +578,12 @@ export function quizView(quiz: Quiz, chapter: QuizChapter): QuizView {
       const secret = conceptSecret(q, quiz, chapter);
       const others = openSecrets(chapter, { quizId: quiz.id, questionId: q.id });
       const showWhy = isQuestionClosed(q) && !secret && !namesAny(whyHard, secretLabels(others));
+      // Stored before details were stripped: an open diagram question still hides them.
+      const spec =
+        q.kind === 'diagram-click' && !isQuestionClosed(q) ? { spec: clickSpec(q.spec) } : {};
       return {
         ...public_,
+        ...spec,
         attempts: q.attempts.map((a) => attemptView(a, q, quiz, chapter)),
         concept: secret ? HIDDEN_CONCEPT : q.concept,
         ...(showWhy ? { whyHard } : {}),

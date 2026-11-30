@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { normalizeCalibrationAnswer } from '@codesplainer/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ProcessTracker } from '../../src/agents/process';
 import { createAcpProvider } from '../../src/agents/providers/acp';
@@ -41,6 +43,7 @@ beforeAll(async () => {
 afterEach(async () => {
   delete process.env.FAKE_MODE;
   delete process.env.FAKE_PERMISSION_KIND;
+  delete process.env.FAKE_ANSWER_FILE;
   await removeDir(fakes.record);
 });
 
@@ -155,6 +158,24 @@ describe('kiro provider (fake ACP agent)', () => {
     expect(prompts).toHaveLength(2);
     expect(String(prompts[1]?.text)).toContain('Your previous reply was invalid');
     expect(specOf(res.output).title).toBe(FAKE_DIAGRAM.title);
+  });
+
+  it('takes the valid object of a "Correction:" answer without a repair (real Kiro sample)', async () => {
+    process.env.FAKE_ANSWER_FILE = fileURLToPath(
+      new URL(
+        '../../../shared/test/fixtures/kiro-3.7.1/calibration-double-object.txt',
+        import.meta.url,
+      ),
+    );
+    const validate = (output: unknown) => {
+      const r = normalizeCalibrationAnswer(output, { kind: 'code' });
+      return r.ok ? { ok: true as const } : { ok: false as const, error: r.error };
+    };
+    const res = await kiro.run(makeRequest(setup('kiro'), { validate }));
+    expect(await events('prompt')).toHaveLength(1);
+    expect(res.warnings.join(' ')).not.toContain('invalid');
+    expect((res.output as { status: string }).status).toBe('questions');
+    expect(validate(res.output).ok).toBe(true);
   });
 
   it('cancels a running prompt', async () => {

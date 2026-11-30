@@ -1,0 +1,477 @@
+{
+  "status": "content",
+  "blocks": [
+    {
+      "type": "prose",
+      "text": "## What happens when you press Enter\n\nEvery diagram starts as one small **HTTP request**. The ask bar does no AI work. It collects three things and sends them to the local server:\n\n- the **question** text,\n- the **origin**, which says *why* the diagram is being created,\n- run options: **agent** (provider), **model** and **detail level**.\n\nThe server answers right away with a diagram entry in the *waiting* state. The generation itself runs later, in the background (chapters 3 to 6).",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "diagram",
+      "text": "",
+      "diagram": {
+        "title": "From keypress to HTTP request",
+        "summary": "The ask bar hands the text to a store function, which adds origin and run options and posts everything to the server.",
+        "kind": "flow",
+        "direction": "TB",
+        "nodes": [
+          {
+            "id": "user",
+            "label": "You",
+            "detail": "Types a question, presses Enter",
+            "kind": "actor",
+            "highlight": false,
+            "expandable": false,
+            "step": null,
+            "refs": [],
+            "group": null
+          },
+          {
+            "id": "askbar",
+            "label": "AskBar",
+            "detail": "Trims text, calls onSubmit",
+            "kind": "component",
+            "highlight": false,
+            "expandable": false,
+            "step": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/panels/AskBar.tsx",
+                "startLine": 137,
+                "endLine": 153,
+                "symbol": "submit"
+              }
+            ],
+            "group": null
+          },
+          {
+            "id": "submitAsk",
+            "label": "submitAsk",
+            "detail": "Builds the request body",
+            "kind": "function",
+            "highlight": true,
+            "expandable": false,
+            "step": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 222,
+                "endLine": 241,
+                "symbol": "submitAsk"
+              }
+            ],
+            "group": null
+          },
+          {
+            "id": "originFor",
+            "label": "originFor",
+            "detail": "Scope becomes origin",
+            "kind": "function",
+            "highlight": true,
+            "expandable": false,
+            "step": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 198,
+                "endLine": 219,
+                "symbol": "originFor"
+              }
+            ],
+            "group": null
+          },
+          {
+            "id": "askExtras",
+            "label": "askExtras",
+            "detail": "Agent, model, detail level",
+            "kind": "function",
+            "highlight": false,
+            "expandable": false,
+            "step": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 73,
+                "endLine": 84,
+                "symbol": "askExtras"
+              }
+            ],
+            "group": null
+          },
+          {
+            "id": "api",
+            "label": "api.ask",
+            "detail": "POST request",
+            "kind": "function",
+            "highlight": false,
+            "expandable": false,
+            "step": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/lib/api.ts",
+                "startLine": 242,
+                "endLine": 243,
+                "symbol": "ask"
+              }
+            ],
+            "group": null
+          },
+          {
+            "id": "server",
+            "label": "Local server",
+            "detail": "POST /conversations/:id/ask",
+            "kind": "service",
+            "highlight": false,
+            "expandable": false,
+            "step": null,
+            "refs": [],
+            "group": null
+          }
+        ],
+        "edges": [
+          {
+            "from": "user",
+            "to": "askbar",
+            "label": "presses Enter",
+            "kind": "flow",
+            "step": 1,
+            "ref": null
+          },
+          {
+            "from": "askbar",
+            "to": "submitAsk",
+            "label": "onSubmit(question)",
+            "kind": "call",
+            "step": 2,
+            "ref": {
+              "folder": "codesplainer",
+              "path": "packages/web/src/panels/AskBar.tsx",
+              "startLine": 142,
+              "endLine": 142,
+              "symbol": "onSubmit"
+            }
+          },
+          {
+            "from": "submitAsk",
+            "to": "originFor",
+            "label": "derives origin",
+            "kind": "call",
+            "step": 3,
+            "ref": {
+              "folder": "codesplainer",
+              "path": "packages/web/src/store/flows.ts",
+              "startLine": 230,
+              "endLine": 230,
+              "symbol": "originFor"
+            }
+          },
+          {
+            "from": "submitAsk",
+            "to": "askExtras",
+            "label": "adds options",
+            "kind": "call",
+            "step": 4,
+            "ref": {
+              "folder": "codesplainer",
+              "path": "packages/web/src/store/flows.ts",
+              "startLine": 231,
+              "endLine": 231,
+              "symbol": "askExtras"
+            }
+          },
+          {
+            "from": "submitAsk",
+            "to": "api",
+            "label": "askQuestion",
+            "kind": "call",
+            "step": 5,
+            "ref": {
+              "folder": "codesplainer",
+              "path": "packages/web/src/store/flows.ts",
+              "startLine": 228,
+              "endLine": 228,
+              "symbol": "askQuestion"
+            }
+          },
+          {
+            "from": "api",
+            "to": "server",
+            "label": "sends POST",
+            "kind": "call",
+            "step": 6,
+            "ref": {
+              "folder": "codesplainer",
+              "path": "packages/web/src/lib/api.ts",
+              "startLine": 243,
+              "endLine": 243,
+              "symbol": null
+            }
+          }
+        ],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## Step 1: the ask bar only forwards text\n\n`AskBar` is a plain UI component. On submit it trims the text and ignores empty input or a request that is already pending. Then it calls the `onSubmit` callback it received as a prop. If that callback returns a Promise, the bar shows a pending state. If the request fails, it puts your text back so you don't lose it.\n\nThe component doesn't know about HTTP. The screen that renders it supplies the callback, so the same bar works in different places.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/web/src/panels/AskBar.tsx",
+        "startLine": 137,
+        "endLine": 153,
+        "symbol": "submit"
+      },
+      "caption": "AskBar.submit: trim, guard, call onSubmit, restore the text on failure.",
+      "highlightLines": [138, 139, 142, 150],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## Step 2: the origin\n\nIn the conversation view, `ConversationAskBar` passes `onSubmit={(question) => submitAsk(question, scope)}`. The **scope** is what the bar is currently aimed at, and `originFor` maps it to the **origin** the server stores:\n\n| Scope | Origin | Meaning |\n|---|---|---|\n| new | `question` | a fresh, top-level question |\n| graph | `ask-graph` | follow-up about the current diagram |\n| node | `ask-node` | question about one box |\n| code | `ask-code` | question about selected lines |\n\nThe fifth origin, `expand`, doesn't come from the bar. `expandNode` builds it when you double-click a box. All origins except `question` carry `parentGraphId`, and that link is what turns a conversation into a **tree** of diagrams.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/web/src/store/flows.ts",
+        "startLine": 198,
+        "endLine": 241,
+        "symbol": "originFor"
+      },
+      "caption": "originFor turns the scope into an origin. submitAsk then posts it and navigates to the new diagram.",
+      "highlightLines": [200, 202, 204, 211, 228, 230, 231],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## Step 3: run options and the body shape\n\n`askExtras()` reads your current choices from the store: **provider** (Kiro, Claude, Codex and so on), **model** and **detail level**. It also reads *effort* and *fast* where the provider supports them, and spreads them into the body.\n\nThe body is described by `askBodySchema`, a **zod schema** in the `shared` package. A schema is a runtime description of a valid shape. The server can run it to reject bad input, and the web code reuses its type (`AskBody`) so both sides agree. The next chapter looks at this in more detail. For now, note that the question is at most 4000 characters and the origin is required. Everything else is optional, so the server falls back to your settings.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/shared/src/api.ts",
+        "startLine": 140,
+        "endLine": 155,
+        "symbol": "askBodySchema"
+      },
+      "caption": "The contract for the request body, shared by client and server.",
+      "highlightLines": [145, 146, 149],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## The last hop\n\n`askQuestion` in the store calls `api.ask`, which sends `POST /conversations/:id/ask` with that body (`lib/api.ts`, line 242). When the response arrives, the store adds the returned diagram entry to the conversation, and `submitAsk` navigates to it. The entry is probably still *waiting* at that point, so the UI shows it in a loading state while the server works.\n\nThe hero ask on the workspace screen, `askInWorkspace`, works the same way. It first creates a new conversation and always uses origin `question`.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "code": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    }
+  ],
+  "keyPoints": [
+    "The ask bar only collects text. `submitAsk` in `store/flows.ts` builds the request.",
+    "The origin (question, ask-graph, ask-node, ask-code, expand) decides where the new diagram sits in the conversation tree.",
+    "Provider, model and detail level travel in the body. The request shape is defined once, by `askBodySchema` in `shared`.",
+    "The POST returns quickly with a waiting entry. The real work happens in the background."
+  ],
+  "suggestQuiz": true,
+  "assumes": [
+    {
+      "key": "http-api",
+      "treatment": "skipped"
+    },
+    {
+      "key": "async-promises",
+      "treatment": "skipped"
+    },
+    {
+      "key": "react-state",
+      "treatment": "skipped"
+    }
+  ],
+  "explains": [
+    {
+      "key": "runtime-validation-zod",
+      "treatment": "abbreviated"
+    },
+    {
+      "key": "schema-validation",
+      "treatment": "abbreviated"
+    }
+  ],
+  "questions": []
+}

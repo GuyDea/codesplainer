@@ -1,0 +1,108 @@
+{
+  "blocks": [
+    {
+      "type": "prose",
+      "markdown": "## What a state store is\n\n**State** is the data the screen is currently showing: the open conversation, the diagrams in it, whether a request is pending. A **state store** keeps that data in one place outside the components.\n\nAny component can **read** the store and re-render when the part it read changes. Any code, including plain functions, can **write** to it. Without a store, the data has to be passed down through many components as props.\n\nCodesplainer uses **zustand**, a small store library. The store is one object with the data and a few helpers.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "highlight": [],
+      "language": "",
+      "code": "",
+      "caption": "",
+      "title": "",
+      "html": "",
+      "instructions": "",
+      "height": null
+    },
+    {
+      "type": "snippet",
+      "markdown": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "highlight": [],
+      "language": "typescript",
+      "code": "import { create } from 'zustand';\n\n// The store: data plus (optionally) actions.\nconst useStore = create(() => ({ count: 0 }));\n\n// In a component: read, and re-render when `count` changes.\nfunction Counter() {\n  const count = useStore((s) => s.count);\n  return <p>{count}</p>;\n}\n\n// Anywhere, even outside React: read and write.\nuseStore.setState({ count: useStore.getState().count + 1 });",
+      "caption": "A minimal zustand store (illustration, not from the workspace).",
+      "title": "",
+      "html": "",
+      "instructions": "",
+      "height": null
+    },
+    {
+      "type": "prose",
+      "markdown": "## How this chapter uses it\n\nIn Codesplainer the store is `useAppStore`, created in `packages/web/src/store/store.ts` with `create<AppState>()`. The file also exports `getState` and `setState`.\n\nThe ask bar component holds no data. Functions such as `submitAsk` and `askExtras` in `store/flows.ts` are plain functions, not components. They read your current choices (agent, model, detail level) with the store's `getState`. After the server answers, they write the new diagram entry back into the store. Components that show it re-render on their own.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "highlight": [],
+      "language": "",
+      "code": "",
+      "caption": "",
+      "title": "",
+      "html": "",
+      "instructions": "",
+      "height": null
+    }
+  ],
+  "assumes": [
+    {
+      "key": "http-api",
+      "label": "HTTP/REST APIs",
+      "level": "expert",
+      "treatment": "skipped"
+    },
+    {
+      "key": "async-promises",
+      "label": "Async/await and Promises",
+      "level": "used",
+      "treatment": "skipped"
+    }
+  ],
+  "explains": [
+    {
+      "key": "react-state",
+      "label": "React state stores"
+    }
+  ]
+}

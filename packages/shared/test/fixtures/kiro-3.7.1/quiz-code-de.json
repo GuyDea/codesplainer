@@ -1,0 +1,447 @@
+{
+  "questions": [
+    {
+      "kind": "match",
+      "concept": {
+        "key": "request-origin",
+        "label": "Herkunft einer Frage"
+      },
+      "whyHard": "Die Herkunft hängt nicht vom Text ab, sondern davon, worauf die Ask-Bar gerade zielt. Das wird leicht vermischt.",
+      "prompt": "Die Ask-Bar kann auf verschiedene Ziele gerichtet sein. Ordne jedem Ziel den Herkunftswert zu, den der Server beim Diagramm-Eintrag speichert.",
+      "illustration": {
+        "type": "prose",
+        "markdown": "",
+        "diagram": {
+          "title": "",
+          "summary": "",
+          "kind": "architecture",
+          "direction": "LR",
+          "nodes": [],
+          "edges": [],
+          "groups": []
+        },
+        "ref": {
+          "folder": null,
+          "path": "",
+          "startLine": null,
+          "endLine": null,
+          "symbol": null
+        },
+        "highlight": [],
+        "language": "",
+        "code": "",
+        "caption": "",
+        "title": "",
+        "html": "",
+        "instructions": "",
+        "height": null
+      },
+      "options": [],
+      "items": [],
+      "left": [
+        {
+          "id": "l1",
+          "label": "Eine ganz neue Frage"
+        },
+        {
+          "id": "l2",
+          "label": "Folgefrage zum aktuellen Diagramm"
+        },
+        {
+          "id": "l3",
+          "label": "Frage zu einer einzelnen Box"
+        },
+        {
+          "id": "l4",
+          "label": "Frage zu markierten Codezeilen"
+        }
+      ],
+      "right": [
+        {
+          "id": "r1",
+          "label": "question",
+          "matchesLeftId": "l2"
+        },
+        {
+          "id": "r2",
+          "label": "ask-graph",
+          "matchesLeftId": "l3"
+        },
+        {
+          "id": "r3",
+          "label": "ask-node",
+          "matchesLeftId": "l4"
+        },
+        {
+          "id": "r4",
+          "label": "ask-code",
+          "matchesLeftId": "l1"
+        }
+      ],
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "correctNodeId": "",
+      "rubric": "",
+      "sample": "",
+      "html": "",
+      "title": "",
+      "instructions": "",
+      "height": null,
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "explanation": "Synthetic explanation."
+    },
+    {
+      "kind": "truefalse",
+      "concept": {
+        "key": "ui-component-boundaries",
+        "label": "Aufgabenteilung der Ask-Bar"
+      },
+      "whyHard": "Eine Eingabeleiste, die Fragen an einen Server schickt, wirkt, als wüsste sie selbst vom Netzwerk.",
+      "prompt": "Wahr oder falsch? Die Komponente `AskBar` kennt die Server-Route und schickt den POST-Request selbst ab, sobald du Enter drückst.",
+      "illustration": {
+        "type": "prose",
+        "markdown": "",
+        "diagram": {
+          "title": "",
+          "summary": "",
+          "kind": "architecture",
+          "direction": "LR",
+          "nodes": [],
+          "edges": [],
+          "groups": []
+        },
+        "ref": {
+          "folder": null,
+          "path": "",
+          "startLine": null,
+          "endLine": null,
+          "symbol": null
+        },
+        "highlight": [],
+        "language": "",
+        "code": "",
+        "caption": "",
+        "title": "",
+        "html": "",
+        "instructions": "",
+        "height": null
+      },
+      "options": [
+        {
+          "id": "true",
+          "label": "Wahr",
+          "correct": true,
+          "whyWrong": ""
+        },
+        {
+          "id": "false",
+          "label": "Falsch",
+          "correct": false,
+          "whyWrong": "Synthetic reason."
+        }
+      ],
+      "items": [],
+      "left": [],
+      "right": [],
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "correctNodeId": "",
+      "rubric": "",
+      "sample": "",
+      "html": "",
+      "title": "",
+      "instructions": "",
+      "height": null,
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "explanation": "Synthetic explanation."
+    },
+    {
+      "kind": "diagram-click",
+      "concept": {
+        "key": "react-state",
+        "label": "State-Store im Web-Client"
+      },
+      "whyHard": "Mehrere Funktionen arbeiten beim Absenden zusammen. Ihre Aufgaben werden leicht vertauscht.",
+      "prompt": "Beim Absenden braucht die Anfrage neben dem Text auch deine aktuellen Einstellungen für Agent, Modell und Detailstufe. Klicke die Box, die diese Einstellungen aus dem Store des Clients liest.",
+      "illustration": {
+        "type": "prose",
+        "markdown": "",
+        "diagram": {
+          "title": "",
+          "summary": "",
+          "kind": "architecture",
+          "direction": "LR",
+          "nodes": [],
+          "edges": [],
+          "groups": []
+        },
+        "ref": {
+          "folder": null,
+          "path": "",
+          "startLine": null,
+          "endLine": null,
+          "symbol": null
+        },
+        "highlight": [],
+        "language": "",
+        "code": "",
+        "caption": "",
+        "title": "",
+        "html": "",
+        "instructions": "",
+        "height": null
+      },
+      "options": [],
+      "items": [],
+      "left": [],
+      "right": [],
+      "diagram": {
+        "title": "Von der Taste zur Anfrage",
+        "summary": "",
+        "kind": "flow",
+        "direction": "TB",
+        "nodes": [
+          {
+            "id": "user",
+            "label": "You",
+            "kind": "actor",
+            "detail": "Types a question, presses Enter",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": []
+          },
+          {
+            "id": "askbar",
+            "label": "AskBar",
+            "kind": "component",
+            "detail": "Trims text, calls onSubmit",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/panels/AskBar.tsx",
+                "startLine": 137,
+                "endLine": 153,
+                "symbol": "submit"
+              }
+            ]
+          },
+          {
+            "id": "submitask",
+            "label": "submitAsk",
+            "kind": "function",
+            "detail": "Builds the request body",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 222,
+                "endLine": 241,
+                "symbol": "submitAsk"
+              }
+            ]
+          },
+          {
+            "id": "originfor",
+            "label": "originFor",
+            "kind": "function",
+            "detail": "Scope becomes origin",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 198,
+                "endLine": 219,
+                "symbol": "originFor"
+              }
+            ]
+          },
+          {
+            "id": "askextras",
+            "label": "askExtras",
+            "kind": "function",
+            "detail": "Reads the run choices",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 73,
+                "endLine": 84,
+                "symbol": "askExtras"
+              }
+            ]
+          },
+          {
+            "id": "api",
+            "label": "api.ask",
+            "kind": "function",
+            "detail": "POST request",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/lib/api.ts",
+                "startLine": 242,
+                "endLine": 243,
+                "symbol": "ask"
+              }
+            ]
+          },
+          {
+            "id": "server",
+            "label": "Local server",
+            "kind": "service",
+            "detail": "POST /conversations/:id/ask",
+            "group": null,
+            "expandable": false,
+            "highlight": false,
+            "refs": []
+          }
+        ],
+        "edges": [
+          {
+            "from": "user",
+            "to": "askbar",
+            "label": "presses Enter",
+            "kind": "flow",
+            "step": 1,
+            "refs": []
+          },
+          {
+            "from": "askbar",
+            "to": "submitask",
+            "label": "onSubmit(question)",
+            "kind": "call",
+            "step": 2,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/panels/AskBar.tsx",
+                "startLine": 142,
+                "endLine": 142,
+                "symbol": "onSubmit"
+              }
+            ]
+          },
+          {
+            "from": "submitask",
+            "to": "originfor",
+            "label": "calls",
+            "kind": "call",
+            "step": 3,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 230,
+                "endLine": 230,
+                "symbol": "originFor"
+              }
+            ]
+          },
+          {
+            "from": "submitask",
+            "to": "askextras",
+            "label": "calls",
+            "kind": "call",
+            "step": 4,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 231,
+                "endLine": 231,
+                "symbol": "askExtras"
+              }
+            ]
+          },
+          {
+            "from": "submitask",
+            "to": "api",
+            "label": "askQuestion",
+            "kind": "call",
+            "step": 5,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/store/flows.ts",
+                "startLine": 228,
+                "endLine": 228,
+                "symbol": "askQuestion"
+              }
+            ]
+          },
+          {
+            "from": "api",
+            "to": "server",
+            "label": "sends POST",
+            "kind": "call",
+            "step": 6,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/web/src/lib/api.ts",
+                "startLine": 243,
+                "endLine": 243,
+                "symbol": null
+              }
+            ]
+          }
+        ],
+        "groups": []
+      },
+      "correctNodeId": "submitask",
+      "rubric": "",
+      "sample": "",
+      "html": "",
+      "title": "",
+      "instructions": "",
+      "height": null,
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "explanation": "Synthetic explanation."
+    }
+  ]
+}

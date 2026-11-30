@@ -1,0 +1,129 @@
+{
+  "blocks": [
+    {
+      "type": "prose",
+      "markdown": "## Step an entry through its life\n\nThe playground below mirrors the status changes in `generation.ts`. An entry moves like this:\n\n- `ask()` creates it as **queued** (line 242).\n- `run()` sets **running** when a worker picks it up (line 547).\n- `finish()` sets **done** or **error** (line 526).\n- `markCancelled()` sets **cancelled** (line 312).\n- `retry()` resets the entry to **queued** and adds 1 to `attempt` (lines 266-267). It throws a conflict error while the entry is still pending, which means queued or running.\n\nTry it. Notice which buttons are disabled in each state. Retry only works from a finished state, and Cancel only works from a pending one.",
+      "code": null,
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "source": "",
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "playground",
+      "markdown": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "source": "",
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "<style>.w{font-family:var(--cs-font);color:var(--cs-fg);background:var(--cs-bg);padding:12px}.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.st{display:flex;flex-wrap:wrap;gap:6px}.s{padding:6px 10px;border:1px solid var(--cs-border);border-radius:var(--cs-radius);background:var(--cs-surface);color:var(--cs-muted)}.s.on{background:var(--cs-accent);color:var(--cs-accent-fg);border-color:var(--cs-accent);font-weight:600}.s.done.on{background:var(--cs-ok);border-color:var(--cs-ok)}.s.error.on{background:var(--cs-danger);border-color:var(--cs-danger)}.s.cancelled.on{background:var(--cs-warn);border-color:var(--cs-warn)}button{font:inherit;padding:6px 12px;border-radius:var(--cs-radius);border:1px solid var(--cs-border);background:var(--cs-surface-2);color:var(--cs-fg);cursor:pointer}button:hover:not(:disabled){border-color:var(--cs-accent)}button:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}pre{font-family:var(--cs-mono);background:var(--cs-surface);border:1px solid var(--cs-border);border-radius:var(--cs-radius);padding:10px;margin:8px 0;white-space:pre-wrap}#msg{min-height:2.6em;color:var(--cs-muted)}</style><div class='w'><div class='st' id='states' role='list' aria-label='Statuses'></div><div class='row' role='group' aria-label='Actions'><button id='start'>Worker picks it up</button><button id='ok'>Agent succeeds</button><button id='fail'>Agent fails</button><button id='cancel'>Cancel</button><button id='retry'>Retry</button><button id='reset'>New entry</button></div><pre id='entry' aria-live='polite'></pre><div id='msg' aria-live='polite'></div><div id='log'></div></div><script>var names=['queued','running','done','error','cancelled'];var e;var log=[];function fresh(){e={status:'queued',attempt:1,spec:null,error:null,startedAt:null,completedAt:null};log=['ask(): entry created, status queued'];say('A new entry. It has no diagram yet.')}function pending(){return e.status==='queued'||e.status==='running'}function say(t){document.getElementById('msg').textContent=t}function t(){return new Date().toISOString().slice(11,19)}function render(){var s=document.getElementById('states');s.innerHTML='';names.forEach(function(n){var d=document.createElement('span');d.className='s '+n+(e.status===n?' on':'');d.setAttribute('role','listitem');d.textContent=n+(e.status===n?' (current)':'');s.appendChild(d)});document.getElementById('entry').textContent='status: '+e.status+'\nattempt: '+e.attempt+'\nspec: '+(e.spec?e.spec:'(none)')+'\nerror: '+(e.error?e.error:'(none)')+'\nstartedAt: '+(e.startedAt||'-')+'\ncompletedAt: '+(e.completedAt||'-');document.getElementById('start').disabled=e.status!=='queued';document.getElementById('ok').disabled=e.status!=='running';document.getElementById('fail').disabled=e.status!=='running';document.getElementById('cancel').disabled=!pending();document.getElementById('retry').disabled=pending();document.getElementById('log').textContent='History: '+log.join(' > ')}function go(n,m){e.status=n;log.push(n);say(m);render()}document.getElementById('start').onclick=function(){e.startedAt=t();go('running','run(): status running, startedAt set.')};document.getElementById('ok').onclick=function(){e.spec='{ nodes, edges }';e.completedAt=t();e.error=null;go('done','finish(): status done. The entry now holds a diagram.')};document.getElementById('fail').onclick=function(){e.completedAt=t();e.error='agent answer was invalid';go('error','finish(error): status error, error message stored.')};document.getElementById('cancel').onclick=function(){e.completedAt=t();go('cancelled','markCancelled(): status cancelled. Only works while pending.')};document.getElementById('retry').onclick=function(){e.attempt+=1;e.spec=null;e.error=null;e.startedAt=null;e.completedAt=null;go('queued','retry(): attempt+1, spec, error and times cleared, status queued again.')};document.getElementById('reset').onclick=function(){fresh();render()};fresh();render();</script>",
+      "height": 520,
+      "instructions": "Press the buttons to move the entry through its statuses, then use Retry once it is done, failed or cancelled."
+    },
+    {
+      "type": "code",
+      "markdown": "",
+      "caption": "retry() refuses pending entries, bumps attempt, sets queued and clears the old result.",
+      "highlightLines": [264, 265, 266, 267],
+      "language": "",
+      "source": "",
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/server/src/jobs/generation.ts",
+        "startLine": 262,
+        "endLine": 273,
+        "symbol": "retry"
+      },
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "markdown": "## What to notice\n\n- **Retry reuses the same entry.** It does not create a new one. The `attempt` counter grows, and the old `spec`, `error` and times are deleted. The job key is built from the entry id and the attempt (`jobKey(entry.id, entry.attempt)`). Because of that, a stale job from an earlier attempt can be told apart from the current one.\n- **A guard in `run()`.** A worker only starts a job when `entry.status === 'queued'` and the attempt still matches (line 540). So if you cancel while an entry waits in the queue, the worker skips it.\n- **The playground simplifies.** The real `retry()` can also switch agent, model or detail level. In the real server, the worker and the agent decide when an entry becomes done or error. Here you press the buttons yourself.",
+      "code": null,
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "source": "",
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "height": null,
+      "instructions": ""
+    }
+  ],
+  "assumes": [
+    {
+      "key": "http-api",
+      "treatment": "skipped"
+    },
+    {
+      "key": "async-promises",
+      "treatment": "skipped"
+    },
+    {
+      "key": "sse",
+      "treatment": "skipped"
+    }
+  ],
+  "explains": ["job-queue", "task-list-workers"]
+}

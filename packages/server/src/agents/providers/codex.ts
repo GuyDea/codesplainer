@@ -21,7 +21,7 @@ import {
 } from '@codesplainer/shared';
 import type { ProviderContext, ProviderFactory } from '../context';
 import { binaryKey, codexPlatformDir, locateBinary, runProbe, type BinarySpec } from '../detect';
-import { extractJson } from '../extract';
+import { parseAnswer } from '../extract';
 import { startProcess } from '../process';
 import { buildRepairPrompt } from '../prompt';
 import {
@@ -145,11 +145,6 @@ export function unwrapShell(command: unknown): string {
   if (/^["']/.test(inner)) inner = inner.slice(1);
   if (/["']$/.test(inner)) inner = inner.slice(0, -1);
   return inner.replace(/\\"/g, '"');
-}
-
-function parseAnswer(text: string): unknown {
-  const value = extractJson(text);
-  return value === undefined ? text : value;
 }
 
 async function cleanupStale(dir: string): Promise<void> {
@@ -515,7 +510,7 @@ export const createCodexProvider: ProviderFactory = (ctx: ProviderContext) => {
         throw new AgentError('unavailable', `Could not start Codex: ${res.spawnError}`);
 
       const text = ((await readFile(lastFile, 'utf8').catch(() => '')) || lastMessage).trim();
-      if (text && res.code === 0) return { output: parseAnswer(text), rawText: text };
+      if (text && res.code === 0) return { output: parseAnswer(text, req.validate), rawText: text };
       const stderr = stripAnsi(res.stderrTail).trim();
       const reason =
         failure ??

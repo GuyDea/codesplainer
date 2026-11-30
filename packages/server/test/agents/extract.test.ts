@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { extractJson, looksLikeDiagram } from '../../src/agents/extract';
+import { normalizeCalibrationAnswer } from '@codesplainer/shared';
+import { extractJson, looksLikeDiagram, parseAnswer } from '../../src/agents/extract';
+import { kiroText } from '../../../shared/test/fixtures/kiro';
 
 const diagram = { title: 'T', nodes: [{ id: 'a', label: 'A' }], edges: [] };
 
@@ -62,5 +64,41 @@ describe('extractJson', () => {
       ok: true,
       final: 1,
     });
+  });
+});
+
+describe('parseAnswer', () => {
+  const asks = (v: unknown) => ({
+    ok:
+      typeof v === 'object' &&
+      v !== null &&
+      Array.isArray((v as { questions?: unknown }).questions) &&
+      (v as { questions: unknown[] }).questions.length > 0,
+  });
+  const calibration = (v: unknown) => normalizeCalibrationAnswer(v, { kind: 'code' });
+
+  it('takes the validating object of a "Correction:" answer (real Kiro sample)', () => {
+    const text = kiroText('calibration-double-object.txt');
+    const picked = parseAnswer(text, asks) as { status: string };
+    expect(picked.status).toBe('questions');
+    expect(calibration(picked).ok).toBe(true);
+    // Without a validator: the largest object, as before.
+    expect((parseAnswer(text) as { status: string }).status).toBe('questions');
+  });
+
+  it('prefers a valid object even when an invalid one is larger', () => {
+    const invalid = JSON.stringify({ status: 'ready_not', questions: [], note: 'x'.repeat(400) });
+    const valid = JSON.stringify({ status: 'ask', questions: [{ text: 'Q?' }] });
+    const text = `${invalid}
+Correction: the reply below is the actual answer.
+${valid}`;
+    expect(parseAnswer(text, asks)).toEqual(JSON.parse(valid));
+    expect(parseAnswer(text)).toEqual(JSON.parse(invalid));
+  });
+
+  it('falls back to the usual extraction when nothing validates', () => {
+    const text = 'a {"x": 1} b {"y": {"z": 2}}';
+    expect(parseAnswer(text, () => ({ ok: false }))).toEqual({ y: { z: 2 } });
+    expect(parseAnswer('no json', () => ({ ok: false }))).toBe('no json');
   });
 });

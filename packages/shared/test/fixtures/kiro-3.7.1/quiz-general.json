@@ -1,0 +1,186 @@
+{
+  "questions": [
+    {
+      "id": "q1",
+      "kind": "choice",
+      "concept": {
+        "key": "cwnd-rwnd-limit",
+        "label": "Send limit from two windows"
+      },
+      "whyHard": "Two limits and a running count of in-flight data must be combined, and it's easy to apply only one of them.",
+      "prompt": "A sender has cwnd = 10 segments. The receiver's last ACK advertised rwnd = 6 segments. 4 segments are currently in flight (sent, not yet ACKed). How many more segments may the sender send right now?",
+      "options": [
+        {
+          "id": "a",
+          "label": "2 segments",
+          "correct": false,
+          "whyWrong": "Synthetic reason."
+        },
+        {
+          "id": "b",
+          "label": "6 segments",
+          "correct": false,
+          "whyWrong": "Synthetic reason."
+        },
+        {
+          "id": "c",
+          "label": "10 segments",
+          "correct": true,
+          "whyWrong": ""
+        },
+        {
+          "id": "d",
+          "label": "4 segments",
+          "correct": false,
+          "whyWrong": "Synthetic reason."
+        }
+      ],
+      "answer": {
+        "choiceIds": ["c"],
+        "order": [],
+        "pairs": [],
+        "bool": null,
+        "text": ""
+      },
+      "explanation": "Synthetic explanation.",
+      "rubric": "",
+      "sampleAnswer": "",
+      "items": [],
+      "pairs": [],
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "illustration": {
+        "type": "prose",
+        "text": ""
+      },
+      "feedback": ""
+    },
+    {
+      "id": "q2",
+      "kind": "order",
+      "concept": {
+        "key": "ack-clocking",
+        "label": "ACK clocking"
+      },
+      "whyHard": "The sender has no clock of its own. Learners often assume it sends at a fixed rate or measures the link.",
+      "prompt": "Put these events in the order they happen when a sender with a full window is paced by ACKs.",
+      "options": [],
+      "answer": {
+        "choiceIds": [],
+        "order": [
+          "The receiver returns ACKs at that same spacing",
+          "The sender has sent a full window of data and must stop",
+          "The sender sends new data to fill the freed room",
+          "The bottleneck link delivers segments one after another, so they arrive spread out",
+          "An ACK reaches the sender, showing a segment has left the network"
+        ],
+        "pairs": [],
+        "bool": null,
+        "text": ""
+      },
+      "explanation": "Synthetic explanation.",
+      "rubric": "",
+      "sampleAnswer": "",
+      "items": [
+        "The receiver returns ACKs at that same spacing",
+        "The sender has sent a full window of data and must stop",
+        "The sender sends new data to fill the freed room",
+        "The bottleneck link delivers segments one after another, so they arrive spread out",
+        "An ACK reaches the sender, showing a segment has left the network"
+      ],
+      "pairs": [],
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "illustration": {
+        "type": "prose",
+        "text": ""
+      },
+      "feedback": ""
+    },
+    {
+      "id": "q3",
+      "kind": "truefalse",
+      "concept": {
+        "key": "cwnd-vs-rwnd-roles",
+        "label": "Who protects what"
+      },
+      "whyHard": "Both windows limit the sender and both appear to be simply 'window size', so their roles get mixed up.",
+      "prompt": "True or false: if the receiver advertises a very large rwnd, the sender may send that much unacknowledged data, even when its own cwnd is much smaller.",
+      "options": [
+        {
+          "id": "true",
+          "label": "True",
+          "correct": true,
+          "whyWrong": ""
+        },
+        {
+          "id": "false",
+          "label": "False",
+          "correct": false,
+          "whyWrong": "Synthetic reason."
+        }
+      ],
+      "answer": {
+        "choiceIds": [],
+        "order": [],
+        "pairs": [],
+        "bool": true,
+        "text": ""
+      },
+      "explanation": "Synthetic explanation.",
+      "rubric": "",
+      "sampleAnswer": "",
+      "items": [],
+      "pairs": [],
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "html": "",
+      "check": {
+        "type": "equals",
+        "value": "",
+        "min": null,
+        "max": null
+      },
+      "illustration": {
+        "type": "prose",
+        "text": ""
+      },
+      "feedback": ""
+    }
+  ]
+}

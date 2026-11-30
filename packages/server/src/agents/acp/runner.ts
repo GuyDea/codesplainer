@@ -4,7 +4,7 @@
  * prompt in the same session when needed. Tool calls become activity items.
  */
 import type { Usage } from '@codesplainer/shared';
-import { extractJson } from '../extract';
+import { parseAnswer } from '../extract';
 import type { ProcessTracker } from '../process';
 import { buildRepairPrompt } from '../prompt';
 import {
@@ -132,11 +132,6 @@ function contentText(content: unknown): string {
   if (isObject(content) && typeof content.text === 'string') return content.text;
   if (Array.isArray(content)) return content.map(contentText).join('');
   return '';
-}
-
-function parseAnswer(text: string): unknown {
-  const value = extractJson(text);
-  return value === undefined ? text : value;
 }
 
 export async function runAcpGeneration(cfg: AcpRunConfig): Promise<AgentRunResult> {
@@ -298,13 +293,13 @@ export async function runAcpGeneration(cfg: AcpRunConfig): Promise<AgentRunResul
     });
 
     let rawText = await runTurn(cfg.promptText);
-    let output = parseAnswer(rawText);
+    let output = parseAnswer(rawText, req.validate);
     const check = req.validate(output);
     if (!check.ok) {
       warnings.push(`First answer was invalid (${clip(check.error, 200)}); asked for a fix.`);
       req.onActivity({ kind: 'status', text: 'Answer invalid, asking for a fix' });
       const repairedText = await runTurn(buildRepairPrompt(check.error));
-      const repaired = parseAnswer(repairedText);
+      const repaired = parseAnswer(repairedText, req.validate);
       const again = req.validate(repaired);
       if (again.ok || repairedText.trim()) {
         rawText = repairedText;

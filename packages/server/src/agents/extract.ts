@@ -220,3 +220,18 @@ export function extractJson(text: string, opts: ExtractOptions = {}): unknown {
   for (const c of scanned) if (!best || c.length >= best.length) best = c;
   return best?.value;
 }
+
+/**
+ * The providers' answer parser: with a validator, the last candidate it accepts wins (an agent
+ * may send a wrong object, "Correction: …" and the right one). Without a validating candidate the
+ * usual extraction applies. Falls back to the raw text when nothing parses.
+ */
+export function parseAnswer(text: string, validate?: (value: unknown) => { ok: boolean }): unknown {
+  if (validate) {
+    const accepts = (v: unknown) => validate(v).ok === true;
+    const valid = extractJson(text, { prefer: accepts });
+    if (valid !== undefined && accepts(valid)) return valid;
+  }
+  const value = extractJson(text);
+  return value === undefined ? text : value;
+}

@@ -1,0 +1,107 @@
+{
+  "status": "questions",
+  "questions": [
+    {
+      "id": "r2q1",
+      "parentQuestionId": "r1q2",
+      "text": "Drilling into job queues: how well do you know a plain \"to-do list\" of tasks that workers take one at a time?",
+      "why": "Job queues are new to you; I need to know where to start.",
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "task-list-workers",
+          "conceptLabel": "Task lists processed by workers"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "task-list-workers",
+          "conceptLabel": "Task lists processed by workers"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "task-list-workers",
+          "conceptLabel": "Task lists processed by workers"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "task-list-workers",
+          "conceptLabel": "Task lists processed by workers"
+        }
+      ]
+    },
+    {
+      "id": "r2q2",
+      "parentQuestionId": "r1q2",
+      "text": "Which of these have you worked with?",
+      "why": "They are the building blocks of a generation queue.",
+      "options": [
+        {
+          "label": "Async/await and Promises",
+          "level": "used",
+          "conceptKey": "async-promises",
+          "conceptLabel": "Async/await and Promises"
+        },
+        {
+          "label": "Running parallel tasks with a concurrency limit",
+          "level": "used",
+          "conceptKey": "concurrency-limit",
+          "conceptLabel": "Concurrency limits"
+        },
+        {
+          "label": "Cancelling a running task (AbortController)",
+          "level": "used",
+          "conceptKey": "cancellation",
+          "conceptLabel": "Cancelling tasks"
+        },
+        {
+          "label": "Starting an external program and reading its output",
+          "level": "used",
+          "conceptKey": "child-process-stdio",
+          "conceptLabel": "Child processes and stdio"
+        },
+        {
+          "label": "None of these",
+          "level": null,
+          "conceptKey": "",
+          "conceptLabel": ""
+        }
+      ]
+    },
+    {
+      "id": "r2q3",
+      "parentQuestionId": "r1q4",
+      "text": "Drilling into schema validation: have you used zod or similar to validate data at runtime?",
+      "why": "The server checks every request and every agent answer this way.",
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "runtime-validation-zod",
+          "conceptLabel": "Runtime validation with zod"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "runtime-validation-zod",
+          "conceptLabel": "Runtime validation with zod"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "runtime-validation-zod",
+          "conceptLabel": "Runtime validation with zod"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "runtime-validation-zod",
+          "conceptLabel": "Runtime validation with zod"
+        }
+      ]
+    }
+  ]
+}

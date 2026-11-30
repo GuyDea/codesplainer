@@ -17,6 +17,7 @@ import {
   normalizeQuizAnswer,
 } from '../src';
 import { raw } from './story-fixtures';
+import { KIRO_SAMPLES, kiroSample, kiroText } from './fixtures/kiro';
 
 const ctx: StoryNormalizeContext = { kind: 'code', detail: 'balanced' };
 const chapters = (n: number) =>
@@ -834,5 +835,15 @@ describe('normalizeGradeAnswer (M3)', () => {
       ok: false,
       error: 'The feedback is empty.',
     });
+  });
+});
+
+describe('real Kiro 3.7.1 samples', () => {
+  it('every JSON fixture parses', () => {
+    for (const name of KIRO_SAMPLES) {
+      if (!name.endsWith('.json')) continue;
+      expect(() => kiroSample(name), name).not.toThrow();
+    }
+    expect(kiroText('calibration-double-object.txt')).toContain('Correction:');
   });
 });

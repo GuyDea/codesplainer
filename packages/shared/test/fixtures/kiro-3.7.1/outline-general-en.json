@@ -1,0 +1,123 @@
+{
+  "title": "How TCP congestion control works",
+  "chapters": [
+    {
+      "title": "Why networks need congestion control",
+      "goal": "You can explain what congestion is, why senders must slow down, and how it differs from flow control.",
+      "why": "Without it, retransmissions add more load to a full network, which causes congestion collapse. Every later mechanism exists to prevent this.",
+      "assumes": [
+        {
+          "key": "tcp-reliability",
+          "treatment": "abbreviated"
+        },
+        {
+          "key": "tcp-flow-control",
+          "treatment": "abbreviated"
+        },
+        {
+          "key": "http-api",
+          "treatment": "skipped"
+        }
+      ],
+      "explains": [
+        "congestion",
+        "congestion collapse",
+        "router queues and packet drops",
+        "flow control vs congestion control"
+      ]
+    },
+    {
+      "title": "The congestion window sets the pace",
+      "goal": "You understand how cwnd limits data in flight, how it combines with the receive window, and how ACKs clock the sender.",
+      "why": "cwnd is the one variable that all congestion control algorithms adjust.",
+      "assumes": [
+        {
+          "key": "tcp-flow-control",
+          "treatment": "abbreviated"
+        },
+        {
+          "key": "tcp-reliability",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "congestion window (cwnd)",
+        "bytes in flight",
+        "min(cwnd, rwnd)",
+        "ACK clocking",
+        "round-trip time (RTT)"
+      ]
+    },
+    {
+      "title": "Slow start: probing exponentially",
+      "goal": "You can describe how cwnd doubles each RTT, when it stops growing, and what ssthresh does.",
+      "why": "This is how a new connection finds the available bandwidth quickly without knowing it in advance.",
+      "assumes": [
+        {
+          "key": "slow-start",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "slow start",
+        "initial window",
+        "exponential growth per RTT",
+        "slow start threshold (ssthresh)"
+      ]
+    },
+    {
+      "title": "Congestion avoidance and AIMD",
+      "goal": "You understand additive increase and multiplicative decrease, and why they make competing flows converge to a fair share.",
+      "why": "AIMD is the core idea that keeps the network stable and shares it fairly.",
+      "assumes": [
+        {
+          "key": "slow-start",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "congestion avoidance",
+        "additive increase",
+        "multiplicative decrease",
+        "the sawtooth pattern",
+        "fairness between flows"
+      ]
+    },
+    {
+      "title": "Detecting loss: timeouts and duplicate ACKs",
+      "goal": "You can tell how the sender reads loss as a congestion signal, and how Reno's fast retransmit and fast recovery react differently from a timeout.",
+      "why": "The reaction to loss decides both throughput and recovery time, and a timeout is much more costly than a duplicate ACK.",
+      "assumes": [
+        {
+          "key": "tcp-reliability",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "retransmission timeout (RTO)",
+        "duplicate ACKs",
+        "fast retransmit",
+        "fast recovery",
+        "TCP Reno behaviour"
+      ]
+    },
+    {
+      "title": "Modern variants: CUBIC, BBR and ECN",
+      "goal": "You know how loss-based, delay- and bandwidth-based, and router-assisted approaches differ, and why they were introduced.",
+      "why": "Today's connections rarely use plain Reno. Knowing the alternatives helps you reason about real-world performance on fast, long-distance or bufferbloated links.",
+      "assumes": [
+        {
+          "key": "slow-start",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "CUBIC",
+        "BBR",
+        "bufferbloat",
+        "bandwidth-delay product",
+        "explicit congestion notification (ECN)"
+      ]
+    }
+  ]
+}

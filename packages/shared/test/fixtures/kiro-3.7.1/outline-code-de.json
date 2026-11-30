@@ -1,0 +1,117 @@
+{
+  "title": "Von der Frage zum gespeicherten Diagramm",
+  "summary": "Eine Frage geht von der Ask-Bar per HTTP an den Server. Dort wird sie in eine Warteschlange gestellt, vom Agenten beantwortet, geprüft und gespeichert. Der Fortschritt kommt per SSE zurück.",
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "Die Ask-Bar sendet eine Frage",
+      "goal": "Du verstehst, was beim Absenden in der Ask-Bar passiert: Der Browser schickt einen HTTP-Request mit Frage, Agent und Detailstufe an den lokalen Server.",
+      "why": "Hier beginnt jede Diagramm-Erzeugung. Die Herkunft der Frage (question, expand, ask-node, ask-graph, ask-code) bestimmt später, wo das Diagramm im Baum landet.",
+      "assumes": [
+        {
+          "key": "http-api",
+          "treatment": "skipped"
+        },
+        {
+          "key": "react-state",
+          "treatment": "skipped"
+        },
+        {
+          "key": "async-promises",
+          "treatment": "skipped"
+        }
+      ],
+      "explains": ["Ask-Bar und Frage-Herkunft (origin)", "Client-Aufruf und zustand-Store"]
+    },
+    {
+      "id": "ch2",
+      "title": "Der Vertrag: Zod-Schemas in shared",
+      "goal": "Du verstehst, wie ein gemeinsames Schema Client und Server auf dieselbe Form von Anfrage und Diagramm festlegt, und wie der Server Eingaben damit prüft.",
+      "why": "Zod prüft Daten zur Laufzeit. Der Server verlässt sich darauf, dass Anfragen gültig sind, und das Web-UI nutzt dieselben Typen.",
+      "assumes": [
+        {
+          "key": "http-api",
+          "treatment": "skipped"
+        }
+      ],
+      "explains": [
+        "runtime-validation-zod",
+        "schema-validation",
+        "Gemeinsames Paket packages/shared"
+      ]
+    },
+    {
+      "id": "ch3",
+      "title": "Die Route legt einen Eintrag an",
+      "goal": "Du siehst, wie der Server die Anfrage annimmt, in der Konversation einen Diagramm-Eintrag im Status 'wartend' anlegt und sofort antwortet.",
+      "why": "Die Antwort kommt sofort, obwohl die Erzeugung dauert. Deshalb gibt es einen Eintrag, der noch kein Diagramm enthält.",
+      "assumes": [
+        {
+          "key": "http-api",
+          "treatment": "skipped"
+        },
+        {
+          "key": "runtime-validation-zod",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "Routen in routes/conversations.ts und routes/graphs.ts",
+        "Eintrag mit Eltern-Verknüpfung (Baumstruktur)"
+      ]
+    },
+    {
+      "id": "ch4",
+      "title": "Die Warteschlange bearbeitet Aufträge",
+      "goal": "Du verstehst eine Job-Warteschlange von Grund auf: eine To-do-Liste, aus der Worker einzelne Aufträge holen, und wie mehrere Diagramme parallel entstehen.",
+      "why": "Agenten brauchen Sekunden bis Minuten. Die Warteschlange hält die Oberfläche reaktionsfähig und erlaubt Abbruch und Wiederholung.",
+      "assumes": [
+        {
+          "key": "async-promises",
+          "treatment": "skipped"
+        },
+        {
+          "key": "task-list-workers",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": ["job-queue", "Parallelität und Abbruch in jobs/queue.ts"]
+    },
+    {
+      "id": "ch5",
+      "title": "Der Agent antwortet, der Server prüft",
+      "goal": "Du siehst, wie die Generierung Prompt und JSON-Schema an den Agenten gibt, die Antwort normalisiert, Dateiverweise gegen das Dateisystem prüft und bei Fehlern eine Reparaturrunde startet.",
+      "why": "Agenten liefern fehlerhafte Antworten. Diese Prüfschritte sorgen dafür, dass im Speicher nur gültige Diagramme mit echten Code-Verweisen landen.",
+      "assumes": [
+        {
+          "key": "schema-validation",
+          "treatment": "abbreviated"
+        }
+      ],
+      "explains": [
+        "Provider-Schicht und Prompt",
+        "Normalisierung und Referenzprüfung in jobs/generation.ts"
+      ]
+    },
+    {
+      "id": "ch6",
+      "title": "Speichern und Fortschritt live zeigen",
+      "goal": "Du verstehst, wie das fertige Diagramm atomar als JSON-Datei gespeichert wird und wie SSE-Events die Oberfläche über Fortschritt und Ergebnis informieren.",
+      "why": "Atomares Schreiben schützt vor halb geschriebenen Dateien. Die Events lassen den Store im UI den Eintrag aktualisieren, ohne dass die Seite neu lädt.",
+      "assumes": [
+        {
+          "key": "sse",
+          "treatment": "skipped"
+        },
+        {
+          "key": "react-state",
+          "treatment": "skipped"
+        }
+      ],
+      "explains": [
+        "Speicher in storage/atomic.ts und storage/conversations.ts",
+        "Events und Store-Update im Web-UI"
+      ]
+    }
+  ]
+}

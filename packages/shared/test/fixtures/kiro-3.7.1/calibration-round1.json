@@ -1,0 +1,175 @@
+{
+  "status": "questions",
+  "questions": [
+    {
+      "id": "q1",
+      "text": "How well do you know HTTP APIs (a client sending requests to a server)?",
+      "conceptKey": "http-api",
+      "conceptLabel": "HTTP/REST APIs",
+      "why": "The ask bar sends the question to the local server this way.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "http-api",
+          "conceptLabel": "HTTP/REST APIs"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "http-api",
+          "conceptLabel": "HTTP/REST APIs"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "http-api",
+          "conceptLabel": "HTTP/REST APIs"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "http-api",
+          "conceptLabel": "HTTP/REST APIs"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "How well do you know background job queues (work is queued and processed later)?",
+      "conceptKey": "job-queue",
+      "conceptLabel": "Job queues",
+      "why": "Generation runs as queued jobs, not inside the request.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "job-queue",
+          "conceptLabel": "Job queues"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "job-queue",
+          "conceptLabel": "Job queues"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "job-queue",
+          "conceptLabel": "Job queues"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "job-queue",
+          "conceptLabel": "Job queues"
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "How well do you know Server-Sent Events (the server pushing live updates)?",
+      "conceptKey": "sse",
+      "conceptLabel": "Server-Sent Events",
+      "why": "Progress streams to the UI this way while the agent works.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "sse",
+          "conceptLabel": "Server-Sent Events"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "sse",
+          "conceptLabel": "Server-Sent Events"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "sse",
+          "conceptLabel": "Server-Sent Events"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "sse",
+          "conceptLabel": "Server-Sent Events"
+        }
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "How well do you know schema validation of JSON (for example zod or JSON Schema)?",
+      "conceptKey": "schema-validation",
+      "conceptLabel": "JSON schema validation",
+      "why": "Agent answers are validated and normalized before they are stored.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "schema-validation",
+          "conceptLabel": "JSON schema validation"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "schema-validation",
+          "conceptLabel": "JSON schema validation"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "schema-validation",
+          "conceptLabel": "JSON schema validation"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "schema-validation",
+          "conceptLabel": "JSON schema validation"
+        }
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "How well do you know React with a state store (for example zustand or Redux)?",
+      "conceptKey": "react-state",
+      "conceptLabel": "React state stores",
+      "why": "The ask bar and the live diagram update through the UI store.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "react-state",
+          "conceptLabel": "React state stores"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "react-state",
+          "conceptLabel": "React state stores"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "react-state",
+          "conceptLabel": "React state stores"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "react-state",
+          "conceptLabel": "React state stores"
+        }
+      ]
+    }
+  ]
+}

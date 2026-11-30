@@ -18,7 +18,7 @@ import {
 } from '@codesplainer/shared';
 import type { ProviderContext, ProviderFactory } from '../context';
 import { binaryKey, locateBinary, runProbe, type BinarySpec } from '../detect';
-import { extractJson } from '../extract';
+import { extractJson, parseAnswer } from '../extract';
 import { startProcess } from '../process';
 import { buildRepairPrompt } from '../prompt';
 import {
@@ -129,11 +129,6 @@ export function fastModeUnavailable(init: Record<string, unknown>): string | und
   const code = asString(init.fast_mode_disabled_reason);
   const reason = code ? (FAST_MODE_REASONS[code] ?? code.replaceAll('_', ' ')) : undefined;
   return `Fast mode is off${reason ? `: ${reason}` : ''}. This run used standard speed.`;
-}
-
-function parseAnswer(text: string): unknown {
-  const value = extractJson(text);
-  return value === undefined ? text : value;
 }
 
 export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
@@ -408,7 +403,7 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
         }
         if (ps.structuredOutput && !failed)
           warnings.push('Structured output missing; parsed the text answer.');
-        return { output: parseAnswer(text), rawText: text, sessionId };
+        return { output: parseAnswer(text, req.validate), rawText: text, sessionId };
       }
 
       const stderr = stripAnsi(res.stderrTail).trim();

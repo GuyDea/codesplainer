@@ -1,0 +1,421 @@
+{
+  "status": "content",
+  "blocks": [
+    {
+      "type": "prose",
+      "text": "## From to-do list to job queue\n\nThe route from the last chapter answers right away. The entry has status `queued`, but the agent hasn't started. An agent can take seconds or minutes, so the HTTP request must not wait for it.\n\nA **job queue** solves this. Think of a to-do list with helpers:\n\n- **Waiting list:** new jobs are added at the end (FIFO: first in, first out).\n- **Workers:** at most N jobs run at the same time. Here a \"worker\" is just a running async function, not a separate thread or process.\n- **Pump:** whenever a job is added or finishes, the queue checks whether a slot is free and starts the next waiting job.\n\nThis is why several diagrams can be generated in parallel. It is also why the extra ones wait instead of overloading your machine or your agent.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlight": [],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "diagram",
+      "text": "",
+      "diagram": {
+        "title": "A job's way through the queue",
+        "summary": "The service adds a job to the waiting list. The pump starts it when a slot is free, and its end triggers the next start.",
+        "kind": "flow",
+        "direction": "TB",
+        "nodes": [
+          {
+            "id": "svc",
+            "label": "GenerationService",
+            "detail": "enqueue(key, run)",
+            "kind": "class",
+            "highlight": false,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/generation.ts",
+                "startLine": 450,
+                "endLine": 460,
+                "symbol": "enqueue"
+              }
+            ]
+          },
+          {
+            "id": "waiting",
+            "label": "waiting[]",
+            "detail": "FIFO list of jobs",
+            "kind": "data",
+            "highlight": true,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 31,
+                "endLine": 31,
+                "symbol": null
+              }
+            ]
+          },
+          {
+            "id": "pump",
+            "label": "pump()",
+            "detail": "free slot? start next",
+            "kind": "function",
+            "highlight": true,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 109,
+                "endLine": 114,
+                "symbol": "pump"
+              }
+            ]
+          },
+          {
+            "id": "settings",
+            "label": "maxConcurrentJobs",
+            "detail": "read on every pass",
+            "kind": "config",
+            "highlight": false,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/generation.ts",
+                "startLine": 119,
+                "endLine": 119,
+                "symbol": null
+              }
+            ]
+          },
+          {
+            "id": "start",
+            "label": "start()",
+            "detail": "AbortController + timer",
+            "kind": "function",
+            "highlight": false,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 116,
+                "endLine": 135,
+                "symbol": "start"
+              }
+            ]
+          },
+          {
+            "id": "running",
+            "label": "running map",
+            "detail": "jobs currently active",
+            "kind": "store",
+            "highlight": false,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 32,
+                "endLine": 32,
+                "symbol": null
+              }
+            ]
+          },
+          {
+            "id": "run",
+            "label": "GenerationService.run",
+            "detail": "asks the agent",
+            "kind": "function",
+            "highlight": false,
+            "expandable": false,
+            "group": null,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/generation.ts",
+                "startLine": 536,
+                "endLine": 551,
+                "symbol": "run"
+              }
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "svc",
+            "to": "waiting",
+            "label": "adds job",
+            "kind": "write",
+            "step": 1,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 46,
+                "endLine": 46,
+                "symbol": "enqueue"
+              }
+            ]
+          },
+          {
+            "from": "waiting",
+            "to": "pump",
+            "label": "checked by",
+            "kind": "call",
+            "step": 2,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 47,
+                "endLine": 47,
+                "symbol": "pump"
+              }
+            ]
+          },
+          {
+            "from": "settings",
+            "to": "pump",
+            "label": "gives limit",
+            "kind": "read",
+            "step": 3,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 110,
+                "endLine": 110,
+                "symbol": null
+              }
+            ]
+          },
+          {
+            "from": "pump",
+            "to": "start",
+            "label": "starts job",
+            "kind": "call",
+            "step": 4,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 112,
+                "endLine": 112,
+                "symbol": "start"
+              }
+            ]
+          },
+          {
+            "from": "start",
+            "to": "running",
+            "label": "registers",
+            "kind": "write",
+            "step": 5,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 134,
+                "endLine": 134,
+                "symbol": null
+              }
+            ]
+          },
+          {
+            "from": "start",
+            "to": "run",
+            "label": "runs",
+            "kind": "call",
+            "step": 6,
+            "refs": [
+              {
+                "folder": "codesplainer",
+                "path": "packages/server/src/jobs/queue.ts",
+                "startLine": 125,
+                "endLine": 125,
+                "symbol": "run"
+              }
+            ]
+          }
+        ],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlight": [],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/server/src/jobs/generation.ts",
+        "startLine": 450,
+        "endLine": 460,
+        "symbol": "enqueue"
+      },
+      "caption": "The service hands the queue a key and a function. The key is entry id + attempt, so a retry is a new job.",
+      "highlight": [454, 456],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/server/src/jobs/queue.ts",
+        "startLine": 109,
+        "endLine": 135,
+        "symbol": "pump"
+      },
+      "caption": "The whole scheduler: pump() starts jobs while slots are free; start() runs one job, and when it ends (finally) calls pump() again.",
+      "highlight": [110, 111, 112, 125, 131],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## Reading the code\n\n- `pump()` takes the limit from settings **each time** (`concurrency()`), so you can raise `maxConcurrentJobs` while jobs wait. `reschedule()` just calls `pump()` again. The limit is at least 1.\n- `start()` runs `job.run(...)` with `await`. This is ordinary async/await: the job is a Promise, and the queue does not block while it waits for the agent. Several Promises are in flight at once.\n- The `finally` block runs on success, failure and cancellation. It removes the job from `running` and calls `pump()`, so a slot never stays blocked.\n\n## Cancel and timeout\n\nEach job gets its own **AbortController**. Its `signal` is passed into the job; when the queue calls `abort(reason)`, the job sees `signal.aborted` and stops its agent. `cancel(key)` has two cases (`queue.ts` lines 65-77):\n\n- the job is still **waiting**: it is just removed from the list (`'dequeued'`);\n- the job is **running**: its controller is aborted (`'aborted'`).\n\nA timer aborts a job with the reason `'timeout'` when it runs too long. `GenerationService.run` also double-checks at the start (lines 541-543) that the entry still exists, is the same attempt and is still `queued`. A job cancelled or retried while waiting therefore does nothing.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "caption": "",
+      "highlight": [],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "code",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": "codesplainer",
+        "path": "packages/server/src/jobs/generation.ts",
+        "startLine": 541,
+        "endLine": 551,
+        "symbol": "run"
+      },
+      "caption": "When the job starts, the entry moves from 'queued' to 'running' and is saved. The next chapter follows what happens after that.",
+      "highlight": [543, 547],
+      "code": "",
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    }
+  ],
+  "keyPoints": [
+    "A job queue is a FIFO waiting list plus a limit on how many jobs run at once. The pump starts the next job whenever a slot is free.",
+    "Each job has an AbortController, so cancel and timeout work for waiting and running jobs alike.",
+    "The finally block in start() calls pump() again, so a finished, failed or cancelled job always frees its slot."
+  ],
+  "suggestQuiz": true,
+  "assumes": [
+    {
+      "concept": "http-api",
+      "treatment": "skipped"
+    },
+    {
+      "concept": "async-promises",
+      "treatment": "skipped"
+    },
+    {
+      "concept": "sse",
+      "treatment": "skipped"
+    },
+    {
+      "concept": "task-list-workers",
+      "treatment": "abbreviated"
+    },
+    {
+      "concept": "request-origin",
+      "treatment": "abbreviated"
+    }
+  ],
+  "explains": ["job-queue", "task-list-workers"],
+  "questions": []
+}

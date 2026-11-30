@@ -2,7 +2,7 @@
  * Fake agent CLIs, written at test time as executable node scripts. Behaviour is controlled by
  * environment variables (inherited from process.env): FAKE_RECORD (JSONL file receiving every
  * invocation), FAKE_MODE (ok | invalid-then-ok | auth | crash | hang | missing-session | prose),
- * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_FAST=off (claude:
+ * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_ANSWER_FILE (acp: answer text), FAKE_FAST=off (claude:
  * fast mode requested but unavailable for the account).
  */
 import { chmod, readFile, writeFile } from 'node:fs/promises';
@@ -220,7 +220,7 @@ async function onPrompt(msg) {
   send({ method: '_kiro.dev/metadata', params: { sessionId, contextUsagePercentage: 12.5 } });
   const test = text.includes('Connectivity test');
   const answer = test ? { ok: true } : DIAGRAM;
-  const body = mode === 'prose' && prompts === 1 ? 'I could not decide, sorry.' : 'Here is the diagram:\\n\`\`\`json\\n' + JSON.stringify(answer, null, 1) + '\\n\`\`\`';
+  const body = process.env.FAKE_ANSWER_FILE ? fs.readFileSync(process.env.FAKE_ANSWER_FILE, 'utf8') : mode === 'prose' && prompts === 1 ? 'I could not decide, sorry.' : 'Here is the diagram:\\n\`\`\`json\\n' + JSON.stringify(answer, null, 1) + '\\n\`\`\`';
   for (let i = 0; i < body.length; i += 40) update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: body.slice(i, i + 40) } });
   send({ id: msg.id, result: { stopReason: 'end_turn' } });
   promptId = null;

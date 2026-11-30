@@ -1,0 +1,113 @@
+{
+  "status": "questions",
+  "questions": [
+    {
+      "id": "q1",
+      "text": "How well do you know how TCP sends data reliably (segments, ACKs, retransmission)?",
+      "conceptKey": "tcp-reliability",
+      "conceptLabel": "TCP reliability: segments, ACKs, retransmission",
+      "why": "Congestion control builds directly on ACKs and loss detection.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "tcp-reliability",
+          "conceptLabel": "TCP reliability: segments, ACKs, retransmission"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "tcp-reliability",
+          "conceptLabel": "TCP reliability: segments, ACKs, retransmission"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "tcp-reliability",
+          "conceptLabel": "TCP reliability: segments, ACKs, retransmission"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "tcp-reliability",
+          "conceptLabel": "TCP reliability: segments, ACKs, retransmission"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "How well do you know TCP flow control (the receive window)?",
+      "conceptKey": "tcp-flow-control",
+      "conceptLabel": "TCP flow control and receive window",
+      "why": "It is often confused with congestion control, so I need to know where to start.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Never heard of it",
+          "level": "none",
+          "conceptKey": "tcp-flow-control",
+          "conceptLabel": "TCP flow control and receive window"
+        },
+        {
+          "label": "Know the idea",
+          "level": "idea",
+          "conceptKey": "tcp-flow-control",
+          "conceptLabel": "TCP flow control and receive window"
+        },
+        {
+          "label": "Used it",
+          "level": "used",
+          "conceptKey": "tcp-flow-control",
+          "conceptLabel": "TCP flow control and receive window"
+        },
+        {
+          "label": "Know it well",
+          "level": "expert",
+          "conceptKey": "tcp-flow-control",
+          "conceptLabel": "TCP flow control and receive window"
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "Which of these terms have you already met?",
+      "conceptKey": "congestion-terms",
+      "conceptLabel": "Congestion control vocabulary",
+      "why": "Tells me which terms need a first explanation.",
+      "parentQuestionId": null,
+      "options": [
+        {
+          "label": "Congestion window (cwnd)",
+          "level": "idea",
+          "conceptKey": "cwnd",
+          "conceptLabel": "Congestion window (cwnd)"
+        },
+        {
+          "label": "Slow start",
+          "level": "idea",
+          "conceptKey": "slow-start",
+          "conceptLabel": "Slow start"
+        },
+        {
+          "label": "AIMD (additive increase, multiplicative decrease)",
+          "level": "idea",
+          "conceptKey": "aimd",
+          "conceptLabel": "AIMD"
+        },
+        {
+          "label": "CUBIC or BBR",
+          "level": "idea",
+          "conceptKey": "cubic-bbr",
+          "conceptLabel": "CUBIC / BBR algorithms"
+        },
+        {
+          "label": "None of these",
+          "level": null,
+          "conceptKey": "congestion-terms",
+          "conceptLabel": "Congestion control vocabulary"
+        }
+      ]
+    }
+  ]
+}

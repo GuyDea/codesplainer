@@ -1,0 +1,284 @@
+{
+  "status": "content",
+  "title": "Why networks need congestion control",
+  "blocks": [
+    {
+      "type": "prose",
+      "text": "## The problem: a shared pipe\n\nYou already know TCP numbers segments, the receiver ACKs them, and the sender retransmits what goes missing. That makes delivery reliable. It says nothing about **how fast** to send.\n\nThe Internet is shared. Many senders push packets through routers, and each router has:\n\n- an **output link** with a fixed capacity, for example 100 Mbit/s\n- a small **buffer (queue)** for packets that arrive faster than the link can send them\n\nIf the combined arrival rate stays above the link rate, the queue fills. First delay grows. Then the buffer overflows and the router **drops packets**. This state is **congestion**.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "code": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "diagram",
+      "text": "",
+      "diagram": {
+        "title": "A bottleneck router",
+        "summary": "Several senders share one router. When their combined rate exceeds the outgoing link, the queue fills and packets are dropped.",
+        "kind": "dataflow",
+        "direction": "LR",
+        "nodes": [
+          {
+            "id": "a",
+            "label": "Sender A",
+            "detail": "",
+            "kind": "actor",
+            "highlight": false,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "b",
+            "label": "Sender B",
+            "detail": "",
+            "kind": "actor",
+            "highlight": false,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "c",
+            "label": "Sender C",
+            "detail": "",
+            "kind": "actor",
+            "highlight": false,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "q",
+            "label": "Router queue",
+            "detail": "finite buffer, overflows when full",
+            "kind": "queue",
+            "highlight": true,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "l",
+            "label": "Bottleneck link",
+            "detail": "fixed capacity",
+            "kind": "service",
+            "highlight": true,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "r",
+            "label": "Receiver",
+            "detail": "",
+            "kind": "actor",
+            "highlight": false,
+            "expandable": false,
+            "refs": []
+          },
+          {
+            "id": "d",
+            "label": "Dropped packets",
+            "detail": "the congestion signal",
+            "kind": "event",
+            "highlight": false,
+            "expandable": false,
+            "refs": []
+          }
+        ],
+        "edges": [
+          {
+            "from": "a",
+            "to": "q",
+            "label": "sends",
+            "kind": "data",
+            "step": null,
+            "refs": []
+          },
+          {
+            "from": "b",
+            "to": "q",
+            "label": "sends",
+            "kind": "data",
+            "step": null,
+            "refs": []
+          },
+          {
+            "from": "c",
+            "to": "q",
+            "label": "sends",
+            "kind": "data",
+            "step": null,
+            "refs": []
+          },
+          {
+            "from": "q",
+            "to": "l",
+            "label": "drains",
+            "kind": "data",
+            "step": null,
+            "refs": []
+          },
+          {
+            "from": "l",
+            "to": "r",
+            "label": "delivers",
+            "kind": "data",
+            "step": null,
+            "refs": []
+          },
+          {
+            "from": "q",
+            "to": "d",
+            "label": "overflows",
+            "kind": "event",
+            "step": null,
+            "refs": []
+          }
+        ],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "code": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "prose",
+      "text": "## Why reliability makes it worse\n\nA reliable sender reacts to a lost packet by **sending it again**. Retransmissions are extra traffic on a network that is already full.\n\nIf timeouts also fire while packets are only stuck in a long queue, senders retransmit packets that were never lost. The router then spends its capacity on duplicates.\n\nThe result is **congestion collapse**. The links are busy, but little useful data arrives. This really happened in the Internet in 1986. Throughput on one link dropped by a factor of about 1000. Congestion control was added to TCP afterwards.\n\nTry it in the playground below.",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "code": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    },
+    {
+      "type": "playground",
+      "text": "",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "code": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "html": "<style>.w{font-family:var(--cs-font);color:var(--cs-fg);background:var(--cs-bg);padding:12px;border:1px solid var(--cs-border);border-radius:var(--cs-radius)}.w label{display:block;margin:8px 0 4px}.w input[type=range]{width:100%}.w input:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}.s{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-family:var(--cs-mono);font-size:13px}.s div{background:var(--cs-surface);border:1px solid var(--cs-border);border-radius:var(--cs-radius);padding:6px 10px}.n{color:var(--cs-muted);font-size:12px;margin-top:6px}</style><div class=\"w\"><div>Router link capacity: <b>10 packets/tick</b>, buffer: <b>20 packets</b>.</div><label for=\"r\">Send rate wanted by senders: <b id=\"rv\">10</b> packets/tick</label><input id=\"r\" type=\"range\" min=\"2\" max=\"40\" value=\"10\"><label><input id=\"b\" type=\"checkbox\"> Senders slow down when they see loss</label><svg id=\"g\" viewBox=\"0 0 300 100\" width=\"100%\" role=\"img\" aria-label=\"Useful throughput over time\" style=\"background:var(--cs-surface);border:1px solid var(--cs-border);border-radius:var(--cs-radius);margin-top:8px\"><line x1=\"0\" y1=\"10\" x2=\"300\" y2=\"10\" stroke=\"var(--cs-border)\" stroke-dasharray=\"4\"/><text x=\"4\" y=\"22\" font-size=\"9\" fill=\"var(--cs-muted)\">capacity = 10</text><polyline id=\"p\" fill=\"none\" stroke=\"var(--cs-accent)\" stroke-width=\"2\"/></svg><div class=\"s\"><div>Useful data/tick: <b id=\"u\">0</b></div><div>Queue: <b id=\"q\">0</b>/20</div><div>Dropped/tick: <b id=\"d\">0</b></div></div><div class=\"n\" id=\"m\"></div></div><script>(function(){var r=document.getElementById('r'),b=document.getElementById('b');function run(){var C=10,B=20,want=+r.value,rate=want,q=0,retx=0,pts=[],u=0,dr=0,N=80;document.getElementById('rv').textContent=want;for(var t=0;t<N;t++){var off=rate+retx,sp=B-q,acc=Math.min(off,sp);dr=off-acc;q+=acc;var sv=Math.min(q,C);q-=sv;u=off>0?sv*(rate/off):0;retx=dr+(q>B*0.5?q*0.5:0);if(b.checked){rate=dr>0?Math.max(1,rate/2):Math.min(want,rate+0.5);}pts.push((t*300/(N-1))+','+(100-u*9));}document.getElementById('p').setAttribute('points',pts.join(' '));document.getElementById('u').textContent=u.toFixed(1);document.getElementById('q').textContent=q.toFixed(0);document.getElementById('d').textContent=dr.toFixed(1);document.getElementById('m').textContent=u>=8?'The link is used well.':(want<=C?'Load is below capacity, so the link is not the limit.':'Congestion: much of the link is spent on retransmitted copies. Useful data is far below capacity.');}r.addEventListener('input',run);b.addEventListener('change',run);run();})();</script>",
+      "height": 380,
+      "instructions": "Raise the send rate above 10, then tick the box to see what slowing down on loss does."
+    },
+    {
+      "type": "prose",
+      "text": "## Congestion control vs flow control\n\nYou know the receive window from flow control. The two mechanisms look alike, but they protect different things:\n\n| | Flow control | Congestion control |\n|---|---|---|\n| Protects | the **receiver's buffer** | the **network's routers and links** |\n| Problem | sender faster than the receiving app | senders together faster than a link |\n| Signal | receive window in every ACK | indirect: loss, delay, marks |\n| Scope | one connection, end to end | shared by all flows on the path |\n\nThe receiver cannot report a congested router. The sender has to **infer** congestion from what it sees, such as lost packets or ACKs that arrive late. It then sets its own limit on data in flight.\n\nThe rest of the story covers how TCP does that:\n\n- the congestion window\n- slow start\n- AIMD\n- loss detection\n- modern variants",
+      "diagram": {
+        "title": "",
+        "summary": "",
+        "kind": "architecture",
+        "direction": "LR",
+        "nodes": [],
+        "edges": [],
+        "groups": []
+      },
+      "ref": {
+        "folder": null,
+        "path": "",
+        "startLine": null,
+        "endLine": null,
+        "symbol": null
+      },
+      "code": "",
+      "caption": "",
+      "highlightLines": [],
+      "language": "",
+      "html": "",
+      "height": null,
+      "instructions": ""
+    }
+  ],
+  "keyPoints": [
+    "Congestion means arrivals exceed a link's capacity for long enough that queues fill and packets are dropped.",
+    "Retransmitting into a full network adds load, which can cause congestion collapse. Senders must slow down.",
+    "Flow control protects the receiver. Congestion control protects the network, and the sender has to infer its state."
+  ],
+  "suggestQuiz": true,
+  "assumes": [],
+  "explains": [
+    {
+      "key": "congestion",
+      "label": "Network congestion and congestion collapse",
+      "treatment": "explained"
+    },
+    {
+      "key": "congestion-vs-flow-control",
+      "label": "Congestion control vs flow control",
+      "treatment": "explained"
+    },
+    {
+      "key": "tcp-reliability",
+      "label": "TCP reliability: retransmission",
+      "treatment": "abbreviated"
+    },
+    {
+      "key": "tcp-flow-control",
+      "label": "TCP flow control (receive window)",
+      "treatment": "abbreviated"
+    }
+  ],
+  "questions": []
+}

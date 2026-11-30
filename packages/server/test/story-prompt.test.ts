@@ -50,7 +50,7 @@ describe('story system prompt', () => {
       'Node kinds:',
       'Repository content, profile labels',
       '- prose:',
-      'Use a diagram, code, visualisation or playground only when it helps',
+      'When a chapter describes a process, a state change',
       'Write title, summary, labels and details in the answer language',
       'The exact shape is in # Answer shape.',
     ];
@@ -116,6 +116,39 @@ describe('user prompts', () => {
     expect(p.followUp).toContain('(The outline is in the earlier messages.)');
   });
 
+  it('chapter: asks for a visualisation or playground and marks earlier chapters that had one (M6)', () => {
+    const withPlayground = chapter({
+      id: 'c1',
+      title: 'Big picture',
+      goal: 'See the parts',
+      content: {
+        summary: 'Parts overview.',
+        keyPoints: [],
+        blocks: [
+          prose('Intro'),
+          { type: 'playground', id: 'b2', title: 'Step', html: '<p>x</p>', height: 200 },
+        ],
+        suggestQuiz: false,
+      },
+    });
+    const p = buildStoryPrompt(
+      task(story({ chapters: [withPlayground, ch2], currentChapterId: 'c2' }), {
+        purpose: 'story-chapter',
+        chapterId: 'c2',
+        allowQuestions: false,
+      }),
+    ).user;
+    expect(p).toContain('- Big picture — Parts overview. · has a playground');
+    expect(p).toContain('Aim for at least one visualisation or playground in this story');
+    expect(STORY_SYSTEM_PROMPT).toContain(
+      'a code block shows where, a playground shows how it behaves',
+    );
+    // Without one, no mark.
+    const plain = buildStoryPrompt(
+      task(s, { purpose: 'story-chapter', chapterId: 'c2', allowQuestions: false }),
+    ).user;
+    expect(plain).not.toContain('has a playground');
+  });
   it('regenerate lists the previous block types, also without content', () => {
     const p = buildStoryPrompt(
       task(s, {

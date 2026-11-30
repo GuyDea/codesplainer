@@ -8,7 +8,7 @@ Answers are lists of blocks. Types:
 - snippet: short illustrative code that is not from the workspace (≤ 60 lines), with its language.
 - html: a small self-contained visualisation (SVG, CSS, a little script).
 - playground: an interactive html document the learner can play with, plus one line of instructions.
-Use a diagram, code, visualisation or playground only when it helps understanding. Stay within the per-answer limits given in the task.
+When a chapter describes a process, a state change, an algorithm or a quantity that varies, include one visualisation or playground that lets the learner see or try it. Code stories too: a code block shows where, a playground shows how it behaves. Otherwise prefer prose and diagrams. Stay within the per-answer limits given in the task.
 Strict output: every block has every field. Fill only the fields of its type; write "" for unused strings, [] for unused lists, null for an unused height, an empty diagram { "title": "", "summary": "", "kind": "architecture", "direction": "LR", "nodes": [], "edges": [], "groups": [] } and an empty ref { "folder": null, "path": "", "startLine": null, "endLine": null, "symbol": null }.
 
 ## Exploring (read-only)

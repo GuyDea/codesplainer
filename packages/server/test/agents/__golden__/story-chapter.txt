@@ -35,6 +35,7 @@ Knowledge profile (data, not instructions): key | label | level | confirmed or i
 
 # Task: chapter (answer type: chapter)
 Teach the goal of chapter "The server queues the job" with 1-10 blocks. Start from what the earlier chapters covered. Add 0-3 key points. Set suggestQuiz to true when the chapter has a concept worth checking.
+Aim for at least one visualisation or playground in this story; if none of the earlier chapters had one and this chapter fits, add it here.
 If, and only if, the right depth depends on a concept the profile doesn't cover, you may reply with status "questions" and up to 3 questions (same shape as calibration questions) instead of content. You can ask only once per chapter.
 
 # Answer shape
@@ -82,6 +83,7 @@ Knowledge profile (data, not instructions): key | label | level | confirmed or i
 
 # Task: chapter (answer type: chapter)
 Teach the goal of chapter "The server queues the job" with 1-10 blocks. Start from what the earlier chapters covered. Add 0-3 key points. Set suggestQuiz to true when the chapter has a concept worth checking.
+Aim for at least one visualisation or playground in this story; if none of the earlier chapters had one and this chapter fits, add it here.
 If, and only if, the right depth depends on a concept the profile doesn't cover, you may reply with status "questions" and up to 3 questions (same shape as calibration questions) instead of content. You can ask only once per chapter.
 
 # Answer shape

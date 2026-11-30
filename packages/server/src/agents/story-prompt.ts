@@ -71,7 +71,7 @@ function buildStorySystemPrompt(): string {
     '- snippet: short illustrative code that is not from the workspace (≤ 60 lines), with its language.',
     '- html: a small self-contained visualisation (SVG, CSS, a little script).',
     '- playground: an interactive html document the learner can play with, plus one line of instructions.',
-    'Use a diagram, code, visualisation or playground only when it helps understanding. Stay within the per-answer limits given in the task.',
+    'When a chapter describes a process, a state change, an algorithm or a quantity that varies, include one visualisation or playground that lets the learner see or try it. Code stories too: a code block shows where, a playground shows how it behaves. Otherwise prefer prose and diagrams. Stay within the per-answer limits given in the task.',
     'Strict output: every block has every field. Fill only the fields of its type; write "" for unused strings, [] for unused lists, null for an unused height, an empty diagram { "title": "", "summary": "", "kind": "architecture", "direction": "LR", "nodes": [], "edges": [], "groups": [] } and an empty ref { "folder": null, "path": "", "startLine": null, "endLine": null, "symbol": null }.',
     '',
     '## Exploring (read-only)',
@@ -229,7 +229,10 @@ function earlierChaptersSection(task: StoryTask, chapterId: string): string[] {
     '# Earlier chapters',
     ...before.map((c) => {
       const gist = c.content?.summary ?? c.content?.keyPoints[0] ?? c.goal;
-      return `- ${c.title} — ${line(gist)}`;
+      const interactive = c.content?.blocks.some(
+        (b) => b.type === 'html' || b.type === 'playground',
+      );
+      return `- ${c.title} — ${line(gist)}${interactive ? ' · has a playground' : ''}`;
     }),
   ];
 }
@@ -378,6 +381,7 @@ function taskSection(task: StoryTask): string[] {
       return [
         '# Task: chapter (answer type: chapter)',
         `Teach the goal of chapter "${chapter?.title ?? ''}" with 1-10 blocks. Start from what the earlier chapters covered. Add 0-3 key points. Set suggestQuiz to true when the chapter has a concept worth checking.`,
+        'Aim for at least one visualisation or playground in this story; if none of the earlier chapters had one and this chapter fits, add it here.',
         ...(target.afterQuestions && chapter ? askedSection(chapter) : []),
         target.allowQuestions
           ? 'If, and only if, the right depth depends on a concept the profile doesn\'t cover, you may reply with status "questions" and up to 3 questions (same shape as calibration questions) instead of content. You can ask only once per chapter.'

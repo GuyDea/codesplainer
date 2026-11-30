@@ -28,6 +28,7 @@ import {
   type KnowledgeView,
   type Level,
   type Story,
+  isSlugLabel,
 } from '@codesplainer/shared';
 import { HttpError, badRequest, notFound } from '../errors';
 import type { EventBus } from '../events';
@@ -115,11 +116,22 @@ class Draft {
     return entry;
   }
 
+  /** A slug label ("http-api") takes the real label the concept now arrives with. */
+  private relabel(entry: KnowledgeEntry, concept: Concept): void {
+    const label = cleanConceptLabel(concept.label);
+    if (!label || !isSlugLabel(entry.key, entry.label) || isSlugLabel(entry.key, label)) return;
+    entry.label = label.slice(0, STORY_LIMITS.conceptLabelChars);
+    this.changed = true;
+  }
+
   /** The entry of a concept, or a new inferred one (evicting the oldest inferred entry when full). */
   ensureInferred(concept: Concept, level: Level): KnowledgeEntry | undefined {
     const key = conceptKey(concept.key || concept.label);
     const entry = this.find(key);
-    if (entry) return entry;
+    if (entry) {
+      this.relabel(entry, concept);
+      return entry;
+    }
     if (!this.makeRoom(true)) return undefined;
     return this.create({ ...concept, key }, level, 'inferred');
   }
@@ -152,7 +164,7 @@ class Draft {
     if (!entry) {
       if (!this.makeRoom(true)) throw new HttpError(409, 'conflict', PROFILE_FULL);
       entry = this.create({ ...concept, key }, level, 'confirmed');
-    }
+    } else this.relabel(entry, concept);
     entry.level = level;
     entry.status = 'confirmed';
     this.evidence(entry, source, { ...ev, level });
@@ -174,7 +186,10 @@ class Draft {
     if (!entry) {
       if (!this.makeRoom(false)) return false;
       entry = this.create({ ...concept, key }, level, 'inferred');
-    } else if (entry.status === 'inferred') entry.level = level;
+    } else {
+      this.relabel(entry, concept);
+      if (entry.status === 'inferred') entry.level = level;
+    }
     this.evidence(entry, source, { ...ev, level });
     return true;
   }

@@ -818,3 +818,105 @@ describe('multi-select calibration of a real Kiro round (M2)', () => {
     }
   });
 });
+
+const QUESTION_M3 = 'How does a question become a diagram, from the ask bar to the stored entry?';
+
+describe('concepts declared by key only (M3)', () => {
+  it('chips, explains and inferred entries get real labels (real Kiro chapter)', async () => {
+    const profile = expectStatus(
+      await call<{ id: string }>(server, 'POST', '/api/profiles', { name: 'Label learner' }),
+      201,
+    ).id;
+    try {
+      let rounds = 0;
+      claude.behaveStory((req) => {
+        const sample =
+          req.purpose === 'story-calibration' && rounds++ === 0
+            ? kiroSample('calibration-round1.json')
+            : req.storyTask.target.purpose === 'story-chapter' &&
+                req.storyTask.story.chapters[0]?.id === req.storyTask.target.chapterId
+              ? kiroSample('chapter-code-3.json')
+              : undefined;
+        return Promise.resolve(
+          sample
+            ? { output: sample, rawText: '', usage: {}, warnings: [] }
+            : storyAnswer(req, 1, 'claude'),
+        );
+      });
+      const created = expectStatus(
+        await storyCall<StoryView>(
+          server,
+          'POST',
+          '/api/stories',
+          { workspaceId: ws.id, question: QUESTION_M3, provider: 'claude', calibrate: true },
+          profile,
+        ),
+        201,
+      );
+      const asked = await waitForStory(
+        server,
+        created.id,
+        (v) => v.calibration.rounds[0]?.run.status === 'done',
+        profile,
+      );
+      const round = asked.calibration.rounds[0]!;
+      const http = round.questions.find((q) => q.concept.key === 'http-api')!;
+      expect(http.concept.label).toBe('HTTP/REST APIs');
+      expectStatus(
+        await storyCall(
+          server,
+          'POST',
+          url(asked, '/calibration'),
+          {
+            roundId: round.id,
+            answers: round.questions.map((q) =>
+              q.id === http.id
+                ? { questionId: q.id, optionIds: [q.options[3]!.id], skipped: false }
+                : { questionId: q.id, optionIds: [], skipped: true },
+            ),
+          },
+          profile,
+        ),
+        200,
+      );
+      const s = await waitForStory(
+        server,
+        created.id,
+        (v) => v.chapters[0]?.run.status === 'done',
+        profile,
+      );
+      const ch = s.chapters[0]!;
+      const chips = s.assumptions.filter((a) => a.scope === ch.id);
+      expect(Object.fromEntries(chips.map((a) => [a.key, a.label]))).toEqual({
+        'http-api': 'HTTP/REST APIs',
+        'async-promises': 'async promises',
+        sse: 'Server-Sent Events',
+        'task-list-workers': 'task list workers',
+        'request-origin': 'request origin',
+      });
+      // job-queue: the label of the calibration question; task-list-workers: the slug in words.
+      expect(ch.explains).toEqual([
+        { key: 'job-queue', label: 'Job queues' },
+        { key: 'task-list-workers', label: 'task list workers' },
+      ]);
+      const k = await waitFor(async () => {
+        const v = expectStatus(
+          await storyCall<{ entries: { key: string; label: string }[] }>(
+            server,
+            'GET',
+            '/api/knowledge',
+            undefined,
+            profile,
+          ),
+          200,
+        );
+        return v.entries.some((e) => e.key === 'async-promises') ? v : undefined;
+      });
+      const labels = Object.fromEntries(k.entries.map((e) => [e.key, e.label]));
+      expect(labels['http-api']).toBe('HTTP/REST APIs');
+      expect(labels['async-promises']).toBe('async promises');
+    } finally {
+      expectStatus(await call(server, 'DELETE', `/api/profiles/${profile}`), 200);
+    }
+  });
+});

@@ -62,6 +62,23 @@ describe('KnowledgeService', () => {
     await removeDir(dir);
   });
 
+  it('a slug label takes the real label the key arrives with later (never the other way)', async () => {
+    const { dir, space, service } = await setup();
+    const slug = { key: 'http-api', label: 'http-api' };
+    service.infer(space, [{ concept: slug, level: 'used', evidence: {} }]);
+    expect(byKey(space, 'http-api')?.label).toBe('http-api');
+    service.infer(space, [
+      { concept: { key: 'http-api', label: 'HTTP/REST APIs' }, level: 'used', evidence: {} },
+    ]);
+    expect(byKey(space, 'http-api')?.label).toBe('HTTP/REST APIs');
+    service.infer(space, [{ concept: slug, level: 'used', evidence: {} }]);
+    service.infer(space, [
+      { concept: { key: 'http-api', label: 'Web APIs' }, level: 'used', evidence: {} },
+    ]);
+    expect(byKey(space, 'http-api')?.label).toBe('HTTP/REST APIs');
+    await space.knowledge.close();
+    await removeDir(dir);
+  });
   it('keeps the newest 10 evidence items, newest first', async () => {
     const { dir, space, service } = await setup();
     for (let i = 0; i < 12; i++)

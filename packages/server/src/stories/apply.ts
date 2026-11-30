@@ -57,6 +57,7 @@ import {
 import { findPlaceholder } from '../agents/story-examples';
 import { newId } from '../ids';
 import { checkScripts } from './scripts';
+import { labelResolver } from './labels';
 import { storyEvidence, type InferenceInput } from '../knowledge/service';
 import { nowIso } from '../time';
 import { nextPrefetch } from './policy';
@@ -175,7 +176,9 @@ export function recordInferences(
 ): string[] {
   const warnings: string[] = [];
   const items: InferenceInput[] = [...extra];
-  for (const inf of inferences) {
+  const label = labelResolver(story, tx.space.knowledge.get().entries);
+  for (const declared of inferences) {
+    const inf = label(declared);
     const base = storyEvidence(story, chapter);
     if (inf.otherOf) {
       const other = others.find((o) => o.questionId === inf.otherOf);
@@ -220,11 +223,14 @@ export function replaceAssumptions(
     (a) => live.has(a.scope) && (!scopes.has(a.scope) || a.correctedAt || a.confirmedAt),
   );
   const taken = new Set(kept.map((a) => `${a.scope}\u0000${a.key}`));
-  const byKey = entriesByKey(tx.space.knowledge.get().entries);
+  const entries = tx.space.knowledge.get().entries;
+  const byKey = entriesByKey(entries);
+  const label = labelResolver(story, entries);
   const warnings: string[] = [];
   const inferences: InferenceInput[] = [];
   const fresh: Assumption[] = [];
-  for (const { scope, decl, chapter } of decls) {
+  for (const { scope, decl: declared, chapter } of decls) {
+    const decl = label(declared);
     const id = `${scope}\u0000${decl.key}`;
     if (taken.has(id)) continue;
     taken.add(id);
@@ -378,6 +384,7 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
   verify: async (value) => ({ value, warnings: [] }),
   apply(tx, story, _where, value, runner) {
     const discarded = story.chapters;
+    const label = labelResolver(story, tx.space.knowledge.get().entries);
     const chapters: Chapter[] = value.chapters.map((c) => ({
       id: newId(),
       title: c.title,
@@ -386,7 +393,7 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
       kind: 'regular',
       run: newRun('story-chapter', runDefaults(story)),
       version: 0,
-      explains: c.explains,
+      explains: c.explains.map(label),
       calibrated: false,
       followUps: [],
       catchUps: [],
@@ -515,7 +522,7 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
       suggestQuiz: content.suggestQuiz,
     };
     ch.version += 1;
-    ch.explains = value.draft.explains;
+    ch.explains = value.draft.explains.map(labelResolver(story, tx.space.knowledge.get().entries));
     if (hadContent) {
       delete ch.understoodAt;
       delete ch.verifiedAt;

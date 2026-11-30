@@ -130,6 +130,20 @@ export function cleanConceptLabel(value: string): string {
     : label;
 }
 
+/**
+ * A label that is really a key ("http-api", "placeholder_entry"): equal to its key, or one word
+ * with a dash or underscore. Agents declare concepts by key only; such labels get a real one.
+ */
+export function isSlugLabel(key: string, label: string): boolean {
+  const l = label.trim();
+  return l === key || (!/\s/.test(l) && /[-_]/.test(l));
+}
+
+/** "placeholder-entry" → "placeholder entry" (the first letter kept as written). */
+export function humanizeSlug(label: string): string {
+  return label.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim() || label;
+}
+
 export const ASSUMPTION_CLASSES = ['backed', 'inferred', 'unbacked', 'conflict'] as const;
 export type AssumptionClass = (typeof ASSUMPTION_CLASSES)[number];
 

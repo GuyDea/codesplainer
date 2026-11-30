@@ -8,6 +8,7 @@ import { RotateCcw } from 'lucide-react';
 import { hashString } from '../../graph/cache';
 import { Button } from '../../ui';
 import { SandboxFrame } from '../sandbox/SandboxFrame';
+import { ScriptErrorNotice } from '../sandbox/ScriptErrorNotice';
 import { useNearViewport } from '../useNearViewport';
 import { valueText, type KindProps } from './types';
 
@@ -22,17 +23,16 @@ export function InteractiveQuestion({
   const reload = useRef<HTMLButtonElement>(null);
   const near = useNearViewport(box);
   const [mountCount, setMountCount] = useState(0);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+  const remount = () => {
+    setScriptError(null);
+    setMountCount((n) => n + 1);
+  };
   return (
     <figure ref={box} className="flex flex-col gap-1.5" aria-label={`Widget: ${question.title}`}>
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium text-fg">{question.title}</span>
-        <Button
-          ref={reload}
-          size="xs"
-          variant="ghost"
-          icon={RotateCcw}
-          onClick={() => setMountCount((n) => n + 1)}
-        >
+        <Button ref={reload} size="xs" variant="ghost" icon={RotateCcw} onClick={remount}>
           Reload
         </Button>
       </div>
@@ -45,6 +45,7 @@ export function InteractiveQuestion({
           mode="widget"
           height={question.height}
           escapeTarget={reload}
+          onError={setScriptError}
           onAnswer={(value) => {
             if (!disabled) onChange({ kind: 'interactive-html', value });
           }}
@@ -55,6 +56,9 @@ export function InteractiveQuestion({
           className="rounded-md border border-dashed border-border"
         />
       )}
+      {scriptError !== null ? (
+        <ScriptErrorNotice what="widget" message={scriptError} onReload={remount} />
+      ) : null}
       <p className="text-xs text-muted" aria-live="polite">
         {draft ? (
           <>

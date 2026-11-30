@@ -15,6 +15,7 @@ const RATES: Record<FrameMessage['type'], number> = {
   'cs:resize': 20,
   'cs:answer': 5,
   'cs:escape': 5,
+  'cs:error': 2,
 };
 /** After this many dropped messages the frame is stopped. */
 export const FLOOD_LIMIT = 200;

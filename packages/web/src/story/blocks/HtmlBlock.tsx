@@ -8,6 +8,7 @@ export function HtmlBlock({ block, scope }: { block: HtmlBlockData; scope: Block
       blockId={block.id}
       scope={scope}
       label="Visualisation"
+      kind="visualisation"
       title={block.title}
       html={block.html}
       height={block.height}

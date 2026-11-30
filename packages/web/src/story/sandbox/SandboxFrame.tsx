@@ -24,6 +24,8 @@ export interface SandboxFrameProps {
   onAnswer?: (value: WidgetValue) => void;
   /** Focus target for Escape inside the frame (the toolbar's Stop button). */
   escapeTarget?: RefObject<HTMLElement | null>;
+  /** The frame's first script error (plain text, ≤ 200 chars); the frame keeps running. */
+  onError?: (message: string) => void;
   /** Called when the frame was stopped (navigation, flood); the parent offers Reload. */
   onStopped?: (reason: 'navigated' | 'flooded') => void;
   className?: string;
@@ -40,6 +42,7 @@ export function SandboxFrame({
   onAnswer,
   escapeTarget,
   onStopped,
+  onError,
   className,
 }: SandboxFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -50,8 +53,8 @@ export function SandboxFrame({
   const [stopped, setStopped] = useState<'navigated' | 'flooded' | null>(null);
   const loads = useRef(0);
   const resolvedTheme = useAppStore((s) => s.resolvedTheme);
-  const callbacks = useRef({ onAnswer, onStopped, escapeTarget });
-  callbacks.current = { onAnswer, onStopped, escapeTarget };
+  const callbacks = useRef({ onAnswer, onStopped, onError, escapeTarget });
+  callbacks.current = { onAnswer, onStopped, onError, escapeTarget };
 
   useEffect(() => {
     const filter = createFrameMessageFilter({
@@ -84,6 +87,7 @@ export function SandboxFrame({
       }
       if (msg.type === 'cs:resize') setFrameHeight(msg.height);
       else if (msg.type === 'cs:answer') callbacks.current.onAnswer?.(msg.value);
+      else if (msg.type === 'cs:error') callbacks.current.onError?.(msg.message);
       else callbacks.current.escapeTarget?.current?.focus();
     };
     window.addEventListener('message', onMessage);

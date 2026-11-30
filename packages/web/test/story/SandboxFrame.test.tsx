@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HtmlBlock } from '../../src/story/blocks/HtmlBlock';
 import { createRef } from 'react';
 import { setState } from '../../src/store';
 import {
@@ -108,6 +109,56 @@ describe('SandboxFrame', () => {
     expect(document.activeElement).toBe(stop.current);
   });
 
+  it('a script error reaches onError; the block shows it as text and Reload clears it', () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const { container, getByRole, queryByRole } = render(
+      <HtmlBlock
+        block={{ type: 'html', id: 'b1', title: 'Chart', html: '<p>x</p>', height: 200 }}
+        scope={{ kind: 'chapter', chapterId: 'c1', version: 1 }}
+      />,
+    );
+    vi.unstubAllGlobals();
+    const frame = container.querySelector('iframe')!;
+    const win = {} as Window;
+    Object.defineProperty(frame, 'contentWindow', { value: win, configurable: true });
+    const nonce = nonceOf(frame)!;
+    act(
+      () =>
+        void window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cs:error', nonce, message: '<b>boom</b> is not defined' },
+            source: win,
+          }),
+        ),
+    );
+    const notice = getByRole('status');
+    expect(notice.textContent).toContain(
+      'This visualisation hit a script error, so it may not respond: <b>boom</b> is not defined',
+    );
+    expect(notice.querySelector('b')).toBeNull();
+    // The frame keeps running.
+    expect(container.querySelector('iframe')).toBe(frame);
+    act(() => (notice.querySelector('button') as HTMLButtonElement).click());
+    expect(queryByRole('status')).toBeNull();
+  });
+
+  it('calls onError for a valid script error only', () => {
+    const onError = vi.fn();
+    const { container } = render(
+      <SandboxFrame html="<p>x</p>" title="P" height={200} onError={onError} />,
+    );
+    const frame = container.querySelector('iframe')!;
+    const win = {} as Window;
+    Object.defineProperty(frame, 'contentWindow', { value: win, configurable: true });
+    const nonce = nonceOf(frame)!;
+    const send = (data: unknown) =>
+      act(() => void window.dispatchEvent(new MessageEvent('message', { data, source: win })));
+    send({ type: 'cs:error', nonce: 'wrong', message: 'x' });
+    send({ type: 'cs:error', nonce, message: 'Unexpected token' });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith('Unexpected token');
+  });
+
   it('a message flood stops the frame', () => {
     const { container, getByText } = render(
       <SandboxFrame html="<p>x</p>" title="P" height={200} />,
@@ -133,6 +184,26 @@ describe('frame message filter', () => {
   const win = {};
   const filter = (mode: 'view' | 'widget', now = () => 0) =>
     createFrameMessageFilter({ nonce: 'n', mode, source: () => win, now });
+  it('script errors: own window and nonce, ≤ 200 chars, 2 per second, in both modes', () => {
+    const msg = (message: unknown, nonce = 'n', source: unknown = win) =>
+      ({ source, data: { type: 'cs:error', nonce, message } }) as MessageEvent;
+    let t = 0;
+    const f = filter('view', () => t);
+    expect(f.accept(msg('x', 'wrong'))).toBeNull();
+    expect(f.accept(msg('x', 'n', {}))).toBeNull();
+    expect(f.accept(msg('x'.repeat(201)))).toBeNull();
+    expect(f.accept(msg(42))).toBeNull();
+    expect(f.accept(msg('a'.repeat(200)))).toEqual({
+      type: 'cs:error',
+      nonce: 'n',
+      message: 'a'.repeat(200),
+    });
+    expect(f.accept(msg('b'))).not.toBeNull();
+    expect(f.accept(msg('c'))).toBeNull();
+    t = 1000;
+    expect(f.accept(msg('d'))).not.toBeNull();
+    expect(filter('widget').accept(msg('e'))).not.toBeNull();
+  });
 
   it('answers only in widget mode, ≤ 4 KiB, valid values only', () => {
     const msg = (value: unknown) =>

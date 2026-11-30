@@ -42,6 +42,9 @@ import {
   RESIDUAL_ITEMS,
   gateStoryExport,
   hostileStoryExport,
+  GATE_BROKEN,
+  GATE_MARKUP,
+  MARKUP_MESSAGE,
   itemTitle,
 } from './verify-story/hostile.mjs';
 
@@ -249,7 +252,7 @@ async function frameResult(page, title, { navigating = false } = {}) {
 }
 
 async function runEngine(pw, engine, ctx) {
-  const { base, api, gateId, hostile, ws } = ctx;
+  const { base, api, gateId, gateErrorsChapter, hostile, ws } = ctx;
   console.log(`\n${engine}`);
   const { record, check } = checker(engine);
   const browser = await pw[engine].launch();
@@ -320,6 +323,29 @@ async function runEngine(pw, engine, ctx) {
       const leaked = requests.filter((r) => r.url.includes(GATE_HOST));
       assert(!leaked.length, `request left: ${leaked.map((r) => r.url).join(', ')}`);
       return stopped ? 'navigation notice shown' : 'frame stayed on its document';
+    });
+    await check(
+      'gate (c): a script that does not parse shows the script error notice',
+      async () => {
+        await gotoHash(page, base, `#/s/${gateId}/ch/${gateErrorsChapter}`);
+        const notice = figure(page, GATE_BROKEN).getByRole('status');
+        await notice.waitFor({ timeout: 15_000 });
+        const text = (await notice.textContent()) ?? '';
+        assert(text.includes('This playground hit a script error'), `notice: ${text}`);
+        return text;
+      },
+    );
+    await check('gate (d): a script error with markup is shown as text only', async () => {
+      const notice = figure(page, GATE_MARKUP).getByRole('status');
+      await notice.waitFor({ timeout: 15_000 });
+      const text = (await notice.textContent()) ?? '';
+      assert(text.includes(MARKUP_MESSAGE), `notice: ${text}`);
+      assert((await notice.locator('b, img').count()) === 0, 'markup rendered as elements');
+      assert(
+        !(await page.evaluate(() => 'cs-markup' in window || window.__csPwned === 1)),
+        'markup ran in the app',
+      );
+      return 'literal text, no elements';
     });
     await shot('gate');
     if (!gateA) {
@@ -1118,11 +1144,14 @@ try {
     workspaceId: ws.id,
   });
   const hostile = await api('GET', `/api/stories/${imported.stories[0].id}`);
+  const gateStory = await api('GET', `/api/stories/${gate.stories[0].id}`);
   const ctx = {
     base: server.base,
     api,
     dataDir,
     gateId: gate.stories[0].id,
+    /** The gate story's chapter with the script-error frames (ids change on import). */
+    gateErrorsChapter: gateStory.chapters[1].id,
     hostile,
     ws,
     /** Stop the server (graceful) and start a new one on the same data dir. */

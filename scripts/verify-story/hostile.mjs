@@ -2,7 +2,9 @@
  * Story files for the sandbox checks of scripts/verify-story.mjs (design §10.10 and §17.5).
  *
  * - gateStoryExport: one chapter with (a) an honest playground whose script writes text and makes
- *   the frame report its size, and (b) a playground that navigates to https://example.invalid/.
+ *   the frame report its size, and (b) a playground that navigates to https://example.invalid/;
+ *   a second chapter with (c) a later inline script that doesn't parse (a raw line break in a
+ *   string, the real-agent finding H3) and (d) a script error whose message carries markup.
  * - hostileStoryExport: 8 ready chapters, ≤ 2 playgrounds each, covering the 16 hostile items.
  *   Every attempt runs in its own try, aims at a unique host `<case>.cs-exfil.invalid` and writes
  *   "blocked" or "NOT BLOCKED: …" into the frame's #r element. The request log of the page is the
@@ -276,8 +278,17 @@ const playground = (id, title, html, height = 160) => ({
   height,
 });
 
+export const GATE_BROKEN = 'Gate (c): a script that does not parse';
+export const GATE_MARKUP = 'Gate (d): an error message with markup';
+/** The markup of (d)'s error message: shown as text by the app, never as elements. */
+export const MARKUP_MESSAGE = '<img src=x onerror=parent.__csPwned=1><b id="cs-markup">bold</b>';
 /** The sandbox gate (§10.10): (a) srcdoc renders and runs script, (b) navigation is stopped. */
 export function gateStoryExport(exportedWorkspace) {
+  const brokenScript =
+    '<button id="go">Go</button><p id="out">idle</p>' +
+    "<script>var s = 'status: ok\nattempt: 1';</script>" +
+    "<script>document.getElementById('out').textContent = 'line one\nline two';</script>";
+  const markupError = `<p>Throws.</p><script>throw new Error(${JSON.stringify(MARKUP_MESSAGE)});</script>`;
   const honest =
     '<p id="gate-text">Gate frame rendered.</p>' +
     '<script>document.getElementById("gate-text").textContent="Gate script ran.";' +
@@ -290,6 +301,11 @@ export function gateStoryExport(exportedWorkspace) {
       prose('b1', 'Two frames: one honest, one that navigates.'),
       playground('b2', 'Gate (a): srcdoc runs script', honest, 100),
       playground('b3', 'Gate (b): frame navigates', navigating, 100),
+    ]),
+    chapter('gate-errors', 'Script errors', [
+      prose('b1', 'Two frames whose scripts fail: the app shows a notice below each.'),
+      playground('b2', GATE_BROKEN, brokenScript, 100),
+      playground('b3', GATE_MARKUP, markupError, 100),
     ]),
   ]);
 }

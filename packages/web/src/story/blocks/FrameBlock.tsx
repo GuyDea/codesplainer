@@ -9,6 +9,7 @@ import { hashString } from '../../graph/cache';
 import { useAppStore } from '../../store';
 import { Button, Dialog } from '../../ui';
 import { SandboxFrame } from '../sandbox/SandboxFrame';
+import { ScriptErrorNotice } from '../sandbox/ScriptErrorNotice';
 import { useNearViewport } from '../useNearViewport';
 import { CodeExcerpt } from './CodeExcerpt';
 import { storyBlockKey, type BlockScope } from './ids';
@@ -21,6 +22,8 @@ export interface FrameBlockProps {
   html: string;
   height: number;
   instructions?: string;
+  /** Named in the script error notice. */
+  kind?: 'visualisation' | 'playground';
 }
 
 export function FrameBlock({
@@ -31,6 +34,7 @@ export function FrameBlock({
   html,
   height,
   instructions,
+  kind = 'playground',
 }: FrameBlockProps) {
   const box = useRef<HTMLDivElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -38,6 +42,12 @@ export function FrameBlock({
   const [running, setRunning] = useState(true);
   const [mountCount, setMountCount] = useState(0);
   const [source, setSource] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+  const reload = () => {
+    setScriptError(null);
+    setRunning(true);
+    setMountCount((n) => n + 1);
+  };
   const theme = useAppStore((s) => s.resolvedTheme);
   const key = `${storyBlockKey(scope, blockId)}:${hashString(html)}:${mountCount}`;
   return (
@@ -48,15 +58,7 @@ export function FrameBlock({
           <span className="ml-2">{label}</span>
         </span>
         <div className="flex items-center gap-1">
-          <Button
-            size="xs"
-            variant="ghost"
-            icon={RotateCcw}
-            onClick={() => {
-              setRunning(true);
-              setMountCount((n) => n + 1);
-            }}
-          >
+          <Button size="xs" variant="ghost" icon={RotateCcw} onClick={reload}>
             Reload
           </Button>
           <Button
@@ -66,6 +68,7 @@ export function FrameBlock({
             icon={running ? Square : Play}
             onClick={() => {
               if (!running) setMountCount((n) => n + 1);
+              setScriptError(null);
               setRunning(!running);
             }}
           >
@@ -78,7 +81,14 @@ export function FrameBlock({
       </div>
       {instructions ? <p className="text-sm text-muted">{instructions}</p> : null}
       {near && running ? (
-        <SandboxFrame key={key} html={html} title={title} height={height} escapeTarget={stopRef} />
+        <SandboxFrame
+          key={key}
+          html={html}
+          title={title}
+          height={height}
+          escapeTarget={stopRef}
+          onError={setScriptError}
+        />
       ) : (
         <div
           style={{ height }}
@@ -87,6 +97,14 @@ export function FrameBlock({
           {running ? null : 'Stopped.'}
         </div>
       )}
+      {scriptError !== null && running ? (
+        <ScriptErrorNotice
+          what={kind}
+          message={scriptError}
+          onReload={reload}
+          onShowSource={() => setSource(true)}
+        />
+      ) : null}
       <Dialog open={source} onClose={() => setSource(false)} title={`Source: ${title}`} size="xl">
         <div className="max-h-[60vh] overflow-auto">
           <CodeExcerpt

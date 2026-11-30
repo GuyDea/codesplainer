@@ -3,11 +3,14 @@
  * theme changes, keeps honest playgrounds from breaking the app (fragment links, history entries,
  * Escape leaves the frame), and replaces APIs that throw in an opaque origin (storage, cookies,
  * dialogs) with harmless in-memory stand-ins. It is not a security boundary: the sandbox and the
- * CSP are. In widget mode it also exposes `codesplainer.submit(value)`.
+ * CSP are. In widget mode it also exposes `codesplainer.submit(value)`. The first script error
+ * (a later script that doesn't parse, an exception, a rejected promise) is reported once per mount.
  */
 
 const SOURCE = `(function(){
 var N=__NONCE__,M=__MODE__,P=parent;
+var erred=false;function fail(m){if(erred)return;erred=true;try{P.postMessage({type:"cs:error",nonce:N,message:String(m||"Script error").slice(0,200)},"*")}catch(x){}}
+window.addEventListener("error",function(e){fail(e&&e.message)});window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;fail(r&&r.message?r.message:r)});
 function def(o,k,v){try{Object.defineProperty(o,k,{value:v,writable:false,configurable:false})}catch(e){}}
 def(window,"RTCPeerConnection",undefined);def(window,"webkitRTCPeerConnection",undefined);def(window,"RTCDataChannel",undefined);
 var used=0;

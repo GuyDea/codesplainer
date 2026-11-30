@@ -24,5 +24,7 @@ export const frameMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cs:resize'), nonce: z.string(), height: z.number().finite() }),
   z.object({ type: z.literal('cs:answer'), nonce: z.string(), value: widgetValueSchema }),
   z.object({ type: z.literal('cs:escape'), nonce: z.string() }),
+  /** The first script error of a mount (shown as text below the frame). */
+  z.object({ type: z.literal('cs:error'), nonce: z.string(), message: z.string().max(200) }),
 ]);
 export type FrameMessage = z.infer<typeof frameMessageSchema>;

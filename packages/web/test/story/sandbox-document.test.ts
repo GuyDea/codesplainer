@@ -148,6 +148,24 @@ describe('buildSandboxDocument', () => {
 });
 
 describe('bootstrap', () => {
+  it('stays under 4 KB and reports the first script error once per mount', () => {
+    expect(bootstrapScript('0'.repeat(32), 'widget').length).toBeLessThan(4096);
+    const posted: unknown[] = [];
+    const realPost = window.postMessage.bind(window);
+    window.postMessage = ((msg: unknown) => void posted.push(msg)) as typeof window.postMessage;
+    try {
+      new Function(bootstrapScript('ee', 'view'))();
+      window.dispatchEvent(new ErrorEvent('error', { message: 'Invalid or unexpected token' }));
+      window.dispatchEvent(new ErrorEvent('error', { message: 'second' }));
+    } finally {
+      window.postMessage = realPost;
+    }
+    const errors = posted.filter((m) => (m as { type?: string }).type === 'cs:error');
+    expect(errors).toEqual([
+      { type: 'cs:error', nonce: 'ee', message: 'Invalid or unexpected token' },
+    ]);
+  });
+
   // Runs in this test file's own window: `parent === window`.
   it('installs the shims, the theme listener, fragment links and the Escape relay', async () => {
     const posted: unknown[] = [];

@@ -3,6 +3,7 @@
  * runs in the server and in tests). It knows about twenty languages; when it is unsure it returns
  * undefined and prompts quote the learner's text instead ("the language of …").
  */
+import type { Story } from './story';
 
 /** English names of the languages this module knows. */
 export const KNOWN_LANGUAGES = [
@@ -102,7 +103,7 @@ const SCRIPTS: [RegExp, (text: string) => string][] = [
 
 const STOP_WORDS: Record<string, string> = {
   English:
-    'the and is are of to how what does do from with an this that it why when which can you me explain works work into about be',
+    'the and is are of to how what where who does do from with an this that it why when which can you me my explain works work into about be for on at has have was will there',
   German:
     'der die das und ist sind wie was nicht ein eine zu von mit den dem auf für ich mir du funktioniert warum wann genau zum zur es wird bitte erkläre',
   French:
@@ -174,4 +175,60 @@ export function detectLanguage(text: string): DetectedLanguage | undefined {
   const margin = first.hits - (second?.hits ?? 0);
   if (margin === 0) return undefined;
   return { name: first.name, confident: words.length >= 4 && margin >= 2 };
+}
+
+// ---- the answer language of a story ------------------------------------------------------------
+
+const LATEST_CHARS = 160;
+
+/**
+ * Update a story's language evidence from one learner text (the question, a follow-up, a free-text
+ * quiz answer or an "Other" calibration answer). An explicit request stays in force until the next
+ * one. A text with a confident language becomes the latest evidence; an unsure text ("ok", "zod")
+ * only counts while nothing better is known.
+ */
+export function noteLearnerText(story: Pick<Story, 'language'>, text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  const lang = { ...story.language };
+  const explicit = explicitLanguageRequest(trimmed);
+  if (explicit) lang.explicit = explicit;
+  const detected = detectLanguage(trimmed);
+  if (detected?.confident) {
+    lang.detected = detected.name;
+    lang.latest = trimmed.slice(0, LATEST_CHARS);
+  } else if (!lang.detected) {
+    lang.latest = trimmed.slice(0, LATEST_CHARS);
+  }
+  story.language = lang;
+}
+
+export type AnswerLanguage = { name: string } | { quote: string };
+
+/**
+ * The answer language of a story run: the latest explicit request, else Settings → Answer
+ * language, else the language of the learner's latest text, else that text (or the question) to
+ * quote ("the language of …").
+ */
+export function resolveAnswerLanguage(
+  story: Pick<Story, 'language' | 'question'>,
+  answerLanguage: string,
+): AnswerLanguage {
+  const setting = answerLanguage.trim();
+  if (story.language?.explicit) return { name: story.language.explicit };
+  if (setting) return { name: setting };
+  if (story.language?.detected) return { name: story.language.detected };
+  if (story.language?.latest) return { quote: story.language.latest };
+  // A story from before language evidence existed: its question decides.
+  return textAnswerLanguage(story.question, '');
+}
+
+/** The answer language of one text (diagram runs): explicit, setting, confident detection, quote. */
+export function textAnswerLanguage(text: string, answerLanguage: string): AnswerLanguage {
+  const explicit = explicitLanguageRequest(text);
+  if (explicit) return { name: explicit };
+  const setting = answerLanguage.trim();
+  if (setting) return { name: setting };
+  const detected = detectLanguage(text);
+  return detected?.confident ? { name: detected.name } : { quote: text };
 }

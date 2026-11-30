@@ -192,6 +192,18 @@ export const storyObject = z.object({
   chapters: z.array(chapterSchema).max(STORY_LIMITS.chaptersTotal).default([]),
   assumptions: z.array(assumptionSchema).default([]),
   currentChapterId: z.string().nullable().default(null),
+  /**
+   * The answer language evidence of the story's learner texts (noteLearnerText): the latest
+   * explicit request, the language of the latest text that gave evidence and that text (quoted
+   * when nothing is certain). Absent in stories from before; the question decides then.
+   */
+  language: z
+    .object({
+      explicit: z.string().max(40).optional(),
+      detected: z.string().max(40).optional(),
+      latest: z.string().max(160).optional(),
+    })
+    .optional(),
 });
 
 export function kindMatchesWorkspace(
@@ -484,6 +496,8 @@ export function stripStoryForExport(story: Story): StoryExport {
     for (const c of ch.catchUps) delete c.quizQuestionId;
   }
   delete copy.profileId;
+  // The latest learner text can quote a free-text quiz answer.
+  if (copy.language) delete copy.language.latest;
   return copy as StoryExport;
 }
 

@@ -10,6 +10,7 @@ import {
   chapterSecretLabels,
   conceptKey,
   conceptSecret,
+  noteLearnerText,
   gradeTyped,
   gradedAttempts,
   isQuestionClosed,
@@ -127,6 +128,11 @@ function validAnswers(round: CalibrationRound, body: CalibrationBody): AnswerIte
   });
 }
 
+/** "Other" calibration answers are learner texts (answer language evidence). */
+function noteOtherTexts(story: Story, items: AnswerItem[]): void {
+  for (const { answer } of items) if (answer.other) noteLearnerText(story, answer.other);
+}
+
 type CreateInput = Omit<CreateStoryBody, 'kind' | 'calibrate'> & {
   kind: StoryKind;
   calibrate: boolean;
@@ -218,6 +224,7 @@ export class StoryService {
       assumptions: [],
       currentChapterId: null,
     };
+    noteLearnerText(story, body.question);
     // General stories run in an empty scratch folder (created before anything is stored).
     if (story.kind === 'general') await ensureScratch(space, story.id);
     await space.stories.add(story);
@@ -327,6 +334,7 @@ export class StoryService {
     const run = newRun('story-followup', runDefaults(story));
     this.runner.applyOptions(run, opts);
     const followUp = { id: newId(), question, run, chapterVersion: ch.version };
+    noteLearnerText(story, question);
     ch.followUps.push(followUp);
     tx.touch({ kind: 'followUp', chapterId: ch.id, id: followUp.id });
     tx.enqueue(run, 'user');
@@ -373,6 +381,7 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
+    noteOtherTexts(story, items);
     afterRoundAnswered(tx, story);
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items));
     return tx.commit();
@@ -419,6 +428,7 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
+    noteOtherTexts(story, items);
     tx.enqueue(ch.run, 'user');
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items, ch));
     return tx.commit();
@@ -695,6 +705,8 @@ export class StoryService {
     const knowledge = this.deps.knowledge;
     const tx = this.runner.begin(story);
     const base = { id: newId(), answer, at: nowIso(), recorded: false };
+    // Free text is the learner's writing; widget values are not.
+    if (answer.kind === 'free-text') noteLearnerText(story, answer.text);
     let attempt: QuizAttempt;
     let gradingRun: ReturnType<typeof newRun> | undefined;
     if ('agent' in grade) {

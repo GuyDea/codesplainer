@@ -158,6 +158,14 @@ describe('stripStoryForExport', () => {
     });
     expect(storyExportSchema.safeParse(exp).success).toBe(true);
   });
+  it('drops the latest learner text of the language evidence, and the import stays valid', () => {
+    const s = fullStory();
+    s.language = { detected: 'German', latest: 'Meine Antwort auf die Quizfrage.' };
+    const exp = stripStoryForExport(s);
+    expect(exp.language).toEqual({ detected: 'German' });
+    expect(storyExportSchema.safeParse(JSON.parse(JSON.stringify(exp))).success).toBe(true);
+    expect(s.language.latest).toBeDefined();
+  });
 });
 
 describe('summarizeStory', () => {

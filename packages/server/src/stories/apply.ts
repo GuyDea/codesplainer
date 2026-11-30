@@ -17,6 +17,9 @@ import {
   normalizeOutline,
   normalizeQuizAnswer,
   QUIZ_ERRORS,
+  KNOWN_LANGUAGES,
+  detectLanguage,
+  resolveAnswerLanguage,
   conceptKey,
   revealOf,
   truncate,
@@ -287,6 +290,21 @@ export const PLACEHOLDER_ERROR = 'Replace the <…> placeholders with real conte
 const placeholderLint = (value: unknown): string | undefined =>
   findPlaceholder(value) === undefined ? undefined : PLACEHOLDER_ERROR;
 
+/**
+ * An outline clearly written in another language than the story's answer language (a drifting
+ * outline would carry its language into every later run through the context).
+ */
+export function outlineLanguageLint(value: OutlineDraft, task: StoryTask): string | undefined {
+  const lang = resolveAnswerLanguage(task.story, task.settings.answerLanguage);
+  if (!('name' in lang)) return undefined;
+  const wanted = KNOWN_LANGUAGES.find((l) => l.toLowerCase() === lang.name.toLowerCase());
+  if (!wanted) return undefined;
+  const text = [value.title ?? '', ...value.chapters.flatMap((c) => [c.title, c.goal, c.why])];
+  const found = detectLanguage(text.join('. '));
+  if (!found?.confident || found.name === wanted) return undefined;
+  return `Write every title, goal and why in ${wanted}.`;
+}
+
 const calibration: Handler<CalibrationDraft, CalibrationDraft> = {
   name: 'calibration',
   schema: CALIBRATION_OUTPUT_SCHEMA,
@@ -336,7 +354,7 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
   target: () => ({ purpose: 'story-outline' }),
   context: ctxOf,
   normalize: normalizeOutline,
-  lint: placeholderLint,
+  lint: (value, task) => placeholderLint(value) ?? outlineLanguageLint(value, task),
   verify: async (value) => ({ value, warnings: [] }),
   apply(tx, story, _where, value, runner) {
     const discarded = story.chapters;

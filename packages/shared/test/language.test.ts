@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { detectLanguage, explicitLanguageRequest } from '../src';
+import {
+  detectLanguage,
+  explicitLanguageRequest,
+  noteLearnerText,
+  resolveAnswerLanguage,
+  type Story,
+} from '../src';
 import { kiroSample } from './fixtures/kiro';
 
 const STORY_QUESTION =
@@ -74,5 +80,49 @@ describe('explicitLanguageRequest', () => {
     'Vysvětli mi, jak funguje TCP',
   ])('no request: %s', (text) => {
     expect(explicitLanguageRequest(text)).toBeUndefined();
+  });
+});
+
+describe('the answer language of a story', () => {
+  const fresh = (question: string): Pick<Story, 'language' | 'question'> => {
+    const s: Pick<Story, 'language' | 'question'> = { question };
+    noteLearnerText(s, question);
+    return s;
+  };
+
+  it('precedence: explicit request > setting > latest detected text > quote', () => {
+    expect(resolveAnswerLanguage(fresh('Explain TCP in Czech'), 'French')).toEqual({
+      name: 'Czech',
+    });
+    expect(resolveAnswerLanguage(fresh(STORY_QUESTION), 'French')).toEqual({ name: 'French' });
+    expect(resolveAnswerLanguage(fresh(STORY_QUESTION), '')).toEqual({ name: 'English' });
+    expect(resolveAnswerLanguage(fresh('zod?'), '')).toEqual({ quote: 'zod?' });
+  });
+
+  it('an explicit request stays in force through later English texts', () => {
+    const s = fresh('Explain TCP in Czech');
+    noteLearnerText(s, 'How does the congestion window grow after a loss?');
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'Czech' });
+    noteLearnerText(s, 'Now answer in German please.');
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'German' });
+  });
+
+  it('a German free-text answer after an English question switches the detected language', () => {
+    const s = fresh(STORY_QUESTION);
+    noteLearnerText(s, 'Die Frage wird in eine Warteschlange gestellt und später verarbeitet.');
+    expect(s.language?.detected).toBe('German');
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'German' });
+    // The setting overrides detection, not an explicit request.
+    expect(resolveAnswerLanguage(s, 'Spanish')).toEqual({ name: 'Spanish' });
+  });
+
+  it('an unsure text keeps the evidence; a story from before uses its question', () => {
+    const s = fresh(STORY_QUESTION);
+    noteLearnerText(s, 'ok');
+    expect(s.language).toEqual({ detected: 'English', latest: STORY_QUESTION });
+    expect(resolveAnswerLanguage({ question: 'Wie funktioniert das genau?' }, '')).toEqual({
+      name: 'German',
+    });
+    expect(resolveAnswerLanguage({ question: 'zod?' }, '')).toEqual({ quote: 'zod?' });
   });
 });

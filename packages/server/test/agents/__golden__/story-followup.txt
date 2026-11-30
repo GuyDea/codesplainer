@@ -9,6 +9,9 @@ demo/
 # Mode
 Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
 
+# Language
+Write every learner-facing string in English: titles, goals, prose, captions, diagram titles, labels and details, visualisation and playground text, questions, options, explanations and feedback. Keep code, identifiers and file paths unchanged. Earlier chapters, labels or the profile may be in another language; that does not change the answer language.
+
 # Story
 Question: "How does a question become a diagram, from the ask bar to the stored entry?"
 Title: From question to diagram
@@ -50,7 +53,7 @@ Replace every <…> placeholder with real content. Keep every key.
 # Answer rules
 - Detail: "balanced"; diagrams have 4-9 boxes.
 - Limits: ≤ 6 blocks, ≤ 1 diagram, ≤ 1 visualisation/playground, ≤ 3000 chars of prose in total.
-- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Answer language: English.
 - Ref folders: demo.
 Reply with ONLY the JSON object of type follow-up.
 
@@ -63,6 +66,9 @@ Folders (alias: absolute path):
 
 # Mode
 Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Language
+Write every learner-facing string in English: titles, goals, prose, captions, diagram titles, labels and details, visualisation and playground text, questions, options, explanations and feedback. Keep code, identifiers and file paths unchanged. Earlier chapters, labels or the profile may be in another language; that does not change the answer language.
 
 # Story
 Question: "How does a question become a diagram, from the ask bar to the stored entry?"
@@ -103,6 +109,6 @@ Replace every <…> placeholder with real content. Keep every key.
 # Answer rules
 - Detail: "balanced"; diagrams have 4-9 boxes.
 - Limits: ≤ 6 blocks, ≤ 1 diagram, ≤ 1 visualisation/playground, ≤ 3000 chars of prose in total.
-- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Answer language: English.
 - Ref folders: demo.
 Reply with ONLY the JSON object of type follow-up.

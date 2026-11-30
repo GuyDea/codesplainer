@@ -21,6 +21,7 @@ import {
   type GraphSpec,
   type Workspace,
   type WorkspaceOverview,
+  textAnswerLanguage,
 } from '@codesplainer/shared';
 import type { BuiltPrompt, GenerationTask } from './types';
 
@@ -476,18 +477,17 @@ function taskSection(task: GenerationTask): string[] {
 
 function rulesSection(task: GenerationTask): string[] {
   const info = DETAIL_LEVEL_INFO[task.graph.detail];
-  const lang = task.settings.answerLanguage.trim();
   const human = humanQuestion(task);
-  const language = lang
-    ? `${lang}.`
-    : human
-      ? `the language of the user's question ${quote(human, 120)}.`
-      : 'English.';
+  const lang = human
+    ? textAnswerLanguage(human, task.settings.answerLanguage)
+    : { name: task.settings.answerLanguage.trim() || 'English' };
+  const language =
+    'name' in lang ? lang.name : `the language of the user's question ${quote(lang.quote, 120)}`;
   const aliases = task.workspace.folders.map((f) => f.alias).join(', ');
   return [
     '# Answer rules',
     `- Size: ${info.min}-${info.max} boxes ("${task.graph.detail}" detail); never more than ${info.max}, fewer when the subject is small.`,
-    `- Answer language: ${language}`,
+    `- Answer language: ${language}. Write the title, summary and every label and detail in it; keep code identifiers unchanged.`,
     `- Ref folders: ${aliases}.`,
     'Reply with ONLY the JSON object.',
   ];

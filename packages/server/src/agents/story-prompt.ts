@@ -11,6 +11,7 @@ import {
   calibrationAnswerText,
   clipAtParagraph,
   hasContent,
+  resolveAnswerLanguage,
   QUIZ_KIND_LABELS,
   type Block,
   type ChapterContent,
@@ -113,6 +114,7 @@ function buildStorySystemPrompt(): string {
     '',
     '## Language',
     `${LANGUAGE_RULE} The same applies to prose, captions, titles, instructions and visualisation text.`,
+    "The task's # Language section names the answer language. It decides for every learner-facing string of the answer, whatever the language of the context.",
     '',
     '## Output',
     'Reply with ONLY the JSON object: no prose around it, no markdown fences. All keys are required; use "", null or [] when empty.',
@@ -482,11 +484,19 @@ function gradeTask(task: StoryTask): string[] {
   ];
 }
 
-function language(task: StoryTask): string {
-  const lang = task.settings.answerLanguage.trim();
-  return lang
-    ? `${lang}.`
-    : `the language of the story question ${quoteBlock(task.story.question, 120)}.`;
+/** The answer language as prompt text: a language name, or "the language of …" with a quote. */
+export function answerLanguage(task: StoryTask): string {
+  const lang = resolveAnswerLanguage(task.story, task.settings.answerLanguage);
+  if ('name' in lang) return lang.name;
+  const what = lang.quote === task.story.question ? 'the story question' : "the learner's text";
+  return `the language of ${what} ${quoteBlock(lang.quote, 120)}`;
+}
+
+function languageSection(task: StoryTask): string[] {
+  return [
+    '# Language',
+    `Write every learner-facing string in ${answerLanguage(task)}: titles, goals, prose, captions, diagram titles, labels and details, visualisation and playground text, questions, options, explanations and feedback. Keep code, identifiers and file paths unchanged. Earlier chapters, labels or the profile may be in another language; that does not change the answer language.`,
+  ];
 }
 
 function rulesSection(task: StoryTask): string[] {
@@ -520,7 +530,7 @@ function rulesSection(task: StoryTask): string[] {
     '# Answer rules',
     `- Detail: "${task.detail}"; diagrams have ${info.min}-${info.max} boxes.`,
     `- Limits: ${limits}.`,
-    `- Answer language: ${language(task)}`,
+    `- Answer language: ${answerLanguage(task)}.`,
   ];
   if (task.workspace && task.kind === 'code')
     lines.push(`- Ref folders: ${task.workspace.folders.map((f) => f.alias).join(', ')}.`);
@@ -547,7 +557,7 @@ function buildUser(task: StoryTask, full: boolean): string {
         full,
       ),
     );
-  sections.push(modeSection(task), storySection(task, full));
+  sections.push(modeSection(task), languageSection(task), storySection(task, full));
   if ('chapterId' in target) {
     const chapter = chapterOf(task, target.chapterId);
     if (chapter) {

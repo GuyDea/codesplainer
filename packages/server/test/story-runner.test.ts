@@ -6,6 +6,7 @@ import { StoryRunError } from '../src/stories/errors';
 import { maskRunError, maskWarning } from '../src/stories/runner';
 import { PLACEHOLDER_ERROR } from '../src/stories/apply';
 import { STORY_EXAMPLES } from '../src/agents/story-examples';
+import { kiroSample } from '../../shared/test/fixtures/kiro';
 import {
   call,
   createStory,
@@ -519,5 +520,90 @@ describe('lint: placeholders left from # Answer shape', () => {
     const quiz = done.chapters[0]!.quizzes[0]!;
     expect(quiz.run.warnings).toEqual(['First answer was invalid; asked for a fix.']);
     expect(quiz.questions[0]?.prompt).toBe('Pick one.');
+  });
+});
+
+describe('answer language (H2)', () => {
+  const QUESTION = 'How does a question become a diagram, from the ask bar to the stored entry?';
+  const languageLine = (text: string) =>
+    text.match(/# Language\nWrite every learner-facing string in ([^:]+):/)?.[1];
+
+  it('names English for the English question; a German follow-up switches its prompt to German', async () => {
+    const s = await waitForStory(
+      server,
+      (await createStory(server, { workspaceId: ws.id, question: QUESTION, provider: 'claude' }))
+        .id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const outline = claude.storyRequests.find(
+      (r) => r.purpose === 'story-outline' && r.storyTask.story.id === s.id,
+    )!;
+    expect(languageLine(outline.prompt.user)).toBe('English');
+    expect(outline.prompt.user).toContain('- Answer language: English.');
+    const ch = s.chapters[0]!;
+    const ask = async (question: string) => {
+      expectStatus(
+        await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), { question }),
+        200,
+      );
+      const done = await waitForStory(server, s.id, (v) =>
+        v.chapters[0]!.followUps.every((f) => f.run.status === 'done'),
+      );
+      const req = claude.storyRequests.filter(
+        (r) => r.purpose === 'story-followup' && r.storyTask.story.id === s.id,
+      );
+      return { done, prompt: req[req.length - 1]!.prompt.user };
+    };
+    expect(languageLine((await ask('Wie funktioniert das genau?')).prompt)).toBe('German');
+    // An unsure text keeps the evidence; a confident English one switches back.
+    expect(languageLine((await ask('Why?')).prompt)).toBe('German');
+    const last = await ask('How does the queue pick the next job?');
+    expect(languageLine(last.prompt)).toBe('English');
+    expect(last.done.language?.detected).toBe('English');
+  });
+
+  it('an explicit request wins over the setting and stays in force', async () => {
+    await call(server, 'PUT', '/api/settings', { answerLanguage: 'French' });
+    try {
+      const s = await waitForStory(
+        server,
+        (
+          await createStory(server, {
+            workspaceId: ws.id,
+            question: 'Explain how saving works in Czech',
+            provider: 'claude',
+          })
+        ).id,
+        (v) => v.chapters[0]?.run.status === 'done',
+      );
+      const chapterReq = claude.storyRequests.find(
+        (r) => r.purpose === 'story-chapter' && r.storyTask.story.id === s.id,
+      )!;
+      expect(languageLine(chapterReq.prompt.user)).toBe('Czech');
+    } finally {
+      await call(server, 'PUT', '/api/settings', { answerLanguage: '' });
+    }
+  });
+
+  it('a German outline for an English question gets one repair round (real Kiro sample)', async () => {
+    const errors: string[] = [];
+    const repair = withRepair(
+      () => kiroSample('outline-code-de.json'),
+      (req) => storyOutput(req, 1),
+      errors,
+    );
+    claude.behaveStory((req) =>
+      req.purpose === 'story-outline'
+        ? repair(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const s = await waitForStory(
+      server,
+      (await createStory(server, { workspaceId: ws.id, question: QUESTION, provider: 'claude' }))
+        .id,
+      (v) => v.outline.run?.status === 'done' && v.chapters.length > 0,
+    );
+    expect(errors).toEqual(['Write every title, goal and why in English.']);
+    expect(s.chapters[0]?.title).toBe('First chapter');
   });
 });

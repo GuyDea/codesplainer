@@ -17,6 +17,6 @@ Pick the altitude that fits the question and the codebase. The workspace has abo
 
 # Answer rules
 - Size: 4-9 boxes ("balanced" detail); never more than 9, fewer when the subject is small.
-- Answer language: the language of the user's question "How does saving work?".
+- Answer language: English. Write the title, summary and every label and detail in it; keep code identifiers unchanged.
 - Ref folders: demo.
 Reply with ONLY the JSON object.

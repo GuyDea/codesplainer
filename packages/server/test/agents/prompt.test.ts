@@ -92,9 +92,7 @@ describe('user prompt', () => {
     expect(user).toContain('- app → db: saves (write)');
     // Breadcrumb and language taken from the root question (not "Expand: db/").
     expect(user).toContain('1. Question "What is in this repo?" → "Demo overview"');
-    expect(user).toContain(
-      'Answer language: the language of the user\'s question "What is in this repo?"',
-    );
+    expect(user).toContain('Answer language: English.');
     expect(user).toContain(
       `${DETAIL_LEVEL_INFO.detailed.min}-${DETAIL_LEVEL_INFO.detailed.max} boxes`,
     );
@@ -142,6 +140,22 @@ describe('user prompt', () => {
       settings: makeSettings((s) => (s.answerLanguage = 'German')),
     });
     expect(buildPrompt(task).user).toContain('Answer language: German.');
+  });
+  it('names the language of the question, an explicit request first, else quotes it', () => {
+    const lang = (question: string, answerLanguage = '') =>
+      buildPrompt(
+        makeTask({
+          folders,
+          graph: makeEntry({ type: 'question' }, question),
+          settings: makeSettings((s) => (s.answerLanguage = answerLanguage)),
+        }),
+      ).user.match(/- Answer language: (.*)/)?.[1];
+    expect(lang('Wie hängen die Module zusammen?')).toBe(
+      'German. Write the title, summary and every label and detail in it; keep code identifiers unchanged.',
+    );
+    expect(lang('Explain the modules in Czech', 'German')).toMatch(/^Czech\./);
+    expect(lang('Wie hängen die Module zusammen?', 'French')).toMatch(/^French\./);
+    expect(lang('zod?')).toMatch(/^the language of the user's question "zod\?"\./);
   });
 
   it('frames ask-node and ask-graph follow-ups', () => {

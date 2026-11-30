@@ -4,6 +4,7 @@ export * from './events';
 export * from './exchange';
 export * from './graph';
 export * from './knowledge';
+export * from './language';
 export * from './kinds';
 export * from './markdown';
 export * from './mermaid';

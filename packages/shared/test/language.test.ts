@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { detectLanguage, explicitLanguageRequest } from '../src';
+import { kiroSample } from './fixtures/kiro';
+
+const STORY_QUESTION =
+  'How does a question become a diagram, from the ask bar to the stored entry?';
+
+describe('detectLanguage', () => {
+  it.each([
+    [STORY_QUESTION, 'English', true],
+    ['How does TCP congestion control work?', 'English', true],
+    ['Wie hängen die Module zusammen und wer ruft wen auf?', 'German', true],
+    ['Wie funktioniert das genau?', 'German', true],
+    ['Vysvětli mi, jak funguje TCP', 'Czech', true],
+    ['Jak działa kontrola przeciążenia w TCP?', 'Polish', true],
+    ['¿Cómo funciona el control de congestión?', 'Spanish', true],
+    ['Comment fonctionne le contrôle de congestion dans TCP ?', 'French', true],
+    ['TCPの輻輳制御はどのように動作しますか？', 'Japanese', true],
+    ['TCP拥塞控制是如何工作的？', 'Chinese', true],
+    ['Как работает управление перегрузкой в TCP?', 'Russian', true],
+    ['Як працює керування перевантаженням у TCP?', 'Ukrainian', true],
+  ])('%s → %s', (text, name, confident) => {
+    expect(detectLanguage(text)).toEqual({ name, confident });
+  });
+
+  it('reads the German outline title of the real Kiro sample', () => {
+    const outline = kiroSample<{ title: string }>('outline-code-de.json');
+    expect(outline.title).toBe('Von der Frage zum gespeicherten Diagramm');
+    expect(detectLanguage(outline.title)).toEqual({ name: 'German', confident: true });
+  });
+
+  it('ignores code spans and identifiers', () => {
+    expect(detectLanguage('How does `AskBar.tsx` call `postQuestion`?')?.name).toBe('English');
+    expect(detectLanguage('Why does submitAsk call api.ask in store/flows.ts?')?.name).toBe(
+      'English',
+    );
+  });
+
+  it('is unsure without evidence', () => {
+    expect(detectLanguage('ok')).toBeUndefined();
+    expect(detectLanguage('zod')).toBeUndefined();
+    expect(detectLanguage('`x`')).toBeUndefined();
+    expect(detectLanguage('Why?')).toEqual({ name: 'English', confident: false });
+  });
+
+  it('a name with a marked letter does not flip an English text', () => {
+    expect(detectLanguage('Why did Dvořák write the symphony and what is it about?')).toEqual({
+      name: 'English',
+      confident: true,
+    });
+  });
+});
+
+describe('explicitLanguageRequest', () => {
+  it.each([
+    ['explain TCP in Czech', 'Czech'],
+    ['Please answer in german from now on.', 'German'],
+    ['How does it work? In French, please.', 'French'],
+    ['Vysvětli mi česky, jak funguje TCP', 'Czech'],
+    ['Erkläre es mir auf Deutsch.', 'German'],
+    ['Explícalo en español', 'Spanish'],
+    ['Объясни по-русски', 'Russian'],
+    ['日本語で説明してください', 'Japanese'],
+    ['Write it in German. Actually, explain it in Czech.', 'Czech'],
+  ])('%s → %s', (text, name) => {
+    expect(explicitLanguageRequest(text)).toBe(name);
+  });
+
+  it.each([
+    'How is state kept in React?',
+    'Explain generics in TypeScript',
+    'What does "Danke" mean in German?',
+    STORY_QUESTION,
+    'Vysvětli mi, jak funguje TCP',
+  ])('no request: %s', (text) => {
+    expect(explicitLanguageRequest(text)).toBeUndefined();
+  });
+});

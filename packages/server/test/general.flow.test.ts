@@ -5,7 +5,7 @@
  * and cleanup with the story and the profile.
  */
 import { readdir, stat } from 'node:fs/promises';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   type Block,
   type CalibrationRound,
@@ -192,6 +192,40 @@ describe('creating a general story (AC 52)', () => {
 
   it('the README text says the folder is intentionally empty', async () => {
     expect(SCRATCH_README).toContain('This folder is intentionally empty.');
+  });
+  it('a story that cannot be stored leaves no scratch folder behind', async () => {
+    const scratchRoot = `${space().dir}/scratch`;
+    const before = await readdir(scratchRoot);
+    const add = vi.spyOn(space().stories, 'add').mockRejectedValueOnce(new Error('disk full'));
+    try {
+      const failed = await storyCall(server, 'POST', '/api/stories', {
+        kind: 'general',
+        question: QUESTION,
+        calibrate: false,
+      });
+      expect(failed.status).toBe(500);
+      expect(add).toHaveBeenCalledTimes(1);
+      const stored = add.mock.calls[0]![0];
+      expect(await exists(scratchDir(space(), stored.id))).toBe(false);
+      expect(await readdir(scratchRoot)).toEqual(before);
+      // The next one works and has its folder.
+      const next = await newGeneral();
+      expect(await readdir(scratchDir(space(), next.id))).toEqual(['README.md']);
+      // A code story never gets a scratch folder, also when storing it fails.
+      const code = await createWorkspace(server, [project], 'Scratch check');
+      const afterNext = await readdir(scratchRoot);
+      add.mockRejectedValueOnce(new Error('disk full'));
+      const failedCode = await storyCall(server, 'POST', '/api/stories', {
+        kind: 'code',
+        workspaceId: code.id,
+        question: 'How does login work?',
+        calibrate: false,
+      });
+      expect(failedCode.status).toBe(500);
+      expect(await readdir(scratchRoot)).toEqual(afterNext);
+    } finally {
+      add.mockRestore();
+    }
   });
 });
 

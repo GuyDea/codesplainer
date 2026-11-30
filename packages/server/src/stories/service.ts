@@ -225,9 +225,20 @@ export class StoryService {
       currentChapterId: null,
     };
     noteLearnerText(story, body.question);
-    // General stories run in an empty scratch folder (created before anything is stored).
-    if (story.kind === 'general') await ensureScratch(space, story.id);
-    await space.stories.add(story);
+    // General stories run in an empty scratch folder (created before anything is stored, and
+    // removed again when creating it or storing the story fails).
+    try {
+      if (story.kind === 'general') await ensureScratch(space, story.id);
+      await space.stories.add(story);
+    } catch (err) {
+      if (story.kind === 'general')
+        await removeScratch(space, story.id).catch((e: unknown) =>
+          this.deps.log.warn(
+            `Could not delete the scratch folder of story ${story.id} (${e instanceof Error ? e.message : String(e)}).`,
+          ),
+        );
+      throw err;
+    }
     this.runner.emitSummary(story);
     const tx = this.runner.begin(story);
     if (body.calibrate) startRound(tx, story);

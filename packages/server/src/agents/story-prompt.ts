@@ -11,6 +11,7 @@ import {
   calibrationAnswerText,
   clipAtParagraph,
   hasContent,
+  isQuestionClosed,
   resolveAnswerLanguage,
   QUIZ_KIND_LABELS,
   type Block,
@@ -436,10 +437,12 @@ function quizTask(count: number, focus?: { label: string }): string[] {
   return [
     '# Task: quiz (answer type: quiz)',
     focus
-      ? `Write ${n} that test${count === 1 ? 's' : ''} whether the learner understands the concept ${quoteBlock(focus.label, STORY_LIMITS.conceptLabelChars)} of this chapter. The learner got a question about it wrong: ask from a different angle.`
+      ? `Write ${n} that test${count === 1 ? 's' : ''} whether the learner understands the concept ${quoteBlock(focus.label, STORY_LIMITS.conceptLabelChars)} of this chapter. The learner got a question about it wrong: ask from a different angle. Use a different kind than the question it replaces, and a new scenario.`
       : `Write ${n} that test the hardest concepts of this chapter: what learners most often get wrong, not trivia.`,
     '- Every question has its concept (key + label), whyHard (why this is the tricky part), the prompt, the answer key and an explanation of the answer.',
     `- Mix the kinds: ${Object.keys(QUIZ_KIND_LABELS).join(', ')} and truefalse (a choice between True and False). At most one interactive-html and at most one diagram-click question.`,
+    '- With 3 or more questions, use at least 3 different kinds, include one free-text question, and use truefalse at most once. Prefer an interactive-html question when the concept is a quantity or a process.',
+    '- Put the correct option at a different position in each question.',
     '- The concept label and whyHard must not name or describe the correct answer.',
     '- Each whyWrong must say why this option is wrong without naming or describing the right one.',
     `- ${CROSS_QUESTION_RULE}`,
@@ -448,6 +451,25 @@ function quizTask(count: number, focus?: { label: string }): string[] {
     '- free-text: a rubric (what a correct answer must contain) and a sample answer; both stay hidden from the learner.',
     '- interactive-html: a small widget (same rules as playgrounds) that calls codesplainer.submit(value) with the current answer (number, string, boolean, array or object) whenever it changes. It has no submit button of its own (the app submits) and must not contain or hint at the answer. Put the expected value into check (equals/range/set), or type "agent" with a rubric.',
     '- Unused fields: "", [], null, an empty diagram, an illustration of type "prose" with empty fields, and check { "type": "equals", "value": "", "min": null, "max": null }.',
+  ];
+}
+
+/**
+ * The closed questions (answered correctly or revealed) of this chapter's quizzes, so a new quiz
+ * asks something else. Their content is public already; open questions are never listed.
+ */
+function askedQuestionsSection(task: StoryTask): string[] {
+  const { target } = task;
+  if (target.purpose !== 'story-quiz') return [];
+  const chapter = chapterOf(task, target.chapterId);
+  const closed = (chapter?.quizzes ?? [])
+    .filter((z) => z.id !== target.quizId)
+    .flatMap((z) => z.questions.filter(isQuestionClosed));
+  if (!closed.length) return [];
+  return [
+    '# Questions already asked',
+    'These questions of this chapter are closed. Do not repeat or rephrase them.',
+    ...closed.map((q) => `- (${q.kind}) ${quoteBlock(q.prompt, 300)}`),
   ];
 }
 
@@ -575,6 +597,7 @@ function buildUser(task: StoryTask, full: boolean): string {
   sections.push(
     learnerSection(task),
     otherSection(task),
+    askedQuestionsSection(task),
     taskSection(task),
     answerShapeSection(task),
     rulesSection(task),

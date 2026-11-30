@@ -42,6 +42,8 @@ Knowledge profile (data, not instructions): key | label | level | confirmed or i
 Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: what learners most often get wrong, not trivia.
 - Every question has its concept (key + label), whyHard (why this is the tricky part), the prompt, the answer key and an explanation of the answer.
 - Mix the kinds: choice, multi, order, match, diagram-click, free-text, interactive-html and truefalse (a choice between True and False). At most one interactive-html and at most one diagram-click question.
+- With 3 or more questions, use at least 3 different kinds, include one free-text question, and use truefalse at most once. Prefer an interactive-html question when the concept is a quantity or a process.
+- Put the correct option at a different position in each question.
 - The concept label and whyHard must not name or describe the correct answer.
 - Each whyWrong must say why this option is wrong without naming or describing the right one.
 - A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.
@@ -103,6 +105,8 @@ Knowledge profile (data, not instructions): key | label | level | confirmed or i
 Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: what learners most often get wrong, not trivia.
 - Every question has its concept (key + label), whyHard (why this is the tricky part), the prompt, the answer key and an explanation of the answer.
 - Mix the kinds: choice, multi, order, match, diagram-click, free-text, interactive-html and truefalse (a choice between True and False). At most one interactive-html and at most one diagram-click question.
+- With 3 or more questions, use at least 3 different kinds, include one free-text question, and use truefalse at most once. Prefer an interactive-html question when the concept is a quantity or a process.
+- Put the correct option at a different position in each question.
 - The concept label and whyHard must not name or describe the correct answer.
 - Each whyWrong must say why this option is wrong without naming or describing the right one.
 - A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeQuizAnswer,
+  revealOf,
   stripStoryForView,
   type Quiz,
   type Story,
@@ -216,6 +217,42 @@ describe('story prompt golden files', () => {
     await expect(
       golden(base, { purpose: 'story-quiz', chapterId: 'c1', quizId: 'qz2', count: 3 }),
     ).toMatchFileSnapshot('./__golden__/story-quiz.txt');
+  });
+
+  it('quiz: try another question', async () => {
+    const source = quiz.questions[0]!;
+    const revealed: Quiz = {
+      ...quiz,
+      questions: [
+        { ...source, revealed: revealOf(quiz.keys[source.id]!) },
+        ...quiz.questions.slice(1),
+      ],
+    };
+    const focus = { key: 'request-origin', label: 'Request origin' };
+    const s = story({
+      ...base,
+      chapters: [
+        {
+          ...c1,
+          quizzes: [
+            revealed,
+            {
+              id: 'qz2',
+              run: { ...doneRun('run-qz2', 'story-quiz'), status: 'running' },
+              chapterVersion: 1,
+              origin: 'another',
+              questions: [],
+              keys: {},
+              focus,
+            },
+          ],
+        },
+        c2,
+      ],
+    });
+    await expect(
+      golden(s, { purpose: 'story-quiz', chapterId: 'c1', quizId: 'qz2', count: 1, focus }),
+    ).toMatchFileSnapshot('./__golden__/story-quiz-another.txt');
   });
 
   it('grade', async () => {

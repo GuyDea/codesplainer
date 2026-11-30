@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HARD_RULES } from '../src/agents/prompt';
-import { normalizeQuizAnswer, stripStoryForView, type Quiz } from '@codesplainer/shared';
+import { normalizeQuizAnswer, revealOf, stripStoryForView, type Quiz } from '@codesplainer/shared';
 import {
   CROSS_QUESTION_RULE,
   STORY_SYSTEM_PROMPT,
@@ -489,6 +489,45 @@ describe('quiz, grade and quiz catch-up prompts (M3)', () => {
     expect(p.user).toContain('Reply with ONLY the JSON object of type quiz.');
     // The task's story is a view: no key of the existing quiz.
     expect(p.user).not.toContain('Every handler parses');
+  });
+
+  it('"Try another": lists the revealed source question and its kind, never an open one (M5)', () => {
+    const revealed: Quiz = {
+      ...quiz,
+      questions: quiz.questions.map((q, i) =>
+        i === 0 ? { ...q, revealed: revealOf(quiz.keys[q.id]!) } : q,
+      ),
+    };
+    const open: Quiz = { ...quiz, id: 'qz9', questions: [quiz.questions[1]!] };
+    const another: Quiz = {
+      id: 'qz3',
+      run: run({ purpose: 'story-quiz', status: 'queued' }),
+      chapterVersion: 1,
+      origin: 'another',
+      questions: [],
+      keys: {},
+      focus: { key: 'validation', label: 'Validation' },
+    };
+    const st = story({
+      chapters: [{ ...ch, quizzes: [revealed, open, another] }],
+      currentChapterId: 'c1',
+    });
+    const p = buildStoryPrompt(
+      task(stripStoryForView(st), {
+        purpose: 'story-quiz',
+        chapterId: 'c1',
+        quizId: 'qz3',
+        count: 1,
+        focus: { key: 'validation', label: 'Validation' },
+      }),
+    ).user;
+    expect(p).toContain('# Questions already asked');
+    expect(p).toContain('- (choice) "Which library validates bodies?"');
+    // The open free-text question (in two quizzes) is never listed.
+    expect(p).not.toContain('Explain how data is saved.');
+    expect(p).toContain('Use a different kind than the question it replaces, and a new scenario.');
+    expect(p).toContain('include one free-text question, and use truefalse at most once');
+    expect(p).toContain('Put the correct option at a different position in each question.');
   });
 
   it('quiz-trigger catch-up: question, last answer and misconception, never the key (R3#15c)', () => {

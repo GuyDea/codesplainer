@@ -111,6 +111,48 @@ describe('KnowledgeScreen', () => {
     expect(screen.queryByRole('listitem', { name: /^TypeScript/ })).toBeNull();
   });
 
+  it('a quiz result that contradicts the level is named and fixable in one click (L9)', async () => {
+    const quizAt = { at: AT };
+    const before: KnowledgeView = {
+      revision: 5,
+      entries: [
+        entry('react-state', { level: 'none', quiz: { state: 'passed', ...quizAt } }),
+        entry('zod', { level: 'expert', quiz: { state: 'failed', ...quizAt } }),
+        entry('cwnd', { level: 'used', quiz: { state: 'passed', ...quizAt } }),
+      ],
+    };
+    const after: KnowledgeView = {
+      revision: 6,
+      entries: [{ ...before.entries[0]!, level: 'used' }, ...before.entries.slice(1)],
+    };
+    setState({ knowledge: before, profileId: 'p1' });
+    const update = vi.spyOn(api, 'updateKnowledgeEntry').mockResolvedValue(after.entries[0]!);
+    // The edit refetches the profile; before the edit the server still has `before`.
+    vi.spyOn(api, 'getKnowledge').mockImplementation(async () =>
+      update.mock.calls.length ? after : before,
+    );
+    render(<KnowledgeScreen />);
+    const react = row(/^react-state/);
+    expect(within(react).getByText('Passed a quiz on it')).toBeTruthy();
+    expect(within(react).queryByText('Verified by quiz')).toBeNull();
+    expect(within(react).getByText('Your level says “Never heard of it”.')).toBeTruthy();
+    const zod = row(/^zod/);
+    expect(within(zod).getByText('Quiz suggests a gap')).toBeTruthy();
+    expect(within(zod).getByText('Your level says “Know it well”.')).toBeTruthy();
+    expect(within(zod).getByRole('button', { name: 'Lower to “Know the idea”' })).toBeTruthy();
+    // No tension: plain badge, no hint.
+    const cwnd = row(/^cwnd/);
+    expect(within(cwnd).getByText('Verified by quiz')).toBeTruthy();
+    expect(within(cwnd).queryByText(/Your level says/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(react).getByRole('button', { name: 'Raise to “Used it”' }));
+    });
+    expect(update).toHaveBeenCalledWith('e-react-state', { level: 'used' });
+    const raised = row(/^react-state: Used it/);
+    expect(within(raised).getByText('Verified by quiz')).toBeTruthy();
+    expect(within(raised).queryByText(/Your level says/)).toBeNull();
+  });
+
   it('adds, deletes and resets (after a danger confirmation)', async () => {
     const add = vi.spyOn(api, 'addKnowledgeEntry').mockResolvedValue(view.entries[0]!);
     const remove = vi.spyOn(api, 'deleteKnowledgeEntry').mockResolvedValue({ ok: true });

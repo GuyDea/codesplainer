@@ -70,6 +70,18 @@ export function evidenceText(ev: Evidence, storyExists: (id: string) => boolean)
   }
 }
 
+/**
+ * The level the quiz result points to when it contradicts the stored level (passed at none/idea →
+ * "Used it", failed at used/expert → "Know the idea"). Quiz evidence never changes a level by
+ * itself; the row offers the change as one click.
+ */
+export function quizTension(entry: Pick<KnowledgeEntry, 'level' | 'quiz'>): Level | undefined {
+  const rank = levelRank(entry.level);
+  if (entry.quiz?.state === 'passed' && rank < levelRank('used')) return 'used';
+  if (entry.quiz?.state === 'failed' && rank >= levelRank('used')) return 'idea';
+  return undefined;
+}
+
 /** Four-step level indicator (text label next to it carries the meaning). */
 function LevelSteps({ level }: { level: Level }) {
   const rank = levelRank(level);
@@ -95,6 +107,7 @@ function EntryRow({
   const [open, setOpen] = useState(false);
   const inferred = entry.status === 'inferred';
   const latest = entry.evidence[0];
+  const tension = quizTension(entry);
   return (
     <li
       aria-label={`${entry.label}: ${LEVEL_LABELS[entry.level]}, ${inferred ? 'inferred' : 'confirmed'}`}
@@ -117,7 +130,7 @@ function EntryRow({
             )}
             {entry.quiz?.state === 'passed' ? (
               <Badge tone="ok" icon={GraduationCap}>
-                Verified by quiz
+                {tension ? 'Passed a quiz on it' : 'Verified by quiz'}
               </Badge>
             ) : entry.quiz?.state === 'failed' ? (
               <Badge tone="warn" icon={GraduationCap}>
@@ -154,6 +167,14 @@ function EntryRow({
           onClick={() => void deleteKnowledgeEntry(entry)}
         />
       </div>
+      {tension ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>Your level says “{LEVEL_LABELS[entry.level]}”.</span>
+          <Button size="xs" onClick={() => void setKnowledgeLevel(entry, tension)}>
+            {`${levelRank(tension) > levelRank(entry.level) ? 'Raise' : 'Lower'} to “${LEVEL_LABELS[tension]}”`}
+          </Button>
+        </div>
+      ) : null}
       {entry.evidence.length ? (
         <div>
           <button

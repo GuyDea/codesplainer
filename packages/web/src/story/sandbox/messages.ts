@@ -41,9 +41,19 @@ class TokenBucket {
 export interface FrameMessageFilter {
   /** The accepted message, or null (ignored / dropped). */
   accept(event: Pick<MessageEvent, 'source' | 'data'>): FrameMessage | null;
+  /**
+   * The latest answer that was dropped by the rate limit, once a token is available again (else
+   * null). Lets the parent deliver the widget's final value after a burst (a dragged slider), so
+   * the reported answer never lags behind what the widget shows.
+   */
+  takePendingAnswer(): FrameMessage | null;
+  readonly hasPendingAnswer: boolean;
   readonly dropped: number;
   readonly flooded: boolean;
 }
+
+/** Delay before retrying a rate-limited answer (one token of the answer rate). */
+export const PENDING_ANSWER_DELAY_MS = Math.ceil(1000 / RATES['cs:answer']);
 
 export function createFrameMessageFilter(opts: {
   nonce: string;
@@ -53,13 +63,31 @@ export function createFrameMessageFilter(opts: {
 }): FrameMessageFilter {
   const now = opts.now ?? (() => Date.now());
   const buckets = new Map<string, TokenBucket>();
+  const bucketFor = (type: FrameMessage['type']) => {
+    let bucket = buckets.get(type);
+    if (!bucket) {
+      bucket = new TokenBucket(RATES[type], now());
+      buckets.set(type, bucket);
+    }
+    return bucket;
+  };
   let dropped = 0;
+  let pendingAnswer: FrameMessage | null = null;
   return {
     get dropped() {
       return dropped;
     },
     get flooded() {
       return dropped > FLOOD_LIMIT;
+    },
+    get hasPendingAnswer() {
+      return pendingAnswer !== null;
+    },
+    takePendingAnswer() {
+      if (!pendingAnswer || !bucketFor('cs:answer').take(now())) return null;
+      const msg = pendingAnswer;
+      pendingAnswer = null;
+      return msg;
     },
     accept(event) {
       const source = opts.source();
@@ -70,15 +98,13 @@ export function createFrameMessageFilter(opts: {
       if (!parsed.success) return null;
       const msg = parsed.data;
       if (msg.type === 'cs:answer' && opts.mode !== 'widget') return null;
-      let bucket = buckets.get(msg.type);
-      if (!bucket) {
-        bucket = new TokenBucket(RATES[msg.type], now());
-        buckets.set(msg.type, bucket);
-      }
-      if (!bucket.take(now())) {
+      if (!bucketFor(msg.type).take(now())) {
         dropped++;
+        // Keep only the newest dropped answer; it is delivered later by takePendingAnswer.
+        if (msg.type === 'cs:answer') pendingAnswer = msg;
         return null;
       }
+      if (msg.type === 'cs:answer') pendingAnswer = null;
       return msg.type === 'cs:resize' ? { ...msg, height: clampHeight(msg.height) } : msg;
     },
   };

@@ -10,7 +10,7 @@ import type { WidgetValue } from '@codesplainer/shared';
 import { cn } from '../../lib/cn';
 import { useAppStore } from '../../store';
 import { buildSandboxDocument, newNonce } from './document';
-import { clampHeight, createFrameMessageFilter } from './messages';
+import { PENDING_ANSWER_DELAY_MS, clampHeight, createFrameMessageFilter } from './messages';
 import { DENY_ALL } from './permissions';
 import { themeVars } from './theme';
 
@@ -59,20 +59,38 @@ export function SandboxFrame({
       mode,
       source: () => frameRef.current?.contentWindow ?? null,
     });
+    // A rate-limited answer is delivered once the rate allows, so the last value wins.
+    let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+    const schedulePending = () => {
+      if (pendingTimer !== undefined || !filter.hasPendingAnswer) return;
+      pendingTimer = setTimeout(() => {
+        pendingTimer = undefined;
+        const msg = filter.takePendingAnswer();
+        if (msg?.type === 'cs:answer') callbacks.current.onAnswer?.(msg.value);
+        schedulePending();
+      }, PENDING_ANSWER_DELAY_MS);
+    };
     const onMessage = (event: MessageEvent) => {
       const msg = filter.accept(event);
       if (filter.flooded) {
+        clearTimeout(pendingTimer);
         setStopped('flooded');
         callbacks.current.onStopped?.('flooded');
         return;
       }
-      if (!msg) return;
+      if (!msg) {
+        schedulePending();
+        return;
+      }
       if (msg.type === 'cs:resize') setFrameHeight(msg.height);
       else if (msg.type === 'cs:answer') callbacks.current.onAnswer?.(msg.value);
       else callbacks.current.escapeTarget?.current?.focus();
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      clearTimeout(pendingTimer);
+      window.removeEventListener('message', onMessage);
+    };
   }, [nonce, mode]);
 
   // Theme switches are posted; the document is never rebuilt.

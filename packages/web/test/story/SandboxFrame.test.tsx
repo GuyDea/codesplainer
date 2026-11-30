@@ -8,7 +8,10 @@ import {
   FLOODED_NOTICE,
 } from '../../src/story/sandbox/SandboxFrame';
 import { DENY_ALL } from '../../src/story/sandbox/permissions';
-import { createFrameMessageFilter } from '../../src/story/sandbox/messages';
+import {
+  PENDING_ANSWER_DELAY_MS,
+  createFrameMessageFilter,
+} from '../../src/story/sandbox/messages';
 
 afterEach(() => cleanup());
 
@@ -155,5 +158,57 @@ describe('frame message filter', () => {
     t = 1000;
     expect(f.accept(answer)).not.toBeNull();
     expect(f.dropped).toBe(5);
+  });
+
+  it('keeps the newest rate-limited answer and hands it out when the rate allows', () => {
+    let t = 0;
+    const f = filter('widget', () => t);
+    const answer = (value: number) =>
+      ({ source: win, data: { type: 'cs:answer', nonce: 'n', value } }) as MessageEvent;
+    for (let v = 1; v <= 8; v++) f.accept(answer(v));
+    expect(f.hasPendingAnswer).toBe(true);
+    expect(f.takePendingAnswer()).toBeNull(); // no token yet
+    t = PENDING_ANSWER_DELAY_MS;
+    expect(f.takePendingAnswer()).toMatchObject({ value: 8 });
+    expect(f.hasPendingAnswer).toBe(false);
+    expect(f.takePendingAnswer()).toBeNull();
+  });
+});
+
+describe('SandboxFrame widget answers', () => {
+  it('delivers the last value of a burst after the rate limit', () => {
+    vi.useFakeTimers();
+    try {
+      const answers: unknown[] = [];
+      const { container } = render(
+        <SandboxFrame
+          html="<p>x</p>"
+          title="W"
+          height={200}
+          mode="widget"
+          onAnswer={(v) => answers.push(v)}
+        />,
+      );
+      const frame = container.querySelector('iframe')!;
+      const win = {} as Window;
+      Object.defineProperty(frame, 'contentWindow', { value: win, configurable: true });
+      const nonce = nonceOf(frame)!;
+      act(() => {
+        for (let v = 1; v <= 6; v++)
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: { type: 'cs:answer', nonce, value: v },
+              source: win,
+            }),
+          );
+      });
+      expect(answers.at(-1)).toBe(5);
+      act(() => {
+        vi.advanceTimersByTime(PENDING_ANSWER_DELAY_MS * 2);
+      });
+      expect(answers.at(-1)).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -177,6 +177,7 @@ export async function scanFolder(
   const outOfBudget = () => fileCount >= maxFiles || Date.now() - started > budgetMs;
 
   const queue: DirNode[] = [tree];
+  const parents = new Map<DirNode, DirNode>();
   for (let head = 0; head < queue.length; head++) {
     if (outOfBudget()) {
       truncated = true;
@@ -190,6 +191,15 @@ export async function scanFolder(
       });
     } catch {
       continue;
+    }
+    // A linked worktree below the folder is another checkout, not this code: drop it.
+    const parent = parents.get(node);
+    if (parent && entries.some((e) => e.name === '.git' && e.isFile())) {
+      if (await rules.loadGitFile(node.rel)) {
+        parent.dirs.splice(parent.dirs.indexOf(node), 1);
+        dirCount--;
+        continue;
+      }
     }
     if (entries.some((e) => e.name === '.gitignore' && e.isFile())) await rules.load(node.rel);
     else rules.markEmpty(node.rel);
@@ -210,6 +220,7 @@ export async function scanFolder(
           dirs: [],
         };
         node.dirs.push(child);
+        parents.set(child, node);
         queue.push(child);
         dirCount++;
       } else if (entry.isFile()) {

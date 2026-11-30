@@ -1,6 +1,7 @@
 /**
  * What counts as "not part of the code": dependency folders, build output, caches (default
- * ignores, not overridable) plus the rules of the root and nested .gitignore files.
+ * ignores, not overridable), linked git worktrees below the folder (another checkout of some
+ * repository, not this code) plus the rules of the root and nested .gitignore files.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,6 +39,17 @@ export const DEFAULT_IGNORED_PATTERNS: readonly string[] = ['*.min.js', '*.map']
 
 const DEFAULT_NAMES = new Set(DEFAULT_IGNORED_NAMES);
 const MAX_GITIGNORE_BYTES = 256 * 1024;
+const MAX_GIT_FILE_BYTES = 4096;
+
+/**
+ * Is this `.git` file content the pointer of a linked worktree (`gitdir: <repo>/.git/worktrees/<name>`)?
+ * Submodules point into `.../modules/...` and stay part of the folder.
+ */
+export function isLinkedWorktreePointer(text: string): boolean {
+  const match = /^gitdir:\s*(.+?)\s*$/m.exec(text);
+  if (!match) return false;
+  return /(^|\/)worktrees\/[^/]+\/?$/.test((match[1] as string).replace(/\\/g, '/'));
+}
 
 /** Default rules for a single path segment (a directory name, or the file name when !isDir). */
 export function isDefaultIgnored(name: string, isDir: boolean): boolean {
@@ -55,8 +67,33 @@ export function isDefaultIgnored(name: string, isDir: boolean): boolean {
 export class IgnoreRules {
   private readonly levels = new Map<string, Ignore | null>();
   private readonly loading = new Map<string, Promise<void>>();
+  /** Directories (below the root) whose `.git` file was read: true when they are a linked worktree. */
+  private readonly worktrees = new Map<string, Promise<boolean>>();
+  private readonly linked = new Set<string>();
 
   constructor(readonly root: string) {}
+
+  /**
+   * Read `<dirRel>/.git` (once) and remember whether the directory is a linked worktree; from
+   * then on `ignores()` treats it and everything below it as ignored. The root is never one.
+   */
+  loadGitFile(dirRel: string): Promise<boolean> {
+    if (!dirRel) return Promise.resolve(false);
+    let pending = this.worktrees.get(dirRel);
+    if (!pending) {
+      const file = join(this.root, ...dirRel.split('/'), '.git');
+      pending = readFile(file, 'utf8').then(
+        (text) => {
+          const linked = text.length <= MAX_GIT_FILE_BYTES && isLinkedWorktreePointer(text);
+          if (linked) this.linked.add(dirRel);
+          return linked;
+        },
+        () => false, // no .git, or a .git directory (a nested repository stays included)
+      );
+      this.worktrees.set(dirRel, pending);
+    }
+    return pending;
+  }
 
   /** Load `<dirRel>/.gitignore` (once). */
   load(dirRel: string): Promise<void> {
@@ -93,6 +130,12 @@ export class IgnoreRules {
       const last = i === segments.length - 1;
       if (isDefaultIgnored(segments[i] as string, last ? isDir : true)) return true;
     }
+    if (this.linked.size) {
+      const dirs = isDir ? segments.length : segments.length - 1;
+      for (let i = 1; i <= dirs; i++) {
+        if (this.linked.has(segments.slice(0, i).join('/'))) return true;
+      }
+    }
     let ignored = false;
     for (let i = 0; i < segments.length; i++) {
       const rules = this.levels.get(segments.slice(0, i).join('/'));
@@ -114,6 +157,8 @@ export class IgnoreRules {
     if (!rel) return false;
     const segments = rel.split('/');
     for (let i = 0; i < segments.length; i++) await this.load(segments.slice(0, i).join('/'));
+    const dirs = isDir ? segments.length : segments.length - 1;
+    for (let i = 1; i <= dirs; i++) await this.loadGitFile(segments.slice(0, i).join('/'));
     for (let i = 1; i < segments.length; i++) {
       if (this.ignores(segments.slice(0, i).join('/'), true)) return true;
     }

@@ -2,7 +2,7 @@ import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Workspace } from '@codesplainer/shared';
-import { IgnoreRules, isDefaultIgnored } from '../src/fs/ignore';
+import { IgnoreRules, isDefaultIgnored, isLinkedWorktreePointer } from '../src/fs/ignore';
 import { detectLanguage, languageName } from '../src/fs/languages';
 import { OverviewCache } from '../src/fs/overview';
 import { scanFolder, scanWorkspace } from '../src/fs/scan';
@@ -127,6 +127,65 @@ describe('scanFolder', () => {
     expect(await cache.get(ws, { refresh: true })).not.toBe(first);
     const changed = await cache.get({ ...ws, folders: ws.folders.slice(0, 1) });
     expect(changed.overview.folders).toHaveLength(1);
+  });
+});
+
+describe('nested git worktrees (L7)', () => {
+  let wt: string;
+  beforeAll(async () => {
+    wt = join(dir, 'wt');
+    await writeTree(wt, {
+      'package.json': '{"name":"main"}',
+      'src/index.ts': 'export {};\n',
+      // a linked worktree of this repository, like .worktrees/story-mode
+      '.worktrees/feature/.git': 'gitdir: /x/main/.git/worktrees/feature\n',
+      '.worktrees/feature/package.json': '{"name":"copy"}',
+      '.worktrees/feature/src/index.ts': 'export {};\n',
+      // a linked worktree elsewhere, with a Windows path
+      'other/.git': 'gitdir: C:\\x\\repo\\.git\\worktrees\\other\r\n',
+      'other/README.md': '# copy',
+      // a submodule stays part of the code
+      'libs/sub/.git': 'gitdir: ../../.git/modules/libs/sub\n',
+      'libs/sub/go.mod': 'module sub',
+      // a nested repository (a .git directory) stays part of the code
+      'nested/.git/HEAD': 'ref: refs/heads/main\n',
+      'nested/main.py': 'print(1)',
+    });
+    await mkdir(join(wt, '.git'), { recursive: true });
+  });
+
+  it('leaves linked worktrees out of the tree, the counts and the manifests', async () => {
+    const { overview, tree } = await scanFolder({ alias: 'wt', path: wt });
+    // .worktrees itself is an ordinary (now empty) folder; the checkout inside it is gone.
+    expect(tree?.dirs.map((d) => d.name)).toEqual(['.worktrees', 'libs', 'nested', 'src']);
+    expect(tree?.dirs[0]).toMatchObject({ dirs: [], total: 0 });
+    expect(overview.manifests).toEqual(['package.json', 'libs/sub/go.mod']);
+    // package.json, src/index.ts, libs/sub/go.mod, nested/main.py (.git files never count)
+    expect(overview.fileCount).toBe(4);
+    expect(overview.dirCount).toBe(5); // .worktrees, libs, libs/sub, nested, src
+    const text = await compactTree(workspaceOf([{ alias: 'wt', path: wt }]));
+    expect(text).not.toContain('feature');
+    expect(text).not.toContain('copy');
+    expect(text).not.toMatch(/\bother\b/);
+  });
+
+  it('flags them as ignored in directory listings', async () => {
+    const rules = new IgnoreRules(wt);
+    expect(await rules.isIgnored('.worktrees/feature', true)).toBe(true);
+    expect(await rules.isIgnored('.worktrees/feature/src/index.ts', false)).toBe(true);
+    expect(await rules.isIgnored('other/README.md', false)).toBe(true);
+    expect(await rules.isIgnored('.worktrees', true)).toBe(false);
+    expect(await rules.isIgnored('libs/sub/go.mod', false)).toBe(false);
+    expect(await rules.isIgnored('nested/main.py', false)).toBe(false);
+    expect(await rules.isIgnored('src/index.ts', false)).toBe(false);
+  });
+
+  it('recognises worktree pointers only', () => {
+    expect(isLinkedWorktreePointer('gitdir: /r/.git/worktrees/a\n')).toBe(true);
+    expect(isLinkedWorktreePointer('gitdir: /r/.git/worktrees/a/')).toBe(true);
+    expect(isLinkedWorktreePointer('gitdir: ../.git/modules/a\n')).toBe(false);
+    expect(isLinkedWorktreePointer('gitdir: /r/worktrees/a/.git\n')).toBe(false);
+    expect(isLinkedWorktreePointer('not a pointer')).toBe(false);
   });
 });
 

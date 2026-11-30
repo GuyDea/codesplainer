@@ -616,6 +616,39 @@ async function scenarios(page, base, api, engine, check, ws, shot) {
     assert(after !== before, `caption stayed "${before}"`);
     return `"${before}" → "${after}"`;
   });
+  await check(
+    'L3: a playground 800 px above the reader stays mounted and keeps its state',
+    async () => {
+      const title = ch2.content.blocks.find((b) => b.type === 'playground')?.title;
+      const frames = () => page.locator(`iframe[title=${JSON.stringify(title)}]`).count();
+      const caption = await frameOf(page, title).locator('#caption').textContent();
+      const moved = await figure(page, title).evaluate((fig) => {
+        const reader = fig.closest('.overflow-y-auto');
+        // Room below the chapter, so the reader can scroll the frame far out of view.
+        const spacer = document.createElement('div');
+        spacer.id = 'cs-verify-spacer';
+        spacer.style.height = '4000px';
+        reader.appendChild(spacer);
+        const box = fig.getBoundingClientRect();
+        const view = reader.getBoundingClientRect();
+        reader.scrollTop += box.bottom - view.top + 800;
+        return Math.round(view.top - fig.getBoundingClientRect().bottom);
+      });
+      await sleep(600);
+      const away = await frames();
+      await figure(page, title).evaluate((fig) => {
+        const reader = fig.closest('.overflow-y-auto');
+        fig.scrollIntoView({ block: 'center' });
+        document.getElementById('cs-verify-spacer')?.remove();
+        return reader.scrollTop;
+      });
+      await sleep(600);
+      const back = await frameOf(page, title).locator('#caption').textContent();
+      assert(away === 1, `the frame unmounted ${moved} px above the reader`);
+      assert(back === caption, `state lost: "${caption}" → "${back}"`);
+      return `${moved} px above: ${away} frame, caption kept ("${back}")`;
+    },
+  );
   await check('M1: mark a chapter as understood', async () => {
     await gotoHash(page, base, `#/s/${storyId}/ch/${ch1.id}`);
     await page.getByRole('button', { name: 'Mark as understood' }).click();

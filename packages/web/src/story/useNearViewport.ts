@@ -1,9 +1,12 @@
 /**
  * Mount heavy blocks (diagrams, sandboxed frames) only near the viewport: true once the element is
  * within `mountMargin` of it, false again when it moves further than `unmountMargin` away.
- * Without IntersectionObserver (tests, old engines) the element counts as near.
+ * Margins are measured against the story reader's scroll element when one is provided
+ * (ScrollRootContext), else against the viewport. Without IntersectionObserver (tests, old
+ * engines) the element counts as near.
  */
-import { useEffect, useState, type RefObject } from 'react';
+import { useContext, useEffect, useState, type RefObject } from 'react';
+import { ScrollRootContext } from './scrollRoot';
 
 export function useNearViewport(
   ref: RefObject<Element | null>,
@@ -13,6 +16,7 @@ export function useNearViewport(
   const [near, setNear] = useState(!supported);
   const mount = opts.mountMargin ?? 600;
   const unmount = opts.unmountMargin ?? 1500;
+  const root = useContext(ScrollRootContext);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
@@ -20,13 +24,13 @@ export function useNearViewport(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) setNear(true);
       },
-      { rootMargin: `${mount}px` },
+      { ...(root ? { root } : {}), rootMargin: `${mount}px` },
     );
     const leave = new IntersectionObserver(
       (entries) => {
         if (entries.every((e) => !e.isIntersecting)) setNear(false);
       },
-      { rootMargin: `${unmount}px` },
+      { ...(root ? { root } : {}), rootMargin: `${unmount}px` },
     );
     enter.observe(el);
     leave.observe(el);
@@ -34,6 +38,6 @@ export function useNearViewport(
       enter.disconnect();
       leave.disconnect();
     };
-  }, [ref, mount, unmount]);
+  }, [ref, mount, unmount, root]);
   return near;
 }

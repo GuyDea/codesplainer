@@ -3,7 +3,7 @@
  * when it names another chapter than the story's current one, a debounced PATCH (250 ms) makes it
  * current (which generates an idle chapter and prefetches the next one).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { isRunPending, type StoryView } from '@codesplainer/shared';
 import { formatRoute, routes } from '../../lib/router';
@@ -22,6 +22,7 @@ import { RunProgress } from './RunProgress';
 import { RunState } from './RunState';
 import { StoryAskBar } from './StoryAskBar';
 import { StoryLayout } from './StoryLayout';
+import { ScrollRootContext } from '../../story/scrollRoot';
 import { useStoryHotkeys } from './useStoryHotkeys';
 
 export const PATCH_DEBOUNCE_MS = 250;
@@ -87,6 +88,7 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
   const status = useAppStore((s) => s.storyStatus);
   const error = useAppStore((s) => s.storyError);
   const deleted = useAppStore((s) => s.storyDeleted && s.storyId === storyId);
+  const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void openStory(storyId);
@@ -160,7 +162,9 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
   }
   return (
     <StoryLayout story={story} shownChapterId={shown?.id ?? null}>
-      <div className="min-h-0 flex-1 overflow-y-auto">{center}</div>
+      <div ref={setScrollRoot} className="min-h-0 flex-1 overflow-y-auto">
+        <ScrollRootContext.Provider value={scrollRoot}>{center}</ScrollRootContext.Provider>
+      </div>
       {shown && !(story.completedAt && !chapterId) ? (
         <StoryAskBar story={story} chapter={shown} />
       ) : null}

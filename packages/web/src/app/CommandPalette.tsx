@@ -333,6 +333,18 @@ function Palette({ route }: { route: Route }) {
                   }
                 />
               ) : null}
+              <ActionItem
+                id="start-learning-story"
+                icon={GraduationCap}
+                label="Start a learning story…"
+                keywords={['learn', 'anything', 'topic', 'general', 'story', 'teach', 'explain']}
+                onSelect={() =>
+                  run(() => {
+                    if (route.name !== 'home') navigate(routes.home());
+                    window.setTimeout(() => focusAsk(), 0);
+                  })
+                }
+              />
               {inStory && shownChapter ? (
                 <>
                   {chapterUsable && !shownChapter.understoodAt ? (

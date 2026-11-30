@@ -6,7 +6,7 @@ import { cn } from '../../lib/cn';
 import { absoluteTime, relativeTime } from '../../lib/format';
 import { navigate, routes } from '../../lib/router';
 import { useNow } from '../../lib/useNow';
-import { deleteStoryFlow, exportStory, renameStoryFlow } from '../../store';
+import { deleteStoryFlow, exportStory, renameStoryFlow, useAppStore } from '../../store';
 import { IconButton, Menu, type MenuItem } from '../../ui';
 
 export function storyMenuItems(s: StorySummary): MenuItem[] {
@@ -31,14 +31,22 @@ export function storyProgressLabel(s: StorySummary): string {
   return `${s.understoodCount} of ${s.chapterCount} understood`;
 }
 
+/** Where a story comes from: its workspace, or "General topic". */
+export function storySourceLabel(s: StorySummary, workspaceName?: string): string {
+  return s.kind === 'general' ? 'General topic' : (workspaceName ?? 'Workspace');
+}
+
 export function StoryList({
   stories,
   loading,
   empty = 'No stories yet.',
+  showSource = false,
 }: {
   stories: StorySummary[];
   loading?: boolean;
   empty?: string;
+  /** Show the workspace name (or "General topic") on every row. */
+  showSource?: boolean;
 }) {
   const now = useNow();
   if (loading && !stories.length) {
@@ -61,14 +69,27 @@ export function StoryList({
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
       {stories.map((s) => (
-        <StoryRow key={s.id} story={s} now={now} />
+        <StoryRow key={s.id} story={s} now={now} showSource={showSource} />
       ))}
     </ul>
   );
 }
 
-function StoryRow({ story: s, now }: { story: StorySummary; now: number }) {
+function StoryRow({
+  story: s,
+  now,
+  showSource,
+}: {
+  story: StorySummary;
+  now: number;
+  showSource: boolean;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const workspaceName = useAppStore((st) =>
+    showSource && s.workspaceId
+      ? st.workspaces.find((w) => w.id === s.workspaceId)?.name
+      : undefined,
+  );
   const label = storyProgressLabel(s);
   return (
     <li className="group flex items-center gap-3 px-4 transition-colors hover:bg-surface-2/60">
@@ -97,6 +118,12 @@ function StoryRow({ story: s, now }: { story: StorySummary; now: number }) {
             />
           ) : null}
           <span className="truncate">{label}</span>
+          {showSource ? (
+            <>
+              <span aria-hidden>·</span>
+              <span className="truncate">{storySourceLabel(s, workspaceName)}</span>
+            </>
+          ) : null}
         </span>
       </button>
       <span

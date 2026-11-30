@@ -1325,7 +1325,7 @@ async function generalChapter(task: StoryTask, scan: Scan, chapter: Chapter, ind
   const visual = block({
     type: 'html',
     title: index === 0 ? 'The whole picture' : `${chapter.title}: the picture`,
-    html: partsAnimation(topic, index % PARTS.length),
+    html: partsAnimation(subject, index % PARTS.length),
     height: 200,
   });
   const playground = simpler
@@ -1347,7 +1347,7 @@ async function generalChapter(task: StoryTask, scan: Scan, chapter: Chapter, ind
   ];
   base.blocks = [
     prose(texts[index] ?? `${intro}${chapter.goal}.\n\n${chapter.why}.`),
-    ...(index === 1 ? [block({ type: 'diagram', diagram: partsDiagram(topic) })] : []),
+    ...(index === 1 ? [block({ type: 'diagram', diagram: partsDiagram(subject) })] : []),
     visual,
     ...(index === 3
       ? [
@@ -1363,7 +1363,7 @@ async function generalChapter(task: StoryTask, scan: Scan, chapter: Chapter, ind
   ];
   base.keyPoints = [
     [
-      `${capitalize(topic)} can be pictured as input, process, output and feedback`,
+      `${capitalize(subject)} can be pictured as input, process, output and feedback`,
       'Look at what goes in, what changes it and what comes out',
     ],
     ['The process turns input into output', 'Feedback measures the output and adjusts the process'],

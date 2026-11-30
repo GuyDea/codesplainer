@@ -20,8 +20,11 @@
  *      this" → catch-up, mid-story questions on chapter 3;
  *   5. the M3 scenarios: "Test my understanding" with a typed question graded correct, the
  *      interactive widget's value sent by Check answer, a wrong answer → "Re-explain differently"
- *      → catch-up.
- * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M3.json).
+ *      → catch-up;
+ *   6. the M4 scenarios: a general story from "Learn anything" on the home screen (no workspace)
+ *      with the "not verified against sources" label, a visualisation and a playground whose
+ *      slider changes its caption, no code blocks, listed under "General stories".
+ * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M4.json).
  * Exit code 0 = everything passed, 1 = a check failed, 2 = not run (no build or no network).
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -44,7 +47,7 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, '.agents', 'tasks', 'story-mode', 'verification');
-const RESULTS = join(OUT, 'results-M3.json');
+const RESULTS = join(OUT, 'results-M4.json');
 const SERVER_ENTRY = join(ROOT, 'packages', 'server', 'dist', 'index.js');
 const PW_VERSION = '1.55.0';
 const PW_DIR = join(tmpdir(), 'codesplainer-pw');
@@ -57,7 +60,7 @@ const BROWSERS = (browsersArg || 'chromium,webkit').split(',').filter(Boolean);
 
 const results = {
   script: 'scripts/verify-story.mjs',
-  milestone: 'M2',
+  milestone: 'M4',
   playwright: PW_VERSION,
   startedAt: new Date().toISOString(),
   browsers: BROWSERS,
@@ -387,6 +390,8 @@ async function runEngine(pw, engine, ctx) {
 
     // ---- 5. M3 scenarios (AC 63: typed quiz, widget answer, wrong answer → re-explain) ---------
     await quizScenarios(page, ctx, engine, check, shot);
+    // ---- 6. M4 scenarios (AC 63: a general story end to end) -----------------------------------
+    await generalScenarios(page, ctx, engine, check, shot);
   } finally {
     record.pageErrors = pageErrors;
     await browser.close();
@@ -998,6 +1003,82 @@ async function quizScenarios(page, ctx, engine, check, shot) {
       return `picked "${wrong}" (correct: "${correct}")`;
     },
   );
+}
+
+// ---- M4: general (non-code) stories -------------------------------------------------------------
+const GENERAL_LABEL = "From the agent's general knowledge, not verified against sources";
+async function generalScenarios(page, ctx, engine, check, shot) {
+  const { api } = ctx;
+  const base = () => ctx.base;
+  let story = null;
+  const waitStory = async (id, until, timeout = 20_000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const s = await api('GET', `/api/stories/${id}`);
+      if (until(s)) return s;
+      await sleep(150);
+    }
+    throw new Error('story did not reach the expected state');
+  };
+  await check('M4-1: "Learn anything" on the home screen starts a general story', async () => {
+    await api('POST', '/api/knowledge/reset');
+    await gotoHash(page, base(), '#/');
+    const learn = page.getByRole('region', { name: 'Learn anything' });
+    await learn.waitFor({ timeout: 15_000 });
+    await learn.getByRole('checkbox', { name: 'Skip the warm-up questions' }).check();
+    const input = learn.getByRole('textbox', { name: 'Question' });
+    await input.fill('How does a jet engine work?');
+    await input.press('Enter');
+    await page.waitForFunction(() => location.hash.startsWith('#/s/'), null, { timeout: 15_000 });
+    const id = decodeURIComponent((await page.evaluate(() => location.hash)).split('/')[2]);
+    story = await waitStory(id, (s) => s.chapters[1]?.run.status === 'done');
+    assert(story.kind === 'general' && story.workspaceId === null, 'not a general story');
+    await page.getByText(GENERAL_LABEL).waitFor({ timeout: 10_000 });
+    return `story ${id}: ${story.chapters.map((c) => c.title).join(' / ')}`;
+  });
+  if (!story) return;
+  const [ch1, ch2] = story.chapters;
+  await check('M4-2: general chapters show a visualisation and a playground, no code', async () => {
+    const seen = new Set();
+    for (const ch of [ch1, ch2]) {
+      await gotoHash(page, base(), `#/s/${story.id}/ch/${ch.id}`);
+      await page.getByRole('heading', { name: ch.title }).waitFor();
+      await page.locator('[data-block-type]').first().waitFor();
+      for (const t of await page
+        .locator('[data-block-type]')
+        .evaluateAll((els) => els.map((e) => e.getAttribute('data-block-type'))))
+        seen.add(t);
+      await shot(`m4-chapter-${ch === ch1 ? 1 : 2}`);
+    }
+    for (const t of ['prose', 'html', 'playground'])
+      assert(seen.has(t), `missing ${t} (seen: ${[...seen].join(', ')})`);
+    assert(!seen.has('code'), 'a general story shows a code block');
+    return [...seen].join(', ');
+  });
+  await check('M4-3: the slider playground changes its caption', async () => {
+    await gotoHash(page, base(), `#/s/${story.id}/ch/${ch1.id}`);
+    const title = ch1.content.blocks.find((b) => b.type === 'playground')?.title;
+    assert(title, 'chapter 1 has no playground');
+    const frame = frameOf(page, title);
+    const caption = frame.locator('#caption');
+    const before = await caption.textContent({ timeout: 10_000 });
+    const slider = frame.locator('#amount');
+    await slider.focus({ timeout: 10_000 });
+    await slider.press('ArrowRight');
+    let after = before;
+    for (let i = 0; i < 20 && after === before; i++) {
+      await sleep(100);
+      after = await caption.textContent();
+    }
+    assert(after !== before, `caption stayed "${before}"`);
+    await shot('m4-playground');
+    return `"${before}" → "${after}"`;
+  });
+  await check('M4-4: the stories screen lists it under "General stories"', async () => {
+    await gotoHash(page, base(), '#/stories');
+    const group = page.getByRole('region', { name: 'General stories' });
+    await group.getByText(story.title).first().waitFor({ timeout: 10_000 });
+  });
 }
 
 // ---- main ---------------------------------------------------------------------------------------

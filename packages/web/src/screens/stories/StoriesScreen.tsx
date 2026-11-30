@@ -1,4 +1,4 @@
-/** #/stories: every story of the active profile, newest first. */
+/** #/stories: every story of the active profile, newest first, code and general stories apart. */
 import { useMemo } from 'react';
 import type { StorySummary } from '@codesplainer/shared';
 import { useAppStore } from '../../store';
@@ -15,6 +15,10 @@ export function StoriesScreen() {
     () => newestStories(summaries.filter((s) => s.kind === 'code')),
     [summaries],
   );
+  const general = useMemo(
+    () => newestStories(summaries.filter((s) => s.kind === 'general')),
+    [summaries],
+  );
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 pt-10 pb-16 animate-fade-in">
@@ -26,7 +30,18 @@ export function StoriesScreen() {
           <StoryList
             stories={code}
             loading={!loaded}
+            showSource
             empty="No stories yet. Open a workspace and switch the ask bar to Story."
+          />
+        </section>
+        <section aria-label="General stories" className="flex flex-col gap-2">
+          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+            General stories
+          </h2>
+          <StoryList
+            stories={general}
+            loading={!loaded}
+            empty="No general stories yet. Use Learn anything on the home screen to start one."
           />
         </section>
       </div>

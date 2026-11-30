@@ -128,11 +128,11 @@ async function mutate(
   }
 }
 
-/** Create a code story in a workspace and open it. */
-export async function createStory(workspaceId: string, question: string): Promise<boolean> {
+/** Create a story and open it: a code story in a workspace, or a general one (no workspace). */
+export async function createStory(workspaceId: string | null, question: string): Promise<boolean> {
   try {
     const view = await api.createStory({
-      workspaceId,
+      ...(workspaceId ? { kind: 'code' as const, workspaceId } : { kind: 'general' as const }),
       question,
       calibrate: !getState().skipWarmUp,
       ...storyRunChoice(),

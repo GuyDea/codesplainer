@@ -63,6 +63,7 @@ export function ChapterReader({
         chapter={chapter}
         index={index}
         total={story.chapters.length}
+        general={story.kind === 'general'}
         {...(readOnly
           ? {}
           : {

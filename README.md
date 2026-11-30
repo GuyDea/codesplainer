@@ -4,9 +4,9 @@ Understand any codebase, one diagram at a time.
 
 Ask a question about your code and get a small diagram back, not a wall of text. Click any box to **Explain & expand** it into a deeper diagram, and keep going down to functions and line ranges. Every conversation is a tree of diagrams, and you can always see where you are: in the outline, the breadcrumbs, and the conversation map.
 
-Or switch the ask bar to **Story**: Codesplainer explains code with small diagrams, and walks you through a topic step by step in Story mode, one chapter at a time, with diagrams, code, small visualisations and interactive playgrounds.
+Codesplainer explains code with small diagrams, and teaches any topic step by step in Story mode. Switch a workspace's ask bar to **Story** to be walked through your code one chapter at a time, or use **Learn anything** on the home screen for any topic, code or not ("How does a jet engine work?", "Teach me Bayesian statistics"): chapters with diagrams, small visualisations, interactive playgrounds and quizzes, at your level.
 
-The answers come from AI coding agents already installed on your machine (Kiro CLI, Claude Code, Codex or any [ACP](https://agentclientprotocol.com) agent). They read your code locally, read-only. Codesplainer itself runs on `127.0.0.1` and has no accounts or telemetry.
+The answers come from AI coding agents already installed on your machine (Kiro CLI, Claude Code, Codex or any [ACP](https://agentclientprotocol.com) agent). They read your code locally, read-only; for general topics they answer from their own knowledge. Codesplainer itself runs on `127.0.0.1` and has no accounts or telemetry.
 
 [Download the desktop app](https://guydea.github.io/codesplainer/#download) for macOS, Windows or Linux, or [try the demo](https://guydea.github.io/codesplainer/demo/?sample=flow) in your browser.
 
@@ -34,7 +34,7 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Session reuse.** For Claude Code and Codex, expansions and follow-ups fork the parent diagram's agent session, so the agent doesn't re-read what it already knows.
 - **Keyboard first.** Command palette (`Ctrl/⌘ K`), shortcuts for every main action, and light/dark theme.
 - **Desktop app or browser.** Install the app for macOS, Windows or Linux, or run Codesplainer with `npx codesplainer` (or from source) and use it in your browser. Both use the same settings and conversations.
-- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type, quizzes with every question kind and a graded open answer.
+- **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type, quizzes with every question kind and a graded open answer, and a general story for any question (for example "How does a jet engine work?").
 - **Story mode.** Ask "explain this to me step by step" and get a story:
   - an outline of 3–10 chapters, each with a goal and why it matters, shown as a progress rail;
   - chapters mix text, diagrams, live excerpts of your code, illustrative snippets, small HTML visualisations and interactive playgrounds;
@@ -50,6 +50,10 @@ The answers come from AI coding agents already installed on your machine (Kiro C
   - choices, orders, pairs, boxes and widget values are graded right away; open answers (and widgets with an agent check) are graded by the agent against a hidden rubric;
   - wrong or partly right answers get feedback that doesn't give the answer away while you have attempts left (3 per question), plus **Re-explain differently** (a catch-up aimed at the misconception), **Try another question** (shows this answer and asks a new one on the same concept) and **Move on** (shows the answer);
   - every graded answer is evidence in your knowledge profile: "Verified by quiz" after a correct answer, "Quiz suggests a gap" after a wrong one (an inferred level drops to "Know the idea"; levels you confirmed stay). A chapter whose latest quiz of 2+ questions is all correct shows as **Verified**; it is never marked understood for you.
+- **Learn anything, not only code.** Story mode is a general learning tool: **Learn anything** on the home screen (or "Start a learning story…" in the command palette) starts a story about any topic, without a workspace. It works like a code story, with the same agents and pickers, warm-up questions, knowledge profile, assumption chips, follow-up questions, quizzes and grading:
+  - the agent answers from its own knowledge, so every chapter says "From the agent's general knowledge, not verified against sources";
+  - visualisations and playgrounds carry the explanations (a picture that moves, a slider to try); diagrams have no links into code, and code is shown only as illustrative snippets (a code block an agent writes anyway becomes a snippet, or is dropped);
+  - general stories are listed under **General stories** on the stories screen and in **Recent stories**; they export as `*.codesplainer-story.json` without a workspace and import without any folder mapping.
 - **Local profiles.** Several people can use one app: each profile has its own stories and progress (see [Profiles](#profiles)). Profiles have no password.
 
 ## Quick start
@@ -156,6 +160,8 @@ flowchart LR
 
 Stories use the same agents and the same pipeline, in steps:
 
+A story is either a **code story** (in a workspace) or a **general story** (any topic, no workspace). General stories run the same steps, with these differences: the agent's working directory is the story's empty scratch folder (`profiles/<profileId>/scratch/<storyId>/`, holding only a `README.md`), with the same read-only tool configuration; the prompts have no workspace section or tree and say there is no codebase, that the code-only rules don't apply and that visualisations and playgrounds are preferred; and nothing is checked against a file system: code blocks with code become illustrative snippets (others are dropped) and diagram refs are removed, each with a warning.
+
 1. **Warm-up questions (calibration).** Unless you skip them, a round of 1–5 multiple-choice questions comes first. Your answers are stored as *confirmed* entries of your knowledge profile, and the next round sees every question and answer so far: the agent drills into prerequisites after "Never heard of it" / "Know the idea", never asks about concepts you know well, and says it is ready once it knows enough (at most 3 rounds and 12 questions; questions about concepts you already confirmed are dropped). Free-text "Other" answers are kept as evidence and interpreted by the next run as *inferred* entries.
 2. **Outline.** The agent reads the code and answers with 3–10 chapters (title, goal, why it matters, the concepts each chapter assumes and explains). Every outline, chapter, follow-up and catch-up prompt carries a digest of your knowledge profile (at most 150 entries as `key | label | level | confirmed/inferred`, the ones relevant to the story first) and the story's warm-up Q&A, so the agent assumes what you confirmed, explains what you don't know and only recaps inferred concepts. Declared assumptions are checked against your profile: one without an entry becomes an inferred entry, one that contradicts your profile is flagged.
 3. **Chapters on demand.** A chapter is written when you open it. The next chapter is prepared in the background with a lower priority. For Claude Code and Codex, chapters fork the outline's agent session and follow-ups fork their chapter's, so the agent doesn't re-read the code. Follow-up questions and "explain differently/simpler" are runs of their own, quoting the chapter and its earlier questions.
@@ -172,6 +178,7 @@ profiles.json                                           the local profiles
 profiles/<profileId>/stories/<storyId>.json             one file per story
 profiles/<profileId>/runs/<runId>.txt                   raw agent answers of story runs
 profiles/<profileId>/knowledge.json                     the knowledge profile (concepts, levels, evidence)
+profiles/<profileId>/scratch/<storyId>/README.md        empty working folder of a general story
 ```
 
 A corrupt `knowledge.json` is moved aside as `knowledge.json.corrupt-<time>` and the profile starts empty. Story exports never contain the knowledge profile, and imports never change it.
@@ -195,8 +202,10 @@ There is no authentication, so don't expose the port to a network.
 
 Profiles keep learning progress apart. They have no password: anyone using this computer can switch to any profile.
 
-- **Per profile:** stories (with their progress and follow-up questions), the raw agent answers of story runs, the knowledge profile, and story-related UI preferences (for example whether the ask bar starts in Story mode or skips the warm-up questions).
-- **Shared:** workspaces, conversations and settings (agents, theme, concurrency). Deleting a workspace deletes its stories in every profile.
+Profiles have no authentication of any kind: no password, no login, no lock. Picking a profile only tells the server which stories and knowledge profile to use.
+
+- **Per profile:** stories (with their progress and follow-up questions), the raw agent answers of story runs, the knowledge profile, the scratch folders of general stories, and story-related UI preferences (for example whether the ask bar starts in Story mode or skips the warm-up questions).
+- **Shared:** workspaces, conversations and settings (agents, theme, concurrency). Deleting a workspace deletes its code stories in every profile; general stories belong to no workspace and stay. Deleting a story deletes its scratch folder; deleting a profile deletes everything under `profiles/<profileId>/`.
 - The first start creates a profile named "Default". Each browser (and the desktop window) remembers its active profile and sends it with every story request; the server answers "not found" for another profile's story, and live updates of stories only go to the same profile.
 - Profiles are a convenience, not a security boundary: anyone at the machine can switch profiles or read the data directory, and there is no way to make a profile private.
 
@@ -213,6 +222,11 @@ Profiles keep learning progress apart. They have no password: anyone using this 
 - **Hints can't be fully prevented.** Concept labels, "why this is tricky" and wrong-answer explanations that name the answer are hidden or dropped by text checks, also across the questions of a chapter (a concept that is another open question's answer stays "Hidden until you answer"). Paraphrases get past such checks: a prompt, option or explanation can still hint at the answer of another question, and widget and illustration HTML is visible before you answer. A search term in the activity log can hint at a topic.
 - **Try another question shows the current answer**: the source question is revealed in the same step, so a new question can't be used to keep probing it.
 - **Secrets are per chapter, the profile is global.** While a question is open, its quiz evidence (concept and question text) is kept out of the knowledge profile only if the concept would give it away. The same concept label can still appear in the profile through warm-up answers, chapters you marked as understood, assumptions, or quizzes in other chapters.
+
+### General stories
+
+- **Not grounded.** A general story comes from the agent's own knowledge and isn't checked against any source, so it can be wrong. Every chapter is labelled "From the agent's general knowledge, not verified against sources", and snippets stay labelled as illustrative.
+- **The scratch folder is inside the data directory.** Agent CLIs need a working directory, so a general story's runs use its empty folder `profiles/<profileId>/scratch/<storyId>/` with the same read-only tools as code stories, and the prompt tells the agent not to use tools or read files. Read-only tools are not confined to that folder, though: an agent can still read other Codesplainer data next to it (for example `../../knowledge.json` or other profiles' stories), just as it could read any file on the machine in a code story. This is not a new boundary, and Codex with **Run without sandbox** could also write there.
 
 ### Story visualisations and playgrounds
 
@@ -247,7 +261,8 @@ packages/
     src/jobs/     queue + generation service     src/fs/  scanning, safe file access, refs
     src/routes/   HTTP API (see shared/src/api.ts) src/storage/  atomic JSON files
     src/start.ts  embedded start (desktop app)   src/instance.ts  one server per data directory
-    src/stories/  story run engine, task builder, verification   src/profiles/  local profiles
+    src/stories/  story run engine, task builder, verification, general-story scratch folders
+    src/profiles/ local profiles
     src/knowledge/  knowledge profile merge rules, prompt digest
     src/agents/story-prompt.ts, story-schema.ts   story prompts and output schemas
   web/      React UI

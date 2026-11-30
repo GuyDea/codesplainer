@@ -20,6 +20,7 @@ const LABELS: Record<Block['type'], string> = {
 export interface BlockListProps {
   blocks: Block[];
   scope: BlockScope;
+  /** null for general stories: no code panel, boxes only offer "Ask about this". */
   workspaceId: string | null;
   onOpenRef?: (ref: CodeRef) => void;
   onAsk?: (text: string) => void;
@@ -49,7 +50,7 @@ export function BlockList({
             <DiagramBlock
               block={b}
               scope={scope}
-              {...(onOpenRef ? { onOpenRef } : {})}
+              {...(onOpenRef && workspaceId ? { onOpenRef } : {})}
               {...(onAsk ? { onAsk } : {})}
             />
           ) : b.type === 'code' ? (

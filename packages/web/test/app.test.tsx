@@ -79,11 +79,16 @@ function installServer(server: FakeServer) {
       return json({ stories: server.stories.map(summarizeStory) });
     if (path === '/api/knowledge' && method === 'GET') return json({ revision: 0, entries: [] });
     if (path === '/api/stories' && method === 'POST') {
-      const body = JSON.parse(String(init?.body)) as { workspaceId: string; question: string };
+      const body = JSON.parse(String(init?.body)) as {
+        kind?: 'code' | 'general';
+        workspaceId?: string;
+        question: string;
+      };
       server.storyBodies.push(body);
       const created = storyView({
         id: `s-new-${server.stories.length}`,
-        workspaceId: body.workspaceId,
+        kind: body.kind ?? 'code',
+        workspaceId: body.workspaceId ?? null,
         title: body.question,
         question: body.question,
         chapters: [chapter({ id: 'ch-1', title: 'First steps' })],
@@ -289,6 +294,46 @@ describe('app shell', () => {
     expect(within(palette).getByText('Older story')).toBeTruthy();
     expect(within(palette).getByText('Mark chapter as understood')).toBeTruthy();
     expect(within(palette).getByText('Manage profiles…')).toBeTruthy();
+  });
+  it('starts a general story from Learn anything on the home screen (M4)', async () => {
+    server.stories = [
+      storyView({ id: 's-code', workspaceId: 'w9', title: 'A code story' }),
+      storyView({ id: 's-gen', kind: 'general', workspaceId: null, title: 'Bayes' }),
+    ];
+    render(<App />);
+    const learn = await screen.findByRole('region', { name: 'Learn anything' });
+    const recent = await screen.findByRole('region', { name: 'Recent stories' });
+    expect(await within(recent).findByText('Bayes')).toBeTruthy();
+    expect(within(recent).getByText('General topic')).toBeTruthy();
+    const input = within(learn).getByLabelText('Question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'How does a jet engine work?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(server.storyBodies).toEqual([
+      {
+        kind: 'general',
+        question: 'How does a jet engine work?',
+        calibrate: true,
+        provider: 'mock',
+        detail: 'balanced',
+      },
+    ]);
+    expect(window.location.hash).toBe('#/s/s-new-2');
+    expect(await screen.findByRole('heading', { name: 'First steps' })).toBeTruthy();
+    expect(
+      screen.getByText("From the agent's general knowledge, not verified against sources"),
+    ).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(within(palette).getByText('Start a learning story…')).toBeTruthy();
+    fireEvent.keyDown(within(palette).getByRole('combobox'), { key: 'Escape' });
+    await flush();
+    window.location.hash = '#/stories';
+    const general = await screen.findByRole('region', { name: 'General stories' });
+    expect(await within(general).findByText('Bayes')).toBeTruthy();
+    const code = screen.getByRole('region', { name: 'Code stories' });
+    expect(within(code).getByText('A code story')).toBeTruthy();
+    expect(within(code).queryByText('Bayes')).toBeNull();
   });
   it('renders a conversation and resolves the current diagram into the URL', async () => {
     server.workspaces = [workspace('w1')];

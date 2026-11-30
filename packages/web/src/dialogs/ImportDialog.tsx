@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   importedConversations,
+  isGeneralStoryImport,
   parseImportPayload,
   type ImportBody,
   type ImportPayload,
@@ -76,9 +77,10 @@ export function ImportDialog({
       }
       const result = parseImportPayload(raw);
       if (!result.ok) throw new Error(result.error);
-      const exported = result.payload.data.workspace;
-      if (!exported) throw new Error('General stories are not available yet.');
       setParsed({ fileName: file.name, raw, payload: result.payload });
+      const exported = result.payload.data.workspace;
+      // A general story needs no workspace: no target, no folder mapping.
+      if (isGeneralStoryImport(result.payload) || !exported) return;
       setWorkspaceName(exported.name);
       setFolderMap(Object.fromEntries(exported.folders.map((f) => [f.alias, f.path])));
       const all = sortWorkspacesRecent(useAppStore.getState().workspaces);
@@ -109,8 +111,10 @@ export function ImportDialog({
   }, [initialFile]);
 
   // Validate the folder mapping (new workspace target), debounced.
+  const general = parsed ? isGeneralStoryImport(parsed.payload) : false;
+
   useEffect(() => {
-    if (!parsed || target !== 'new') return;
+    if (!parsed || general || target !== 'new') return;
     const paths = Object.values(folderMap).map(cleanPath).filter(Boolean);
     let alive = true;
     setChecks((prev) => {
@@ -127,7 +131,7 @@ export function ImportDialog({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [folderMap, parsed, target]);
+  }, [folderMap, parsed, target, general]);
 
   const conversations = parsed ? importedConversations(parsed.payload) : [];
   const exported = parsed?.payload.data.workspace;
@@ -138,14 +142,17 @@ export function ImportDialog({
       return path && checks[path]?.status === 'ok';
     });
   const canSubmit =
-    !!parsed && !submitting && (target === 'existing' ? Boolean(workspaceId) : mappingValid);
+    !!parsed &&
+    !submitting &&
+    (general || (target === 'existing' ? Boolean(workspaceId) : mappingValid));
 
   const submit = async () => {
     if (!parsed || !canSubmit) return;
     setSubmitting(true);
     setSubmitError(null);
-    const body: ImportBody =
-      target === 'existing'
+    const body: ImportBody = general
+      ? { data: parsed.raw }
+      : target === 'existing'
         ? { data: parsed.raw, workspaceId }
         : {
             data: parsed.raw,
@@ -277,7 +284,9 @@ export function ImportDialog({
                         : ''
                     }`
                   : parsed.payload.kind === 'story'
-                    ? `Story · ${plural(parsed.payload.data.story.chapters.length, 'chapter')}`
+                    ? `Story · ${plural(parsed.payload.data.story.chapters.length, 'chapter')}${
+                        general ? ' · General topic' : ''
+                      }`
                     : 'Conversation'}
                 <button
                   type="button"
@@ -304,7 +313,7 @@ export function ImportDialog({
                   </li>
                 ))}
               </ul>
-              {exported ? (
+              {exported && !general ? (
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-border px-3 py-2 text-xs text-muted">
                   <span>From</span>
                   <span className="font-medium text-fg">{exported.name}</span>
@@ -321,100 +330,106 @@ export function ImportDialog({
               ) : null}
             </section>
 
-            <div className="flex flex-col gap-3">
-              <Segmented<Target>
-                aria-label="Import into"
-                value={target}
-                onChange={setTarget}
-                options={[
-                  { value: 'existing', label: 'Existing workspace' },
-                  { value: 'new', label: 'New workspace' },
-                ]}
-                className="self-start"
-              />
-              {target === 'existing' ? (
-                sorted.length ? (
-                  <Field label="Workspace">
-                    <Select
-                      aria-label="Workspace"
-                      value={workspaceId}
-                      onChange={(e) => setWorkspaceId(e.target.value)}
-                      options={sorted.map((w) => ({ value: w.id, label: w.name }))}
-                    />
-                  </Field>
-                ) : (
-                  <p className="text-[13px] text-muted">
-                    No workspaces yet. Import into a new one.
-                  </p>
-                )
-              ) : exported ? (
-                <div className="flex flex-col gap-3">
-                  <Field label="Name">
-                    <Input
-                      aria-label="Workspace name"
-                      value={workspaceName}
-                      maxLength={120}
-                      onChange={(e) => setWorkspaceName(e.target.value)}
-                    />
-                  </Field>
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-muted">
-                      Where are these folders on this machine?
-                    </span>
-                    {exported.folders.map((f) => {
-                      const value = folderMap[f.alias] ?? '';
-                      const check = checks[cleanPath(value)];
-                      return (
-                        <div key={f.alias} className="flex items-center gap-2">
-                          <span
-                            className="w-28 shrink-0 truncate font-mono text-xs text-fg"
-                            title={`Exported from ${f.path}`}
-                          >
-                            {f.alias}
-                          </span>
-                          <Input
-                            aria-label={`Local path for ${f.alias}`}
-                            value={value}
-                            invalid={check?.status === 'invalid'}
-                            onChange={(e) =>
-                              setFolderMap((m) => ({ ...m, [f.alias]: e.target.value }))
-                            }
-                            className="font-mono"
-                            spellCheck={false}
-                          />
-                          <span className="flex w-5 shrink-0 justify-center">
-                            {!value.trim() ? null : !check || check.status === 'checking' ? (
-                              <Spinner size={13} />
-                            ) : check.status === 'ok' ? (
-                              <CircleCheck
-                                size={14}
-                                className="text-ok"
-                                aria-label="Folder found"
-                              />
-                            ) : (
-                              <Tooltip label={check.message}>
-                                <CircleAlert
+            {general ? (
+              <p className="text-[13px] text-muted">
+                A general topic: the story is added to your stories and needs no workspace.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <Segmented<Target>
+                  aria-label="Import into"
+                  value={target}
+                  onChange={setTarget}
+                  options={[
+                    { value: 'existing', label: 'Existing workspace' },
+                    { value: 'new', label: 'New workspace' },
+                  ]}
+                  className="self-start"
+                />
+                {target === 'existing' ? (
+                  sorted.length ? (
+                    <Field label="Workspace">
+                      <Select
+                        aria-label="Workspace"
+                        value={workspaceId}
+                        onChange={(e) => setWorkspaceId(e.target.value)}
+                        options={sorted.map((w) => ({ value: w.id, label: w.name }))}
+                      />
+                    </Field>
+                  ) : (
+                    <p className="text-[13px] text-muted">
+                      No workspaces yet. Import into a new one.
+                    </p>
+                  )
+                ) : exported ? (
+                  <div className="flex flex-col gap-3">
+                    <Field label="Name">
+                      <Input
+                        aria-label="Workspace name"
+                        value={workspaceName}
+                        maxLength={120}
+                        onChange={(e) => setWorkspaceName(e.target.value)}
+                      />
+                    </Field>
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-muted">
+                        Where are these folders on this machine?
+                      </span>
+                      {exported.folders.map((f) => {
+                        const value = folderMap[f.alias] ?? '';
+                        const check = checks[cleanPath(value)];
+                        return (
+                          <div key={f.alias} className="flex items-center gap-2">
+                            <span
+                              className="w-28 shrink-0 truncate font-mono text-xs text-fg"
+                              title={`Exported from ${f.path}`}
+                            >
+                              {f.alias}
+                            </span>
+                            <Input
+                              aria-label={`Local path for ${f.alias}`}
+                              value={value}
+                              invalid={check?.status === 'invalid'}
+                              onChange={(e) =>
+                                setFolderMap((m) => ({ ...m, [f.alias]: e.target.value }))
+                              }
+                              className="font-mono"
+                              spellCheck={false}
+                            />
+                            <span className="flex w-5 shrink-0 justify-center">
+                              {!value.trim() ? null : !check || check.status === 'checking' ? (
+                                <Spinner size={13} />
+                              ) : check.status === 'ok' ? (
+                                <CircleCheck
                                   size={14}
-                                  className="text-danger"
-                                  aria-label={check.message}
+                                  className="text-ok"
+                                  aria-label="Folder found"
                                 />
-                              </Tooltip>
-                            )}
-                          </span>
-                          <Button
-                            size="sm"
-                            icon={FolderSearch}
-                            onClick={() => setBrowseAlias(f.alias)}
-                          >
-                            Browse…
-                          </Button>
-                        </div>
-                      );
-                    })}
+                              ) : (
+                                <Tooltip label={check.message}>
+                                  <CircleAlert
+                                    size={14}
+                                    className="text-danger"
+                                    aria-label={check.message}
+                                  />
+                                </Tooltip>
+                              )}
+                            </span>
+                            <Button
+                              size="sm"
+                              icon={FolderSearch}
+                              onClick={() => setBrowseAlias(f.alias)}
+                            >
+                              Browse…
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ) : null}
-            </div>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
       </Dialog>

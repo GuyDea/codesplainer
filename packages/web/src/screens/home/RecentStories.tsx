@@ -24,7 +24,7 @@ export function RecentStories({ className }: { className?: string }) {
           All stories
         </a>
       </div>
-      <StoryList stories={recent} />
+      <StoryList stories={recent} showSource />
     </section>
   );
 }

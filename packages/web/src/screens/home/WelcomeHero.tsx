@@ -15,7 +15,7 @@ import { navigate, routes } from '../../lib/router';
 import { createWorkspace, reportError, useAppStore } from '../../store';
 import { Button, Input } from '../../ui';
 import { ProviderList } from '../common/ProviderList';
-import { RecentStories } from './RecentStories';
+import { LearnAnything } from './LearnAnything';
 
 /** First run: add folders (native picker or in-app browser) or paste a path. */
 export function WelcomeHero() {
@@ -111,7 +111,7 @@ export function WelcomeHero() {
           {pathError}
         </p>
 
-        <RecentStories className="mt-10 w-full text-left" />
+        <LearnAnything className="mt-10 w-full text-left" />
         <HowItWorks />
         <ProviderList className="mt-12 max-w-sm" />
       </div>

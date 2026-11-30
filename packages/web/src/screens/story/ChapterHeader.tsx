@@ -1,6 +1,10 @@
+import { Info } from 'lucide-react';
 import type { Assumption, ChapterView as Chapter } from '@codesplainer/shared';
 import { formatRoute, routes } from '../../lib/router';
 import { AssumptionChips } from '../../story/AssumptionChip';
+
+export const GENERAL_STORY_LABEL =
+  "From the agent's general knowledge, not verified against sources";
 
 export function ChapterHeader({
   chapter,
@@ -8,6 +12,7 @@ export function ChapterHeader({
   total,
   storyId,
   assumptions = [],
+  general = false,
 }: {
   chapter: Chapter;
   index: number;
@@ -16,6 +21,8 @@ export function ChapterHeader({
   storyId?: string;
   /** Assumptions of this chapter (scope = chapter id). */
   assumptions?: Assumption[];
+  /** A general story: nothing was checked against a codebase or other sources (T19). */
+  general?: boolean;
 }) {
   return (
     <header className="flex flex-col gap-1.5">
@@ -24,6 +31,12 @@ export function ChapterHeader({
         {chapter.kind === 'prerequisite' ? ' · Prerequisite' : ''}
       </p>
       <h1 className="text-xl font-semibold text-fg">{chapter.title}</h1>
+      {general ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted">
+          <Info size={12} aria-hidden className="shrink-0" />
+          {GENERAL_STORY_LABEL}
+        </p>
+      ) : null}
       <p className="text-[14.5px] text-fg">{chapter.goal}</p>
       <p className="text-sm text-muted">
         <span className="font-medium">Why it matters:</span> {chapter.why}

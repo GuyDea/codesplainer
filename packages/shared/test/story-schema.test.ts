@@ -21,6 +21,27 @@ describe('story schemas load and parse', () => {
     expect(storyHeadSchema.safeParse(storyHeadOf(stripStoryForView(s))).success).toBe(true);
   });
 
+  it('assumptions with or without a source, and the language evidence, parse unchanged', () => {
+    const a = {
+      id: 'a1',
+      key: 'tcp',
+      label: 'TCP',
+      level: 'used' as const,
+      treatment: 'skipped' as const,
+      scope: 'story',
+      class: 'backed' as const,
+      snapshot: null,
+    };
+    const s = story({
+      assumptions: [a, { ...a, id: 'a2', source: 'chapter' }],
+      language: { explicit: 'Czech' },
+    });
+    const parsed = storySchema.parse(JSON.parse(JSON.stringify(s)));
+    expect(parsed.assumptions[0]).toEqual(a);
+    expect(parsed.assumptions[1]?.source).toBe('chapter');
+    expect(parsed.language).toEqual({ explicit: 'Czech' });
+    expect(storySchema.parse(story()).language).toBeUndefined();
+  });
   it('applies defaults to a sparse story', () => {
     const parsed = storySchema.parse({
       id: 's1',

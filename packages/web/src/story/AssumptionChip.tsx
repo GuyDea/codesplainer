@@ -54,7 +54,9 @@ export function chipText(a: Assumption, cls: AssumptionClass, entry?: KnowledgeE
     case 'unbacked':
       return `Assumed: ${a.label} (not in your profile)`;
     case 'conflict':
-      return `Assumed, but you said you don't know it: ${a.label}`;
+      return entry
+        ? `Assumed, but you said “${LEVEL_LABELS[entry.level]}”: ${a.label}`
+        : `Assumed, but you said you don't know it: ${a.label}`;
   }
 }
 

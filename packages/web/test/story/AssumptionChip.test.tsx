@@ -61,7 +61,21 @@ describe('AssumptionChip', () => {
     expect(chip(/^Assumed: you know BACKED \(Know it well\)/).dataset.class).toBe('backed');
     expect(chip(/^Assumed \(not confirmed\): GUESS/).dataset.class).toBe('inferred');
     expect(chip(/^Assumed: MISSING \(not in your profile\)/).dataset.class).toBe('unbacked');
-    expect(chip(/^Assumed, but you said you don't know it: LOW/).dataset.class).toBe('conflict');
+    expect(chip(/^Assumed, but you said “Never heard of it”: LOW/).dataset.class).toBe('conflict');
+  });
+  it('a conflict quotes the level the learner gave (M8)', () => {
+    setState({
+      knowledge: { revision: 4, entries: [entry('slow-start', { level: 'idea' })] },
+    });
+    render(
+      <AssumptionChips
+        storyId="s1"
+        assumptions={[assumption('slow-start', { label: 'Slow start', level: 'used' })]}
+      />,
+    );
+    expect(chip(/^Assumed, but you said “Know the idea”: Slow start/).dataset.class).toBe(
+      'conflict',
+    );
   });
 
   it('falls back to the stored class until the profile is loaded', () => {

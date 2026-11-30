@@ -891,7 +891,7 @@ describe('concepts declared by key only (M3)', () => {
         'http-api': 'HTTP/REST APIs',
         'async-promises': 'async promises',
         sse: 'Server-Sent Events',
-        'task-list-workers': 'task list workers',
+        // task-list-workers is also in the chapter's explains: explained, not assumed (M8).
         'request-origin': 'request origin',
       });
       // job-queue: the label of the calibration question; task-list-workers: the slug in words.
@@ -918,5 +918,123 @@ describe('concepts declared by key only (M3)', () => {
     } finally {
       expectStatus(await call(server, 'DELETE', `/api/profiles/${profile}`), 200);
     }
+  });
+});
+
+describe('assumption chips of outline and chapter (M8)', () => {
+  const outlineWith = () => ({
+    title: 'TCP congestion control',
+    summary: 'How senders slow down.',
+    prerequisites: [],
+    chapters: [
+      {
+        title: 'Why congestion happens',
+        goal: 'See why senders must slow down',
+        why: 'It is the problem',
+        assumes: [
+          {
+            key: 'tcp-reliability',
+            label: 'TCP reliability',
+            level: 'used',
+            treatment: 'abbreviated',
+          },
+        ],
+        explains: [{ key: 'congestion', label: 'Congestion' }],
+      },
+      {
+        title: 'Validating answers',
+        goal: 'See how answers are checked',
+        why: 'Trust',
+        assumes: [
+          {
+            key: 'runtime-validation-zod',
+            label: 'Runtime validation',
+            level: 'used',
+            treatment: 'skipped',
+          },
+        ],
+        explains: [{ key: 'runtime-validation-zod', label: 'Runtime validation' }],
+      },
+      {
+        title: 'Third',
+        goal: 'Learn the third thing',
+        why: 'It matters',
+        assumes: [],
+        explains: [],
+      },
+    ],
+    inferences: [],
+  });
+  let chapterAssumes: unknown[] = [];
+  const chapterAnswer = () => ({
+    status: 'content',
+    summary: 'S',
+    keyPoints: [],
+    blocks: [{ type: 'prose', markdown: 'Text.' }],
+    assumes: chapterAssumes,
+    explains: [],
+    suggestQuiz: false,
+    questions: [],
+    inferences: [],
+  });
+  const behave = () =>
+    claude.behaveStory((req) =>
+      Promise.resolve(
+        req.purpose === 'story-outline'
+          ? { output: outlineWith(), rawText: '', usage: {}, warnings: [] }
+          : req.purpose === 'story-chapter'
+            ? { output: chapterAnswer(), rawText: '', usage: {}, warnings: [] }
+            : storyAnswer(req, 1, 'claude'),
+      ),
+    );
+  const chipsOf = (s: StoryView, i: number) =>
+    s.assumptions
+      .filter((a) => a.scope === s.chapters[i]!.id)
+      .map((a) => `${a.key}:${a.source ?? 'outline'}`)
+      .sort();
+
+  it('a chapter answering assumes [] keeps the outline chips; explained concepts are no chips', async () => {
+    chapterAssumes = [];
+    behave();
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[1]?.run.status === 'done',
+    );
+    expect(chipsOf(s, 0)).toEqual(['tcp-reliability:outline']);
+    expect(chipsOf(s, 1)).toEqual([]);
+    expect(s.outline.run?.warnings.join(' ')).not.toContain('runtime-validation-zod');
+    expect(s.outline.run?.warnings.join(' ')).not.toContain('Runtime validation');
+  });
+
+  it('a regenerated chapter replaces its own records and keeps the outline ones', async () => {
+    chapterAssumes = [
+      { key: 'slow-start', label: 'Slow start', level: 'used', treatment: 'skipped' },
+    ];
+    behave();
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    expect(chipsOf(s, 0)).toEqual(['slow-start:chapter', 'tcp-reliability:outline']);
+    chapterAssumes = [
+      { key: 'aimd', label: 'AIMD', level: 'used', treatment: 'skipped' },
+      { key: 'tcp-reliability', label: 'TCP reliability', level: 'expert', treatment: 'skipped' },
+    ];
+    const ch = s.chapters[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/regenerate`), {
+        variant: 'different',
+      }),
+      200,
+    );
+    const again = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]?.run.status === 'done' && v.chapters[0]!.version === 2,
+    );
+    // The chapter re-declared tcp-reliability: its own declaration wins.
+    expect(chipsOf(again, 0)).toEqual(['aimd:chapter', 'tcp-reliability:chapter']);
   });
 });

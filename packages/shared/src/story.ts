@@ -80,6 +80,8 @@ export const assumptionSchema = z.object({
   treatment: z.enum(['skipped', 'abbreviated']),
   /** 'story' or a chapter id. */
   scope: z.string().min(1),
+  /** Declared by the outline (also when absent: stories from before) or by the chapter's answer. */
+  source: z.enum(['outline', 'chapter']).optional(),
   class: z.enum(ASSUMPTION_CLASSES),
   snapshot: z
     .object({ level: levelSchema, status: z.enum(['confirmed', 'inferred']) })

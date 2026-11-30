@@ -157,7 +157,7 @@ export function entriesByKey(
 /**
  * Class of a declared assumption against a profile (FR-64):
  * - backed: a confirmed entry at or above the assumed level;
- * - conflict: a confirmed entry below the assumed level ("you said you don't know it");
+ * - conflict: a confirmed entry below the assumed level ("Assumed, but you said “Know the idea”");
  * - inferred: only an inferred entry (it isn't confirmed, whatever its level);
  * - unbacked: no entry at all.
  * The server stores the class at generation time; the UI re-evaluates it with the live profile.

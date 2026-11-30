@@ -18,6 +18,7 @@ import {
   normalizeQuizAnswer,
   QUIZ_ERRORS,
   KNOWN_LANGUAGES,
+  LEVEL_LABELS,
   detectLanguage,
   resolveAnswerLanguage,
   conceptKey,
@@ -209,18 +210,30 @@ export function recordInferences(
  * Replace the assumption records of the given scopes with new declarations. Records the learner
  * answered (corrected/confirmed) are kept, and a new record with the key of a kept one is skipped,
  * so chips never duplicate. Records of scopes that no longer exist (discarded chapters) go too.
- * Each new record is classified against the profile with a snapshot; unbacked ones become
- * inferred entries, conflicts become run warnings.
+ * The outline replaces every record of its scopes; a chapter answer replaces only its own
+ * (`source: 'chapter'`) records and keeps the outline's, unless it declares or explains the same
+ * key itself. Each new record is classified against the profile with a snapshot; unbacked ones
+ * become inferred entries, conflicts become run warnings.
  */
 export function replaceAssumptions(
   tx: StoryTx,
   story: Story,
   scopes: Set<string>,
   decls: { scope: string; decl: AssumptionDecl; chapter?: Chapter }[],
+  source: 'outline' | 'chapter' = 'outline',
+  explained: ReadonlySet<string> = new Set(),
 ): { warnings: string[]; inferences: InferenceInput[] } {
   const live = new Set(['story', ...story.chapters.map((c) => c.id)]);
+  const declared = new Set(decls.map((d) => d.decl.key));
+  const keepsOutline = (a: Assumption) =>
+    source === 'chapter' &&
+    (a.source ?? 'outline') === 'outline' &&
+    !declared.has(a.key) &&
+    !explained.has(a.key);
   const kept = story.assumptions.filter(
-    (a) => live.has(a.scope) && (!scopes.has(a.scope) || a.correctedAt || a.confirmedAt),
+    (a) =>
+      live.has(a.scope) &&
+      (!scopes.has(a.scope) || a.correctedAt || a.confirmedAt || keepsOutline(a)),
   );
   const taken = new Set(kept.map((a) => `${a.scope}\u0000${a.key}`));
   const entries = tx.space.knowledge.get().entries;
@@ -243,6 +256,7 @@ export function replaceAssumptions(
       level: decl.level,
       treatment: decl.treatment,
       scope,
+      ...(source === 'chapter' ? { source } : {}),
       class: cls,
       snapshot: entry ? { level: entry.level, status: entry.status } : null,
     });
@@ -252,8 +266,8 @@ export function replaceAssumptions(
         level: decl.level,
         evidence: storyEvidence(story, chapter),
       });
-    else if (cls === 'conflict')
-      warnings.push(`Assumed "${decl.label}", but you said you don't know it.`);
+    else if (cls === 'conflict' && entry)
+      warnings.push(`Assumed "${decl.label}", but you said "${LEVEL_LABELS[entry.level]}".`);
   }
   story.assumptions = [...kept, ...fresh];
   return { warnings, inferences };
@@ -404,7 +418,11 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
       ...value.prerequisites.map((decl) => ({ scope: 'story', decl })),
       ...value.chapters.flatMap((c, i) => {
         const ch = chapters[i] as Chapter;
-        return c.assumes.map((decl) => ({ scope: ch.id, decl, chapter: ch }));
+        // A concept the chapter explains is not assumed by it.
+        const explains = new Set(c.explains.map((e) => e.key));
+        return c.assumes
+          .filter((decl) => !explains.has(decl.key))
+          .map((decl) => ({ scope: ch.id, decl, chapter: ch }));
       }),
     ];
     const assumed = replaceAssumptions(
@@ -528,11 +546,16 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
       delete ch.verifiedAt;
       delete story.completedAt;
     }
+    const explained = new Set(ch.explains.map((e) => e.key));
     const assumed = replaceAssumptions(
       tx,
       story,
       new Set([ch.id]),
-      value.draft.assumes.map((decl) => ({ scope: ch.id, decl, chapter: ch })),
+      value.draft.assumes
+        .filter((decl) => !explained.has(decl.key))
+        .map((decl) => ({ scope: ch.id, decl, chapter: ch })),
+      'chapter',
+      explained,
     );
     tx.touch({ kind: 'content', chapterId: ch.id });
     maybePrefetch(tx, story);

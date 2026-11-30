@@ -233,7 +233,7 @@ describe('warm-up rounds', () => {
       snapshot: { level: 'none', status: 'confirmed' },
     });
     expect(planned.outline.run!.warnings).toContain(
-      'Assumed "Git", but you said you don\'t know it.',
+      'Assumed "Git", but you said "Never heard of it".',
     );
     // The confirmed entry keeps its level: the assumption added evidence at most.
     expect(await entry(p, 'version-control')).toMatchObject({ level: 'none', status: 'confirmed' });

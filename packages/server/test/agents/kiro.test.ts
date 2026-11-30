@@ -9,7 +9,7 @@ import {
   createKiroProvider,
   kiroAgentConfig,
 } from '../../src/agents/providers/kiro';
-import type { AgentProvider } from '../../src/agents/types';
+import { AgentError, type AgentProvider } from '../../src/agents/types';
 import { readRecord, writeFakeClis, type FakeClis } from './fixtures';
 import {
   makeEntry,
@@ -128,5 +128,36 @@ describe('kiro agent engine (3.x)', () => {
       ['acp', '--agent', KIRO_AGENT_NAME],
     ]);
     expect(r.logged).toEqual([]);
+  });
+});
+
+describe('an outdated Kiro CLI', () => {
+  it('turns the service rejection into an actionable error', async () => {
+    process.env.FAKE_MODE = 'unsupported';
+    process.env.FAKE_KIRO_VERSION = 'kiro-cli 1.27.1';
+    const provider = createKiroProvider({
+      dataDir,
+      tracker: new ProcessTracker(),
+      homeDir: join(dir, 'home'),
+    });
+    try {
+      const settings = makeSettings((s) => (s.providers.kiro.command = fakes.acp));
+      const task = makeTask({
+        folders: [{ alias: 'proj', path: project }],
+        graph: makeEntry({ type: 'question' }, 'How?', { provider: 'kiro' }),
+        settings,
+      });
+      const req = makeRequest(task);
+      req.prompt = { ...req.prompt, agent: 'story' };
+      const err = await provider.run(req).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AgentError);
+      expect((err as AgentError).code).toBe('unavailable');
+      expect((err as AgentError).message).toMatch(
+        /^Kiro CLI \S+ is no longer supported by the Kiro service\. Update it with "kiro-cli update"/,
+      );
+    } finally {
+      delete process.env.FAKE_MODE;
+      delete process.env.FAKE_KIRO_VERSION;
+    }
   });
 });

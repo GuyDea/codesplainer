@@ -4,6 +4,7 @@ import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared'
 import { AgentError, type AgentRunResult } from '../src/agents/types';
 import { StoryRunError } from '../src/stories/errors';
 import { maskRunError, maskWarning } from '../src/stories/runner';
+import { unsupportedKiroError } from '../src/agents/providers/kiro';
 import { PLACEHOLDER_ERROR } from '../src/stories/apply';
 import { STORY_EXAMPLES } from '../src/agents/story-examples';
 import { kiroSample } from '../../shared/test/fixtures/kiro';
@@ -352,6 +353,10 @@ describe('masking of quiz and grading runs (R4#1, R5#1)', () => {
       new StoryRunError('The answer is not a valid quiz: No valid question.'),
     ])
       expect(maskRunError('story-quiz', safe, 'Claude Code')).toBe(safe.message);
+    // An outdated Kiro CLI: built from the version only, shown unmasked (L2).
+    const outdated = unsupportedKiroError('1.27.1');
+    expect(maskRunError('story-quiz', outdated, 'Kiro CLI')).toBe(outdated.message);
+    expect(outdated.message).toContain('kiro-cli update');
     expect(maskRunError('story-grade', new Error('boom'), 'Codex')).toBe(
       'Codex failed (internal). Retry, or try another provider.',
     );

@@ -1,4 +1,4 @@
-import { chmod, copyFile, readFile } from 'node:fs/promises';
+import { chmod, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROVIDER_IDS } from '@codesplainer/shared';
@@ -119,6 +119,31 @@ describe('provider registry', () => {
     expect((await registry.info('kiro', settings)).available).toBe(true);
   });
 
+  it('an outdated Kiro CLI: an actionable test message, then a fresh detection after the update', async () => {
+    const oldKiro = join(dir, 'old-kiro');
+    await copyFile(fakes.acp, oldKiro);
+    await chmod(oldKiro, 0o755);
+    const settings = settingsWithFakes();
+    settings.providers.kiro.command = oldKiro;
+    process.env.FAKE_KIRO_VERSION = 'kiro-cli 1.27.1';
+    process.env.FAKE_MODE = 'unsupported';
+    try {
+      expect((await registry.info('kiro', settings)).version).toBe('1.27.1');
+      const res = await registry.test('kiro', settings);
+      expect(res.ok).toBe(false);
+      expect(res.message).toBe(
+        'Kiro CLI 1.27.1 is no longer supported by the Kiro service. Update it with "kiro-cli update", then press Re-detect in Settings → Providers.',
+      );
+      // "kiro-cli update" replaces the binary; the next status read sees the new version.
+      await writeFile(oldKiro, `${await readFile(oldKiro, 'utf8')}\n// updated\n`);
+      process.env.FAKE_KIRO_VERSION = 'kiro-cli 3.7.1';
+      delete process.env.FAKE_MODE;
+      expect((await registry.info('kiro', settings)).version).toBe('3.7.1');
+    } finally {
+      delete process.env.FAKE_KIRO_VERSION;
+      delete process.env.FAKE_MODE;
+    }
+  });
   it('dispose() kills running agents', async () => {
     const project = join(dir, 'proj');
     await writeTree(project, { 'a.ts': '' });

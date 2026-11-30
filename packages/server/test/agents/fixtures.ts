@@ -198,6 +198,7 @@ async function onPrompt(msg) {
   record({ event: 'prompt', text, n: prompts });
   promptId = msg.id;
   if (mode === 'hang') return;
+  if (mode === 'unsupported') { send({ id: msg.id, error: { code: -32603, message: 'Internal error: UnsupportedClientVersionException: This version of Kiro is no longer supported. Please update.' } }); promptId = null; return; }
   if (prompts === 1) {
     update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Planning the ' } });
     update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'diagram' } });

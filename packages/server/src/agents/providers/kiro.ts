@@ -49,6 +49,20 @@ const SPEC: BinarySpec = {
 };
 
 const CAPABILITIES = { fork: false, structuredOutput: false, cost: false, streaming: true };
+
+const UNSUPPORTED_RE = /UnsupportedClientVersionException|no longer supported/i;
+
+/**
+ * The Kiro service rejects an outdated CLI at the first prompt (initialize and session/new still
+ * work). Built from the version only (no model text), with code 'unavailable', so quiz and grading
+ * runs show it unmasked and the registry re-detects the provider.
+ */
+export function unsupportedKiroError(version: string | undefined): AgentError {
+  return new AgentError(
+    'unavailable',
+    `Kiro CLI${version ? ` ${version}` : ''} is no longer supported by the Kiro service. Update it with "kiro-cli update", then press Re-detect in Settings → Providers.`,
+  );
+}
 const DESCRIPTION = 'Kiro CLI over the Agent Client Protocol, limited to read, grep and glob.';
 
 interface ModelsProbe {
@@ -255,32 +269,39 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
     await ensureAgent(agent, req.prompt.system);
     const model = req.model && req.model !== 'default' ? req.model : undefined;
     const engine = await engineArgs(loc.binary.path);
-    return runAcpGeneration({
-      req,
-      label: PROVIDER_LABELS.kiro,
-      command: loc.binary.path,
-      args: [
-        'acp',
-        ...engine,
-        '--agent',
-        agent,
-        ...(model ? ['--model', model] : []),
-        ...req.providerSettings.extraArgs,
-      ],
-      spawnCwd: kiroHome,
-      sessionCwd: cwd,
-      env: childEnv(),
-      promptText: req.prompt.user,
-      allowKinds: new Set(['read', 'search']),
-      tracker: ctx.tracker,
-      onVendorNotification: (method, params, usage: Usage) => {
-        if (!method.startsWith('_kiro.dev/metadata') || !isObject(params)) return;
-        for (const [k, v] of Object.entries(params)) {
-          const n = asNumber(v);
-          if (n !== undefined && /credit/i.test(k)) usage.credits = n;
-        }
-      },
-    });
+    try {
+      return await runAcpGeneration({
+        req,
+        label: PROVIDER_LABELS.kiro,
+        command: loc.binary.path,
+        args: [
+          'acp',
+          ...engine,
+          '--agent',
+          agent,
+          ...(model ? ['--model', model] : []),
+          ...req.providerSettings.extraArgs,
+        ],
+        spawnCwd: kiroHome,
+        sessionCwd: cwd,
+        env: childEnv(),
+        promptText: req.prompt.user,
+        allowKinds: new Set(['read', 'search']),
+        tracker: ctx.tracker,
+        onVendorNotification: (method, params, usage: Usage) => {
+          if (!method.startsWith('_kiro.dev/metadata') || !isObject(params)) return;
+          for (const [k, v] of Object.entries(params)) {
+            const n = asNumber(v);
+            if (n !== undefined && /credit/i.test(k)) usage.credits = n;
+          }
+        },
+      });
+    } catch (e) {
+      const stopped = e instanceof AgentError && (e.code === 'cancelled' || e.code === 'timeout');
+      if (!stopped && UNSUPPORTED_RE.test(errorMessage(e)))
+        throw unsupportedKiroError(loc.binary.version);
+      throw e;
+    }
   }
 
   return { id: 'kiro', detect, run };

@@ -122,12 +122,20 @@ export function createProviderRegistry(deps: RegistryDeps): ProviderRegistry {
         detect: (settings, opts) => p.detect(settings, opts),
         run: (req) =>
           p.run(req).catch((e: unknown) => {
-            throw toAgentError(e, 'unknown');
+            const err = toAgentError(e, 'unknown');
+            // The provider turned out unusable (e.g. an outdated CLI): detect it afresh next time,
+            // so its status and version label follow an update without a manual Re-detect.
+            if (err.code === 'unavailable') {
+              cache.delete(id);
+              stale.add(id);
+            }
+            throw err;
           }),
       };
       return [id, wrapped];
     }),
   );
+  const stale = new Set<ProviderId>();
   const cache = new Map<
     ProviderId,
     { key: string; at: number; ttl: number; value: Promise<DetectedProvider> }
@@ -144,6 +152,7 @@ export function createProviderRegistry(deps: RegistryDeps): ProviderRegistry {
     settings: Settings,
     refresh: boolean,
   ): Promise<DetectedProvider> => {
+    if (stale.delete(id)) refresh = true;
     const key = detectionKey(id, settings);
     const hit = cache.get(id);
     if (hit && !refresh && hit.key === key && Date.now() - hit.at < hit.ttl) return hit.value;

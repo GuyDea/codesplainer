@@ -123,7 +123,7 @@ Codesplainer finds the CLIs on your `PATH`, and also the binaries bundled with t
 
 | Agent | How it runs | Notes |
 |---|---|---|
-| **Kiro CLI** | `kiro-cli acp` with a private read-only agent (read, grep and glob tools only, no MCP servers). | Model list comes from the CLI. Log in once with `kiro-cli login`. |
+| **Kiro CLI** | `kiro-cli acp` with a private read-only agent (read, grep and glob tools only, no MCP servers). | Model list comes from the CLI. Log in once with `kiro-cli login`. Kiro CLI 3.x runs with `--agent-engine v2`, because the managed agent config works only with the v2 engine (there is no documented v3 equivalent yet). A CLI the Kiro service no longer accepts gets the hint to run `kiro-cli update`. |
 | **Claude Code** | `claude -p --output-format stream-json` with the `Read`/`Grep`/`Glob` tools, `--json-schema` output and `--permission-mode dontAsk`. | Forks sessions for follow-ups. Reports cost. |
 | **Codex** | `codex exec --json -s read-only --output-schema …` | Forks sessions for follow-ups. Your Codex MCP servers are switched off per run. |
 | **Custom ACP agent** | Any agent that speaks the Agent Client Protocol over stdio, e.g. `opencode acp`. | Only read/search tool permissions are granted, plus shell if you allow it. |

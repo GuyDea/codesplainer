@@ -335,6 +335,37 @@ describe('app shell', () => {
     expect(within(code).getByText('A code story')).toBeTruthy();
     expect(within(code).queryByText('Bayes')).toBeNull();
   });
+  it.each(['click', 'Enter'] as const)(
+    '"Start a learning story…" in the palette opens Learn anything with its question focused (%s)',
+    async (how) => {
+      server.workspaces = [workspace('w1')];
+      window.history.replaceState(null, '', '#/w/w1');
+      render(<App />);
+      expect(await screen.findByRole('heading', { name: 'Workspace w1' })).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      const palette = await screen.findByRole('dialog', { name: 'Command palette' });
+      const search = within(palette).getByRole('combobox');
+      if (how === 'click') {
+        fireEvent.click(within(palette).getByText('Start a learning story…'));
+      } else {
+        fireEvent.change(search, { target: { value: 'learning story' } });
+        await flush();
+        fireEvent.keyDown(search, { key: 'Enter' });
+      }
+      await flush();
+      expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
+      expect(window.location.hash).toBe('#/');
+      const learn = await screen.findByRole('region', { name: 'Learn anything' });
+      const input = within(learn).getByLabelText('Question') as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(input);
+      fireEvent.change(input, { target: { value: 'Why is the sky blue?' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await flush();
+      expect(server.storyBodies).toEqual([
+        expect.objectContaining({ kind: 'general', question: 'Why is the sky blue?' }),
+      ]);
+    },
+  );
   it('renders a conversation and resolves the current diagram into the URL', async () => {
     server.workspaces = [workspace('w1')];
     server.conversations = [conversation('c1', [graph('g1'), graph('g2')])];

@@ -73,6 +73,15 @@ describe('story system prompt', () => {
     expect(STORY_SYSTEM_PROMPT).toMatch(/Never use localStorage, sessionStorage/);
     expect(STORY_SYSTEM_PROMPT).toContain('--cs-accent');
   });
+
+  it('asks simulations to keep their numbers plausible (L8)', () => {
+    const section = STORY_SYSTEM_PROMPT.split('## Visualisations and playgrounds')[1]?.split(
+      '\n## ',
+    )[0];
+    expect(section).toContain(
+      '- Simulations clamp their values to the physical limits they model (a queue never exceeds its capacity, a rate is never negative), show units, and keep counters per tick, not cumulative, unless labelled.',
+    );
+  });
 });
 
 describe('user prompts', () => {

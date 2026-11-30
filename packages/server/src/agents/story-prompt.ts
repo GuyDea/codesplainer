@@ -104,6 +104,7 @@ function buildStorySystemPrompt(): string {
     '- Controls are keyboard-operable, labelled and show a visible focus. At most 64 KiB.',
     '- Playgrounds get one line of instructions ("Press Next to step through the modules.").',
     '- Scripts must parse: inside JavaScript strings never put a raw line break. Write \\\\n in the JSON (so the script gets \\n) or use a template literal.',
+    '- Simulations clamp their values to the physical limits they model (a queue never exceeds its capacity, a rate is never negative), show units, and keep counters per tick, not cumulative, unless labelled.',
     '',
     '## The learner',
     '- Concepts confirmed as used/expert: assume them and declare them in assumes (treatment "skipped").',

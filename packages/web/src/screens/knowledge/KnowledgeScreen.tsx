@@ -127,7 +127,7 @@ function EntryRow({
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
             <LevelSteps level={entry.level} />
-            <span>{LEVEL_LABELS[entry.level]}</span>
+            <span className="shrink-0 whitespace-nowrap">{LEVEL_LABELS[entry.level]}</span>
             {latest ? (
               <span className="min-w-0 truncate">
                 · {evidenceText(latest, storyExists)} · {relativeTime(latest.at)}
@@ -262,9 +262,10 @@ export function KnowledgeScreen() {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-semibold tracking-tight text-fg">Knowledge profile</h1>
             <p className="mt-1 text-sm text-muted">
-              What Codesplainer assumes {profile ? `“${profile.name}”` : 'you'} already know.
-              Stories skip what is confirmed here and explain the rest; the labels and levels (never
-              the evidence) are sent to the agent. You can change anything.
+              What Codesplainer assumes{' '}
+              {profile ? `“${profile.name}” already knows` : 'you already know'}. Stories skip what
+              is confirmed here and explain the rest; the labels and levels (never the evidence) are
+              sent to the agent. You can change anything.
             </p>
           </div>
           <Button

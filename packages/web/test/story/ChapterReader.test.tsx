@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../src/lib/api';
 import { getState, setState, useAppStore } from '../../src/store';
 import { answerSample, sampleQuizzes } from '../../src/graph/dev/sampleQuiz';
-import { quizView, storyHeadOf, type CatchUpView, type StoryChangeSet } from '@codesplainer/shared';
+import {
+  quizView,
+  storyHeadOf,
+  type CatchUpView,
+  type ChapterView,
+  type StoryChangeSet,
+} from '@codesplainer/shared';
 import { initialDataState } from '../../src/store/reducers';
 import { ChapterReader } from '../../src/screens/story/ChapterReader';
 import { AT, chapter, followUp, prose, run, storyView } from './fixtures';
@@ -168,10 +174,10 @@ describe('Re-explain differently (catch-up added above)', () => {
       kind: 'choice',
       optionId: wrong.id,
     });
-    const ch = chapter({
-      id: 'c1',
+    const ch: ChapterView = {
+      ...chapter({ id: 'c1' }),
       quizzes: quizzes.map((z) => quizView(z, { version: 1, quizzes })),
-    });
+    };
     const story = storyView({ id: 's1', revision: 1, chapters: [ch], currentChapterId: 'c1' });
     setState({ storyId: 's1', profileId: 'default', story });
     const catchUp: CatchUpView = {

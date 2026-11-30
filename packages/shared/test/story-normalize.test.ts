@@ -879,3 +879,57 @@ describe('real Kiro 3.7.1 samples', () => {
     expect(r.ok, JSON.stringify(r)).toBe(true);
   });
 });
+
+describe('calibration concepts and kinds (M1, M2)', () => {
+  const c: StoryNormalizeContext = { kind: 'code', detail: 'balanced', questionIdPrefix: 'r1' };
+  const questions = (raw: unknown) => {
+    const r = normalizeCalibrationAnswer(raw, c);
+    if (!r.ok || r.value.outcome !== 'ask') throw new Error(JSON.stringify(r));
+    return r.value.questions;
+  };
+
+  it('reads the question-level conceptKey / conceptLabel of the real Kiro round', () => {
+    const [q1] = questions(kiroSample('calibration-round1.json'));
+    expect(q1?.concept).toEqual({ key: 'http-api', label: 'HTTP/REST APIs' });
+    expect(q1?.kind).toBe('single');
+  });
+
+  it('"Which of these" questions of the real samples become multi; the levels ones stay single', () => {
+    const tcp = questions(kiroSample('calibration-multi-tcp.json'));
+    expect(tcp.map((q) => q.kind)).toEqual(['single', 'single', 'multi']);
+    const drill = questions(kiroSample('calibration-drilldown.json'));
+    const which = drill.find((q) => q.text === 'Which of these have you worked with?');
+    expect(which?.kind).toBe('multi');
+  });
+
+  it('shared option concepts, text fallback and an explicit kind', () => {
+    const opt = (label: string, key?: string, level: string | null = 'idea') => ({
+      label,
+      level,
+      ...(key ? { conceptKey: key, conceptLabel: label } : {}),
+    });
+    const [shared, text, explicit] = questions({
+      status: 'ask',
+      questions: [
+        {
+          text: 'How well do you know Vite?',
+          options: [opt('Little', 'vite'), opt('Lots', 'vite')],
+        },
+        { text: 'How well do you know Rust?', options: [opt('Little'), opt('Lots')] },
+        {
+          text: 'Which one did you use most?',
+          kind: 'single',
+          options: [
+            opt('Vite', 'vite'),
+            opt('Webpack', 'webpack'),
+            opt('None of these', undefined, null),
+          ],
+        },
+      ],
+    });
+    expect(shared?.concept).toEqual({ key: 'vite', label: 'Little' });
+    expect(text?.concept.label).toBe('How well do you know Rust?');
+    expect(text?.kind).toBe('single');
+    expect(explicit?.kind).toBe('single');
+  });
+});

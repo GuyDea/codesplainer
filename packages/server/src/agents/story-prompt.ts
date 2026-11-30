@@ -356,7 +356,7 @@ function calibrationTask(task: StoryTask, roundId: string): string[] {
     `- Ask 1-${STORY_LIMITS.calibrationQuestionsPerRound} short questions (at most ${left} more in this story), each about one concept, with 2-6 options. Use the four standard levels as options (level: ${LEVELS.join(', ')}; labels "Never heard of it", "Know the idea", "Used it", "Know it well"), or option-specific choices ("Which of these have you used?") where each option names its own conceptKey, conceptLabel and level; add "None of these" with level null.`,
     '- After an answer of none or idea, drill into the prerequisites of that concept: set parentQuestionId to the id of the question you drill into.',
     '- Never ask about concepts answered "Know it well" or confirmed in the profile, unless you drill deeper. Never ask for secrets or personal data.',
-    '- Every question has a concept object { key, label } (the concept it asks about), kind "single" (pick one) or "multi" (pick all that apply), options and why.',
+    '- Every question has a concept object { key, label } (the concept it asks about), a kind, options and why. Option-specific questions have kind "multi" (pick all that apply); the levels question has kind "single".',
     '- status is exactly "ask" (with questions) or "ready". Reply with status "ready" and no questions as soon as you know enough to plan the story.',
     ...(asked.length ? [`Question ids already used: ${asked.join(', ')}.`] : []),
   ];

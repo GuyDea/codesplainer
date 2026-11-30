@@ -809,6 +809,48 @@ function optionConcept(o: Json): Concept | undefined {
   return l ? { key: conceptKey(key ?? l), label: l } : undefined;
 }
 
+/** A "None of these" option: it has no level (so it records nothing about the learner). */
+export const isNoneOption = (o: { level?: Level }): boolean => !o.level;
+
+const SINGLE_KINDS = new Set(['single', 'one', 'single-choice', 'radio', 'pick-one']);
+const MULTI_KINDS = new Set([
+  'multi',
+  'multiple',
+  'multi-select',
+  'multiselect',
+  'multiple-choice',
+  'checkbox',
+  'checkboxes',
+  'many',
+  'pick-all',
+]);
+
+/**
+ * The question kind: an explicit one, else multi for option-specific questions ("Which of these
+ * have you used?": every option with a level names its own concept, at least two distinct ones;
+ * options without a level are "None of these"), else single.
+ */
+function calibrationKind(
+  raw: unknown,
+  options: CalibrationQuestion['options'],
+): CalibrationQuestion['kind'] {
+  const word = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  if (SINGLE_KINDS.has(word)) return 'single';
+  if (MULTI_KINDS.has(word)) return 'multi';
+  const levelled = options.filter((o) => !isNoneOption(o));
+  const keys = new Set(levelled.flatMap((o) => (o.concept ? [o.concept.key] : [])));
+  return keys.size >= 2 && levelled.every((o) => o.concept) ? 'multi' : 'single';
+}
+
+/** The concept every option shares, if any. */
+function sharedOptionConcept(options: CalibrationQuestion['options']): Concept | undefined {
+  const first = options[0]?.concept;
+  return first && options.every((o) => o.concept?.key === first.key) ? first : undefined;
+}
+
 interface RawQuestion {
   agentId?: string;
   parent?: string;
@@ -822,8 +864,7 @@ function structuralQuestions(v: unknown, warnings: string[]): RawQuestion[] {
     if (!isObj(item)) return;
     const n = `Question ${i + 1}`;
     const textValue = str(pick(item, ['text', 'question', 'prompt']));
-    const concept = toConcept(item.concept) ?? (textValue ? toConcept(textValue) : undefined);
-    if (!textValue || !concept) {
+    if (!textValue) {
       warnings.push(`${n}: no text or concept; dropped.`);
       return;
     }
@@ -853,15 +894,20 @@ function structuralQuestions(v: unknown, warnings: string[]): RawQuestion[] {
       warnings.push(`${n}: kept the first ${STORY_LIMITS.calibrationOptionsMax} options.`);
       options.length = STORY_LIMITS.calibrationOptionsMax;
     }
+    // The question's concept: declared (an object, or conceptKey/conceptLabel at question level),
+    // else the one all options share, else the question text.
+    const concept = (toConcept(item.concept) ??
+      optionConcept(item) ??
+      sharedOptionConcept(options) ??
+      toConcept(textValue)) as Concept;
     const why = str(pick(item, ['why', 'reason', 'rationale']));
-    const kind = String(item.kind ?? item.type ?? '').toLowerCase();
     out.push({
       agentId: str(item.id),
       parent: str(pick(item, ['parentQuestionId', 'parentId', 'parent'])),
       question: {
         concept,
         text: clipChars(textValue, STORY_LIMITS.calibrationQuestionChars, `${n} text`, warnings),
-        kind: kind === 'multi' || kind === 'multiple' ? 'multi' : 'single',
+        kind: calibrationKind(item.kind ?? item.type, options),
         options,
         ...(why
           ? { why: clipChars(why, STORY_LIMITS.calibrationWhyChars, `${n} why`, warnings) }

@@ -21,6 +21,7 @@ import {
   storyAnswer,
   storyCall,
   storyOutput,
+  waitFor,
   waitForStory,
   withRepair,
   type TestServer,
@@ -725,5 +726,95 @@ describe('broken playground scripts (H3)', () => {
     const text = JSON.stringify(quiz.run);
     expect(text).not.toContain('Invalid or unexpected token');
     expect(text).not.toContain('secretToken');
+  });
+});
+
+describe('multi-select calibration of a real Kiro round (M2)', () => {
+  it('"Which of these terms have you met?" records every picked concept', async () => {
+    const profile = expectStatus(
+      await call<{ id: string }>(server, 'POST', '/api/profiles', { name: 'Multi learner' }),
+      201,
+    ).id;
+    try {
+      let rounds = 0;
+      claude.behaveStory((req) =>
+        Promise.resolve(
+          req.purpose === 'story-calibration' && rounds++ === 0
+            ? {
+                output: kiroSample('calibration-multi-tcp.json'),
+                rawText: '',
+                usage: {},
+                warnings: [],
+              }
+            : storyAnswer(req, 1, 'claude'),
+        ),
+      );
+      const created = expectStatus(
+        await storyCall<StoryView>(
+          server,
+          'POST',
+          '/api/stories',
+          {
+            kind: 'general',
+            question: 'How does TCP congestion control work?',
+            provider: 'claude',
+            calibrate: true,
+          },
+          profile,
+        ),
+        201,
+      );
+      const s = await waitForStory(
+        server,
+        created.id,
+        (v) => v.calibration.rounds[0]?.run.status === 'done',
+        profile,
+      );
+      const round = s.calibration.rounds[0]!;
+      const multi = round.questions[2]!;
+      expect(multi.kind).toBe('multi');
+      const ids = [
+        'Congestion window (cwnd)',
+        'AIMD (additive increase, multiplicative decrease)',
+        'CUBIC or BBR',
+      ].map((label) => multi.options.find((o) => o.label === label)!.id);
+      expectStatus(
+        await storyCall(
+          server,
+          'POST',
+          url(s, '/calibration'),
+          {
+            roundId: round.id,
+            answers: round.questions.map((q) =>
+              q.id === multi.id
+                ? { questionId: q.id, optionIds: ids, skipped: false }
+                : { questionId: q.id, optionIds: [], skipped: true },
+            ),
+          },
+          profile,
+        ),
+        200,
+      );
+      const knowledge = await waitFor(async () => {
+        const k = expectStatus(
+          await storyCall<{ entries: { key: string; level: string }[] }>(
+            server,
+            'GET',
+            '/api/knowledge',
+            undefined,
+            profile,
+          ),
+          200,
+        );
+        return k.entries.length >= 3 ? k : undefined;
+      });
+      expect(knowledge.entries.map((e) => `${e.key}:${e.level}`).sort()).toEqual([
+        'aimd:idea',
+        'cubic-bbr:idea',
+        'cwnd:idea',
+      ]);
+    } finally {
+      expectStatus(await call(server, 'DELETE', `/api/profiles/${profile}`), 200);
+    }
   });
 });

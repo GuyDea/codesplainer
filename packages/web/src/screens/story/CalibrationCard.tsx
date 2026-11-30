@@ -16,6 +16,7 @@ import {
   type CalibrationAnswer,
   type CalibrationQuestion,
   type CalibrationRound,
+  isNoneOption,
 } from '@codesplainer/shared';
 import { cn } from '../../lib/cn';
 import { useHotkeys } from '../../lib/hotkeys';
@@ -94,10 +95,13 @@ export function CalibrationCard({
       return;
     }
     const selected = draft?.optionIds ?? [];
+    // "None of these" excludes the other options, and the other way round.
+    const noneIds = question.options.filter(isNoneOption).map((o) => o.id);
+    const exclusive = noneIds.includes(option.id);
     update(question.id, {
       optionIds: selected.includes(option.id)
         ? selected.filter((x) => x !== option.id)
-        : [...selected, option.id],
+        : [...selected.filter((x) => (exclusive ? false : !noneIds.includes(x))), option.id],
       other: draft?.other,
       skipped: false,
     });

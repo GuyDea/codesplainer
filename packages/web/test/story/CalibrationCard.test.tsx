@@ -1,7 +1,12 @@
 /** AC 50: the warm-up card's keys and controls. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalibrationRound, StoryChangeSet } from '@codesplainer/shared';
+import {
+  normalizeCalibrationAnswer,
+  type CalibrationRound,
+  type StoryChangeSet,
+} from '@codesplainer/shared';
+import tcpSample from '../../../shared/test/fixtures/kiro-3.7.1/calibration-multi-tcp.json';
 import { api } from '../../src/lib/api';
 import { getState, setState } from '../../src/store';
 import { initialDataState } from '../../src/store/reducers';
@@ -172,5 +177,30 @@ describe('CalibrationCard', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Skip, just explain' }));
     });
     expect(chapterSkip).toHaveBeenCalledWith('s1', 'c3');
+  });
+  it('shows the concept of a real Kiro question, and "None of these" is exclusive in multi', async () => {
+    const r = normalizeCalibrationAnswer(structuredClone(tcpSample), {
+      kind: 'general',
+      questionIdPrefix: 'r1',
+    });
+    if (!r.ok) throw new Error(r.error);
+    const real: CalibrationRound = { ...round(), questions: r.value.questions };
+    render(<CalibrationCard storyId="s1" round={real} roundNumber={1} />);
+    expect(screen.getByText(/About: TCP reliability: segments, ACKs/)).toBeTruthy();
+    key('3');
+    key('3');
+    expect(screen.getByText(/About: Congestion control vocabulary/)).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Pick all that apply' })).toBeTruthy();
+    key('1');
+    key('3');
+    expect(option('Congestion window').getAttribute('aria-pressed')).toBe('true');
+    expect(option('AIMD').getAttribute('aria-pressed')).toBe('true');
+    key('5');
+    expect(option('None of these').getAttribute('aria-pressed')).toBe('true');
+    expect(option('Congestion window').getAttribute('aria-pressed')).toBe('false');
+    expect(option('AIMD').getAttribute('aria-pressed')).toBe('false');
+    key('2');
+    expect(option('Slow start').getAttribute('aria-pressed')).toBe('true');
+    expect(option('None of these').getAttribute('aria-pressed')).toBe('false');
   });
 });

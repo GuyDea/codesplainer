@@ -757,7 +757,9 @@ export function typedFeedback(
   let sentence = think;
   if (question.kind === 'choice' && key.kind === 'choice' && answer.kind === 'choice') {
     const why = key.whyWrong[answer.optionId];
-    sentence = why && !(hideConcept && namesAny(why, secretLabels)) ? why : think;
+    // With two options (true/false), why one is wrong names the other: neutral while attempts are left.
+    const binary = question.options.length === 2 && !closing;
+    sentence = why && !binary && !(hideConcept && namesAny(why, secretLabels)) ? why : think;
   } else if (question.kind === 'multi' && key.kind === 'multi' && answer.kind === 'multi') {
     const k = answer.optionIds.filter((x) => key.correct.includes(x)).length;
     sentence = `${k} of ${answer.optionIds.length} selections are right.`;

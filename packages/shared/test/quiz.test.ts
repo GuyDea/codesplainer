@@ -437,6 +437,8 @@ describe('typedFeedback (R#8)', () => {
             correct: false,
             whyWrong: 'Zod schemas validate, the database stores.',
           },
+          // A third option: two-option questions never show whyWrong while attempts are left.
+          { id: 'c', label: 'cache', correct: false },
         ],
       }),
     ]);
@@ -735,5 +737,50 @@ describe('diagram-click questions hide box details and refs (M4)', () => {
     stored.revealed = revealOf(key);
     const closed = quizView(z, chapter).questions[0]!;
     expect(JSON.stringify(closed)).toContain('Reads the run choices');
+  });
+});
+
+describe('two-option questions keep whyWrong while attempts are left (L4)', () => {
+  it('the true/false question of the real Kiro quiz gets the neutral sentence', () => {
+    const r = normalizeQuizAnswer(
+      kiroSample<{ questions: Record<string, unknown>[] }>('quiz-code-de.json'),
+      { kind: 'code' },
+    );
+    if (!r.ok) throw new Error(r.error);
+    const q = r.value.questions.find((x) => x.kind === 'choice' && x.options.length === 2)!;
+    const key = r.value.keys[q.id]!;
+    if (q.kind !== 'choice' || key.kind !== 'choice') throw new Error('kind');
+    const wrong = q.options.find((o) => o.id !== key.correct)!;
+    const answer = { kind: 'choice' as const, optionId: wrong.id };
+    expect(key.whyWrong[wrong.id]).toBe('Synthetic reason.');
+    const open = typedFeedback(q, key, answer, 'incorrect', false, false);
+    expect(JSON.stringify(open)).not.toContain('Synthetic reason.');
+    expect(open[0]).toMatchObject({ markdown: `Not quite. Think about ${q.concept.label}.` });
+    // The closing attempt reveals the answer anyway.
+    const last = typedFeedback(q, key, answer, 'incorrect', true, false);
+    expect(JSON.stringify(last)).toContain('Synthetic reason.');
+  });
+
+  it('three or more options still explain why the pick is wrong', () => {
+    const z = quiz([
+      {
+        kind: 'choice',
+        concept: 'Stores',
+        whyHard: 'Lookalikes.',
+        prompt: 'Which one?',
+        options: [
+          { label: 'A', correct: true },
+          { label: 'B', correct: false, whyWrong: 'B only caches.' },
+          { label: 'C', correct: false, whyWrong: 'C only logs.' },
+        ],
+        explanation: 'Because.',
+      },
+    ]);
+    const q = z.questions[0]!;
+    const key = z.keys[q.id]!;
+    if (q.kind !== 'choice' || key.kind !== 'choice') throw new Error('kind');
+    const b = q.options.find((o) => o.label === 'B')!;
+    const fb = typedFeedback(q, key, { kind: 'choice', optionId: b.id }, 'incorrect', false, false);
+    expect(fb[0]).toMatchObject({ markdown: 'B only caches.' });
   });
 });

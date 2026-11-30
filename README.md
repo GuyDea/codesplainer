@@ -37,7 +37,8 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type, quizzes with every question kind and a graded open answer, and a general story for any question (for example "How does a jet engine work?").
 - **Story mode.** Ask "explain this to me step by step" and get a story:
   - an outline of 3–10 chapters, each with a goal and why it matters, shown as a progress rail;
-  - chapters mix text, diagrams, live excerpts of your code, illustrative snippets, small HTML visualisations and interactive playgrounds;
+  - chapters mix text (with tables), diagrams, live excerpts of your code, illustrative snippets, small HTML visualisations and interactive playgrounds; a playground whose script fails shows the error below it;
+  - the agent answers in the language you asked for ("explain it in Czech"), else in Settings → Answer language, else in the language of your latest question or answer;
   - visualisations and playgrounds run in a sandboxed frame (see [Security model](#security-model)), with **Show source**, **Stop** and **Reload** outside the frame;
   - chapters are written when you get to them (the next one is prepared in the background); mark one as understood to move on, or ask questions about it, and the answers stay with the chapter;
   - **Explain differently** and **Explain more simply** rewrite a chapter; stories export as `*.codesplainer-story.json` and are part of workspace bundles.

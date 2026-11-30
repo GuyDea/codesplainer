@@ -69,6 +69,42 @@ function block(b: MdBlock, i: number): ReactNode {
           {inlines(b.children)}
         </blockquote>
       );
+    case 'table':
+      return (
+        <div key={i} className="my-2 overflow-x-auto">
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead>
+              <tr>
+                {b.head.map((cell, j) => (
+                  <th
+                    key={j}
+                    scope="col"
+                    style={b.align[j] ? { textAlign: b.align[j] } : undefined}
+                    className="border-b border-border-strong px-2 py-1 font-semibold text-fg"
+                  >
+                    {inlines(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {b.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, j) => (
+                    <td
+                      key={j}
+                      style={b.align[j] ? { textAlign: b.align[j] } : undefined}
+                      className="border-b border-border px-2 py-1 align-top"
+                    >
+                      {inlines(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
     case 'code':
       return (
         <pre

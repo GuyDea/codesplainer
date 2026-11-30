@@ -1,7 +1,7 @@
 /**
  * A small markdown subset for agent prose, parsed into an AST that is rendered as React elements
- * (never as HTML): headings (shown as h3/h4), paragraphs, lists, quotes, fenced code, and inline
- * strong, em, code and links. Raw HTML stays literal text; images become "alt (url)" text; only
+ * (never as HTML): headings (shown as h3/h4), paragraphs, lists, quotes, fenced code, GFM tables
+ * (≤ 8 columns, ≤ 40 rows), and inline strong, em, code and links. Raw HTML stays literal text; images become "alt (url)" text; only
  * http(s) links are links.
  */
 
@@ -17,7 +17,13 @@ export type MdBlock =
   | { type: 'paragraph'; children: Inline[] }
   | { type: 'list'; ordered: boolean; items: Inline[][] }
   | { type: 'quote'; children: Inline[] }
-  | { type: 'code'; text: string };
+  | { type: 'code'; text: string }
+  | { type: 'table'; align: TableAlign[]; head: Inline[][]; rows: Inline[][][] };
+
+export type TableAlign = 'left' | 'center' | 'right' | null;
+
+export const TABLE_MAX_COLUMNS = 8;
+export const TABLE_MAX_ROWS = 40;
 
 const SAFE_LINK = /^https?:\/\//i;
 
@@ -87,6 +93,52 @@ export function parseInline(src: string, depth = 0): Inline[] {
   return out;
 }
 
+/**
+ * The cells of a table row: split on `|` outside code spans; `\|` is a literal pipe; a leading
+ * and a trailing pipe are optional.
+ */
+export function splitRow(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let inCode = false;
+  const text = line.trim();
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] as string;
+    if (c === '\\' && text[i + 1] === '|') {
+      cell += '|';
+      i++;
+    } else if (c === '`') {
+      inCode = !inCode;
+      cell += c;
+    } else if (c === '|' && !inCode) {
+      cells.push(cell);
+      cell = '';
+    } else cell += c;
+  }
+  cells.push(cell);
+  if (text.startsWith('|')) cells.shift();
+  if (text.endsWith('|') && !text.endsWith('\\|') && cells.length) cells.pop();
+  return cells.map((c) => c.trim());
+}
+
+const DELIMITER_CELL = /^:?-+:?$/;
+
+/** The alignments of a delimiter row (`|---|:---:|`), or null when it isn't one. */
+function delimiterRow(line: string, columns: number): TableAlign[] | null {
+  if (!line.includes('-')) return null;
+  const cells = splitRow(line);
+  if (cells.length !== columns || !cells.every((c) => DELIMITER_CELL.test(c))) return null;
+  return cells.map((c) =>
+    c.startsWith(':') && c.endsWith(':')
+      ? 'center'
+      : c.endsWith(':')
+        ? 'right'
+        : c.startsWith(':')
+          ? 'left'
+          : null,
+  );
+}
+
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
@@ -150,6 +202,26 @@ export function parseMarkdown(markdown: string): MdBlock[] {
       blocks.push({ type: 'list', ordered, items });
       i = j - 1;
       continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length) {
+      const header = splitRow(line);
+      const align = header.length > 1 ? delimiterRow(lines[i + 1] as string, header.length) : null;
+      if (align) {
+        flush();
+        const width = Math.min(header.length, TABLE_MAX_COLUMNS);
+        const fit = (cells: string[]) =>
+          Array.from({ length: width }, (_, k) => parseInline(cells[k] ?? ''));
+        const rows: Inline[][][] = [];
+        let j = i + 2;
+        for (; j < lines.length; j++) {
+          const row = lines[j] as string;
+          if (!row.trim() || !row.includes('|')) break;
+          if (rows.length < TABLE_MAX_ROWS) rows.push(fit(splitRow(row)));
+        }
+        blocks.push({ type: 'table', align: align.slice(0, width), head: fit(header), rows });
+        i = j - 1;
+        continue;
+      }
     }
     const quote = QUOTE.exec(line);
     if (quote) {

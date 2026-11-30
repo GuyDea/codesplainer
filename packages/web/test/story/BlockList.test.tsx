@@ -68,3 +68,33 @@ describe('BlockList keys', () => {
     expect(document.body.textContent).not.toContain('fromA');
   });
 });
+
+describe('prose tables', () => {
+  it('render as a table with column headers, cells as text', () => {
+    const blocks: Block[] = [
+      {
+        type: 'prose',
+        id: 'b1',
+        markdown: '| Scope | Origin |\n|---|:---:|\n| new | `question` |\n| <b>x</b> | y |',
+      },
+    ];
+    render(
+      <BlockList
+        blocks={blocks}
+        scope={{ kind: 'chapter', chapterId: 'c1', version: 1 }}
+        workspaceId={null}
+        readFile={readFile}
+      />,
+    );
+    const table = screen.getByRole('table');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Scope',
+      'Origin',
+    ]);
+    expect(screen.getAllByRole('columnheader')[0]!.getAttribute('scope')).toBe('col');
+    expect(table.querySelector('code')?.textContent).toBe('question');
+    expect(table.querySelector('b')).toBeNull();
+    expect(table.textContent).toContain('<b>x</b>');
+    expect(table.parentElement?.className).toContain('overflow-x-auto');
+  });
+});

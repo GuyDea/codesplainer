@@ -16,7 +16,7 @@ import {
 import { runAcpGeneration } from '../acp/runner';
 import { AcpClient, acpModels } from '../acp/client';
 import type { ProviderContext, ProviderFactory } from '../context';
-import { binaryKey, locateBinary, type BinarySpec } from '../detect';
+import { binaryKey, locateBinary, runProbe, type BinarySpec } from '../detect';
 import { SYSTEM_PROMPT } from '../prompt';
 import {
   AgentError,
@@ -41,6 +41,7 @@ export const KIRO_STORY_AGENT_NAME = 'codesplainer-story';
 const KIRO_TOOLS = ['read', 'grep', 'glob'];
 const MODELS_TTL_MS = 60 * 60 * 1000;
 const MODELS_PROBE_TIMEOUT_MS = 20_000;
+const HELP_TIMEOUT_MS = 5_000;
 
 const SPEC: BinarySpec = {
   names: ['kiro-cli'],
@@ -81,6 +82,8 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
   const agentDir = join(kiroHome, '.kiro', 'agents');
   const modelsFile = join(ctx.dataDir, 'cache', 'kiro-models.json');
   const modelCache = new TtlCache<ModelsProbe>(MODELS_TTL_MS);
+  const engineCache = new TtlCache<string[]>(MODELS_TTL_MS);
+  let engineLogged = false;
   let writes: Promise<unknown> = Promise.resolve();
 
   /** Write (or refresh) an agent config when its content changed. Serialized, atomic via rename. */
@@ -107,14 +110,39 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
       tracker: ctx.tracker,
     });
 
+  /**
+   * `--agent-engine v2` when this kiro-cli has engines (3.x): `--agent` and `--model` are v2-only
+   * and would pick v2 silently, so the choice is made visible. Older CLIs get nothing.
+   */
+  function engineArgs(command: string): Promise<string[]> {
+    return binaryKey(command).then((key) =>
+      engineCache.get(key, async () => {
+        const help = await runProbe(command, ['acp', '--help'], {
+          timeoutMs: HELP_TIMEOUT_MS,
+          tracker: ctx.tracker,
+          env: childEnv(),
+        });
+        if (!/--agent-engine\b/.test(help.output)) return [];
+        if (!engineLogged) {
+          engineLogged = true;
+          ctx.log?.info(
+            'Kiro CLI: using --agent-engine v2 (the managed read-only agent configs need the v2 engine).',
+          );
+        }
+        return ['--agent-engine', 'v2'];
+      }),
+    );
+  }
+
   /** initialize + session/new in a scratch dir, then kill: lists models without using credits. */
   async function probeModels(command: string): Promise<ModelsProbe> {
     await ensureAgent(KIRO_AGENT_NAME, SYSTEM_PROMPT);
+    const engine = await engineArgs(command);
     const scratch = join(ctx.dataDir, 'scratch');
     await mkdir(scratch, { recursive: true });
     const client = new AcpClient({
       command,
-      args: ['acp', '--agent', KIRO_AGENT_NAME],
+      args: ['acp', ...engine, '--agent', KIRO_AGENT_NAME],
       cwd: kiroHome,
       env: childEnv(),
       tracker: ctx.tracker,
@@ -226,12 +254,14 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
     const agent = req.prompt.agent === 'story' ? KIRO_STORY_AGENT_NAME : KIRO_AGENT_NAME;
     await ensureAgent(agent, req.prompt.system);
     const model = req.model && req.model !== 'default' ? req.model : undefined;
+    const engine = await engineArgs(loc.binary.path);
     return runAcpGeneration({
       req,
       label: PROVIDER_LABELS.kiro,
       command: loc.binary.path,
       args: [
         'acp',
+        ...engine,
         '--agent',
         agent,
         ...(model ? ['--model', model] : []),

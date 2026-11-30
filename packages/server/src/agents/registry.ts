@@ -111,6 +111,7 @@ export function createProviderRegistry(deps: RegistryDeps): ProviderRegistry {
     dataDir: deps.dataDir,
     tracker: new ProcessTracker(),
     homeDir: deps.homeDir ?? homedir(),
+    ...(deps.log ? { log: deps.log } : {}),
   };
   // Providers are wrapped so run() only ever rejects with an AgentError (fs errors included).
   const providers = new Map<ProviderId, AgentProvider>(

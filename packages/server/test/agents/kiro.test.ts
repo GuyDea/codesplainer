@@ -78,3 +78,55 @@ describe('kiro agent selection', () => {
     expect(start?.args).toEqual(['acp', '--agent', KIRO_STORY_AGENT_NAME]);
   });
 });
+
+describe('kiro agent engine (3.x)', () => {
+  const run = async (engines: boolean) => {
+    if (engines) process.env.FAKE_ACP_ENGINES = '1';
+    const logged: string[] = [];
+    const provider = createKiroProvider({
+      dataDir,
+      tracker: new ProcessTracker(),
+      homeDir: join(dir, 'home'),
+      log: { info: (m) => void logged.push(m), warn: () => undefined, error: () => undefined },
+    });
+    try {
+      const settings = makeSettings((s) => (s.providers.kiro.command = fakes.acp));
+      const task = makeTask({
+        folders: [{ alias: 'proj', path: project }],
+        graph: makeEntry({ type: 'question' }, 'How?', { provider: 'kiro' }),
+        settings,
+      });
+      await provider.run(makeRequest(task, { model: 'm-fast' }));
+      await provider.run(makeRequest(task));
+      const record = await readRecord(fakes.record);
+      return {
+        starts: record.filter((r) => r.event === 'start').map((r) => r.args),
+        helps: record.filter((r) => r.event === 'help').length,
+        logged,
+      };
+    } finally {
+      delete process.env.FAKE_ACP_ENGINES;
+    }
+  };
+
+  it('passes --agent-engine v2 before --agent when acp --help lists it (checked once)', async () => {
+    const r = await run(true);
+    expect(r.starts).toEqual([
+      ['acp', '--agent-engine', 'v2', '--agent', KIRO_AGENT_NAME, '--model', 'm-fast'],
+      ['acp', '--agent-engine', 'v2', '--agent', KIRO_AGENT_NAME],
+    ]);
+    expect(r.helps).toBe(1);
+    expect(r.logged).toEqual([
+      'Kiro CLI: using --agent-engine v2 (the managed read-only agent configs need the v2 engine).',
+    ]);
+  });
+
+  it('leaves the arguments of an older CLI unchanged', async () => {
+    const r = await run(false);
+    expect(r.starts).toEqual([
+      ['acp', '--agent', KIRO_AGENT_NAME, '--model', 'm-fast'],
+      ['acp', '--agent', KIRO_AGENT_NAME],
+    ]);
+    expect(r.logged).toEqual([]);
+  });
+});

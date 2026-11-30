@@ -1,4 +1,5 @@
 /** Internal wiring shared by the registry and the provider modules. */
+import type { Logger } from '../log';
 import type { ProcessTracker } from './process';
 import type { AgentProvider } from './types';
 
@@ -9,6 +10,7 @@ export interface ProviderContext {
   tracker: ProcessTracker;
   /** Home directory used to discover CLIs (overridable for tests). */
   homeDir: string;
+  log?: Logger;
 }
 
 /** A provider module exports one factory; the registry lists them in PROVIDER_IDS order. */

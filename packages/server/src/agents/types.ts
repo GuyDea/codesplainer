@@ -3,6 +3,7 @@
  * Providers turn a GenerationTask + prompt into a raw diagram answer; the generation service
  * normalizes it (normalizeGraphSpec), validates code refs and stores it.
  */
+import type { Logger } from '../log';
 import type {
   ActivityKind,
   AgentSession,
@@ -141,6 +142,8 @@ export interface RegistryDeps {
   dataDir: string;
   /** Home directory used to discover CLIs (default: os.homedir()). Mainly for tests. */
   homeDir?: string;
+  /** Server log (providers log one-off notes). */
+  log?: Logger;
 }
 
 export type AgentErrorCode =

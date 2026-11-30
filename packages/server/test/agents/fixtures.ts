@@ -2,7 +2,7 @@
  * Fake agent CLIs, written at test time as executable node scripts. Behaviour is controlled by
  * environment variables (inherited from process.env): FAKE_RECORD (JSONL file receiving every
  * invocation), FAKE_MODE (ok | invalid-then-ok | auth | crash | hang | missing-session | prose),
- * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_ANSWER_FILE (acp: answer text), FAKE_FAST=off (claude:
+ * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_ANSWER_FILE (acp: answer text), FAKE_ACP_ENGINES (acp --help lists --agent-engine), FAKE_KIRO_VERSION, FAKE_FAST=off (claude:
  * fast mode requested but unavailable for the account).
  */
 import { chmod, readFile, writeFile } from 'node:fs/promises';
@@ -180,7 +180,8 @@ readStdin((stdin) => {
 const ACP = `#!/usr/bin/env node
 const BIN = process.env.FAKE_ACP_BIN || 'acp';
 ${COMMON}
-if (args[0] === '--version') { record({ args }); console.log('kiro-cli 9.9.9'); process.exit(0); }
+if (args[0] === '--version') { record({ args }); console.log(process.env.FAKE_KIRO_VERSION || 'kiro-cli 9.9.9'); process.exit(0); }
+if (args.includes('--help')) { record({ event: 'help', args }); console.log('Usage: kiro-cli acp [OPTIONS]\\n      --agent <AGENT>' + (process.env.FAKE_ACP_ENGINES ? '\\n      --agent-engine <ENGINE>' : '')); process.exit(0); }
 record({ event: 'start', args, cwd: process.cwd() });
 const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });

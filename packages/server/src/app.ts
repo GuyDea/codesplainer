@@ -70,7 +70,7 @@ export async function createApp(
     ProfileStore.open(config.dataDir, log, { debounceMs: overrides.saveDebounceMs }),
   ]);
   const runs = new RunStore(join(config.dataDir, 'runs'));
-  const registry = overrides.registry ?? createProviderRegistry({ dataDir: config.dataDir });
+  const registry = overrides.registry ?? createProviderRegistry({ dataDir: config.dataDir, log });
   const bus = new EventBus();
   const hub = new SseHub();
   const overview = new OverviewCache(undefined, overrides.scanOptions);

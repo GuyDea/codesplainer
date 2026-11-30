@@ -16,6 +16,7 @@ import {
   normalizeGradeAnswer,
   normalizeOutline,
   normalizeQuizAnswer,
+  QUIZ_ERRORS,
   conceptKey,
   revealOf,
   truncate,
@@ -49,6 +50,7 @@ import {
   OUTLINE_OUTPUT_SCHEMA,
   QUIZ_OUTPUT_SCHEMA,
 } from '../agents/story-schema';
+import { findPlaceholder } from '../agents/story-examples';
 import { newId } from '../ids';
 import { storyEvidence, type InferenceInput } from '../knowledge/service';
 import { nowIso } from '../time';
@@ -64,7 +66,7 @@ import {
   revealIfCapped,
   touchQuiz,
 } from './quizzes';
-import { otherAnswersFor, type OtherAnswer, type StoryTarget } from './task';
+import { otherAnswersFor, type OtherAnswer, type StoryTarget, type StoryTask } from './task';
 import { verifyBlocks } from './verify';
 
 type RunDefaults = Pick<StoryRun, 'provider' | 'model' | 'detail' | 'effort' | 'fast'>;
@@ -260,6 +262,12 @@ export interface Handler<T, V> {
   target(story: Story, where: RunLocation): StoryTarget;
   context(story: Story, target: StoryTarget, learner: LearnerContext): StoryNormalizeContext;
   normalize(raw: unknown, ctx: StoryNormalizeContext): NormalizeStoryResult<T>;
+  /**
+   * A repair-worthy defect of a normalised answer (checked inside the provider's validate, so the
+   * single repair round fixes it), or undefined. Not a failure once the provider returned. Quiz and
+   * grading errors are fixed sentences: they reach run warnings.
+   */
+  lint?(value: T, task: StoryTask): string | undefined;
   verify(value: T, workspace: Workspace | null): Promise<{ value: V; warnings: string[] }>;
   /** Apply a verified answer (the run is already marked done). Returns extra run warnings. */
   apply(
@@ -272,6 +280,12 @@ export interface Handler<T, V> {
 }
 
 const ctxOf = (story: Story): StoryNormalizeContext => ({ kind: story.kind, detail: story.detail });
+
+/** Repair error of an answer that still contains example placeholders (# Answer shape). */
+export const PLACEHOLDER_ERROR = 'Replace the <…> placeholders with real content.';
+
+const placeholderLint = (value: unknown): string | undefined =>
+  findPlaceholder(value) === undefined ? undefined : PLACEHOLDER_ERROR;
 
 const calibration: Handler<CalibrationDraft, CalibrationDraft> = {
   name: 'calibration',
@@ -296,6 +310,7 @@ const calibration: Handler<CalibrationDraft, CalibrationDraft> = {
     };
   },
   normalize: normalizeCalibrationAnswer,
+  lint: placeholderLint,
   verify: async (value) => ({ value, warnings: [] }),
   apply(tx, story, where, value, runner) {
     if (where.kind !== 'round') return;
@@ -321,6 +336,7 @@ const outline: Handler<OutlineDraft, OutlineDraft> = {
   target: () => ({ purpose: 'story-outline' }),
   context: ctxOf,
   normalize: normalizeOutline,
+  lint: placeholderLint,
   verify: async (value) => ({ value, warnings: [] }),
   apply(tx, story, _where, value, runner) {
     const discarded = story.chapters;
@@ -417,6 +433,7 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
     questionIdPrefix: chapterRoundPrefix(story),
   }),
   normalize: normalizeChapterAnswer,
+  lint: placeholderLint,
   async verify(value, workspace) {
     if (value.status !== 'content') return { value: { draft: value }, warnings: [] };
     const { blocks, warnings } = await verifyBlocks(value.content.blocks, workspace);
@@ -505,6 +522,7 @@ const followUp: Handler<BlocksAnswerDraft, Block[]> = {
   }),
   context: ctxOf,
   normalize: normalizeFollowUpAnswer,
+  lint: placeholderLint,
   verify: verifyAnswer,
   apply(tx, story, where, blocks) {
     if (where.kind !== 'followUp') return;
@@ -525,6 +543,7 @@ const catchUp: Handler<BlocksAnswerDraft, Block[]> = {
   }),
   context: ctxOf,
   normalize: normalizeCatchUpAnswer,
+  lint: placeholderLint,
   verify: verifyAnswer,
   apply(tx, story, where, blocks) {
     if (where.kind !== 'catchUp') return;
@@ -597,6 +616,12 @@ const quiz: Handler<QuizDraft, QuizDraft> = {
     };
   },
   normalize: normalizeQuizAnswer,
+  lint(value) {
+    const i = value.questions.findIndex(
+      (q) => findPlaceholder(q) !== undefined || findPlaceholder(value.keys[q.id]) !== undefined,
+    );
+    return i < 0 ? undefined : `Question ${i + 1}: ${QUIZ_ERRORS.reasons.placeholder}.`;
+  },
   verify: verifyQuiz,
   apply(tx, story, where, value) {
     const found = quizOf(story, where);
@@ -624,6 +649,7 @@ const grade: Handler<GradeDraft, { draft: GradeDraft; blocks: Block[] }> = {
       : { purpose: 'story-grade', chapterId: '', quizId: '', questionId: '', attemptId: '' },
   context: ctxOf,
   normalize: normalizeGradeAnswer,
+  lint: placeholderLint,
   async verify(value, workspace) {
     const { blocks } = await verifyBlocks(value.blocks, workspace);
     return { value: { draft: value, blocks }, warnings: [] };

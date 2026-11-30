@@ -1,6 +1,16 @@
 /** Story output schemas must be accepted by every strict structured-output mode. */
 import { describe, expect, it } from 'vitest';
 import {
+  normalizeCalibrationAnswer,
+  normalizeCatchUpAnswer,
+  normalizeChapterAnswer,
+  normalizeFollowUpAnswer,
+  normalizeGradeAnswer,
+  normalizeOutline,
+  normalizeQuizAnswer,
+} from '@codesplainer/shared';
+import { findPlaceholder, STORY_EXAMPLES } from '../src/agents/story-examples';
+import {
   CALIBRATION_OUTPUT_SCHEMA,
   CATCHUP_OUTPUT_SCHEMA,
   CHAPTER_OUTPUT_SCHEMA,
@@ -49,4 +59,68 @@ describe('story output schemas', () => {
     expect(problems).toEqual([]);
     expect(depth).toBeLessThanOrEqual(10);
   });
+});
+
+/** Every object level of `value` has exactly the schema's required keys; enums hold. */
+function matches(schema: Node, value: unknown, problems: string[], path = '$'): void {
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (value === null) {
+    if (!types.includes('null')) problems.push(`${path}: null not allowed`);
+    return;
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value))
+    problems.push(`${path}: ${String(value)} not in enum`);
+  if (types.includes('object')) {
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      problems.push(`${path}: not an object`);
+      return;
+    }
+    const required = ((schema.required ?? []) as string[]).slice().sort();
+    const keys = Object.keys(value).sort();
+    if (required.join() !== keys.join()) problems.push(`${path}: keys ${keys} ≠ ${required}`);
+    const props = (schema.properties ?? {}) as Record<string, Node>;
+    for (const [k, v] of Object.entries(value as Record<string, unknown>))
+      if (props[k]) matches(props[k], v, problems, `${path}.${k}`);
+    return;
+  }
+  if (types.includes('array')) {
+    if (!Array.isArray(value)) problems.push(`${path}: not an array`);
+    else if (value.length && schema.items)
+      matches(schema.items as Node, value[0], problems, `${path}[0]`);
+    return;
+  }
+  const t = typeof value;
+  const ok = types.some(
+    (x) =>
+      x === t || (x === 'integer' && Number.isInteger(value)) || (x === 'number' && t === 'number'),
+  );
+  if (!ok) problems.push(`${path}: ${t} is not ${types.join('|')}`);
+}
+
+describe('# Answer shape examples', () => {
+  const ctx = { kind: 'code' as const, detail: 'balanced' as const };
+  it.each([
+    ['story-calibration', CALIBRATION_OUTPUT_SCHEMA, normalizeCalibrationAnswer],
+    ['story-outline', OUTLINE_OUTPUT_SCHEMA, normalizeOutline],
+    ['story-chapter', CHAPTER_OUTPUT_SCHEMA, normalizeChapterAnswer],
+    ['story-followup', FOLLOWUP_OUTPUT_SCHEMA, normalizeFollowUpAnswer],
+    ['story-catchup', CATCHUP_OUTPUT_SCHEMA, normalizeCatchUpAnswer],
+    ['story-quiz', QUIZ_OUTPUT_SCHEMA, normalizeQuizAnswer],
+    ['story-grade', GRADE_OUTPUT_SCHEMA, normalizeGradeAnswer],
+  ] as const)(
+    '%s has every schema key, valid enums, and normalises',
+    (purpose, schema, normalize) => {
+      const example = STORY_EXAMPLES[purpose];
+      const problems: string[] = [];
+      matches(schema, example, problems);
+      expect(problems).toEqual([]);
+      const r = (normalize as (raw: unknown, c: typeof ctx) => { ok: boolean })(
+        structuredClone(example),
+        ctx,
+      );
+      expect(r.ok).toBe(true);
+      // Its learner-facing strings are placeholders, so the lint catches a copied example.
+      expect(findPlaceholder(example)).toBeDefined();
+    },
+  );
 });

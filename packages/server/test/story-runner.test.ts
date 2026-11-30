@@ -4,6 +4,8 @@ import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared'
 import { AgentError, type AgentRunResult } from '../src/agents/types';
 import { StoryRunError } from '../src/stories/errors';
 import { maskRunError, maskWarning } from '../src/stories/runner';
+import { PLACEHOLDER_ERROR } from '../src/stories/apply';
+import { STORY_EXAMPLES } from '../src/agents/story-examples';
 import {
   call,
   createStory,
@@ -17,7 +19,9 @@ import {
   startServer,
   storyAnswer,
   storyCall,
+  storyOutput,
   waitForStory,
+  withRepair,
   type TestServer,
 } from './support';
 
@@ -442,5 +446,78 @@ describe('masking of quiz and grading runs (R4#1, R5#1)', () => {
       {},
     );
     expect(retry.status).toBe(409);
+  });
+});
+
+describe('lint: placeholders left from # Answer shape', () => {
+  it('an outline copying the example gets one repair round; the fixed answer is applied', async () => {
+    const errors: string[] = [];
+    const repair = withRepair(
+      () => structuredClone(STORY_EXAMPLES['story-outline']),
+      (req) => storyOutput(req, 1),
+      errors,
+    );
+    claude.behaveStory((req) =>
+      req.purpose === 'story-outline'
+        ? repair(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.outline.run?.status === 'done' && v.chapters.length > 0,
+    );
+    expect(errors).toEqual([PLACEHOLDER_ERROR]);
+    expect(s.chapters.map((c) => c.title)).toEqual([
+      'First chapter',
+      'Second chapter',
+      'Third chapter',
+    ]);
+    expect(s.outline.run?.warnings).toContain(
+      `First answer was invalid (${PLACEHOLDER_ERROR}); asked for a fix.`,
+    );
+  });
+
+  it('a quiz copying the example gets the fixed reason; the stored warning is masked', async () => {
+    const errors: string[] = [];
+    const valid = {
+      questions: [
+        {
+          kind: 'choice',
+          concept: { key: 'x', label: 'X' },
+          whyHard: 'Tricky.',
+          prompt: 'Pick one.',
+          options: [
+            { label: 'yes', correct: true },
+            { label: 'no', correct: false },
+          ],
+          explanation: 'Because.',
+        },
+      ],
+    };
+    const repair = withRepair(
+      () => structuredClone(STORY_EXAMPLES['story-quiz']),
+      () => valid,
+      errors,
+    );
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz' ? repair(req) : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const ch = s.chapters[0]!;
+    expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {}), 200);
+    const done = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]?.quizzes[0]?.run.status === 'done',
+    );
+    expect(errors).toEqual(['Question 1: it still contains a placeholder.']);
+    const quiz = done.chapters[0]!.quizzes[0]!;
+    expect(quiz.run.warnings).toEqual(['First answer was invalid; asked for a fix.']);
+    expect(quiz.questions[0]?.prompt).toBe('Pick one.');
   });
 });

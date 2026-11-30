@@ -743,7 +743,9 @@ export class StoryRunner {
         onActivity,
         validate: (output) => {
           const r = handler.normalize(output, ctx);
-          return r.ok ? { ok: true } : { ok: false, error: r.error };
+          if (!r.ok) return { ok: false, error: r.error };
+          const problem = handler.lint?.(r.value, task);
+          return problem === undefined ? { ok: true } : { ok: false, error: problem };
         },
       });
       if (!current()) return;

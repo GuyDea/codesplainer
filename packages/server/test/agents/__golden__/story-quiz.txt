@@ -1,0 +1,118 @@
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+Tree (generated and ignored files omitted):
+demo/
+  src/
+    app.ts
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+Outline:
+1. The ask bar sends a request — You can follow a question from the ask bar to the POST request.   ← this chapter
+2. The server queues the job — You can say why the request returns before the diagram exists.
+
+# Chapter
+Title: The ask bar sends a request
+Goal: You can follow a question from the ask bar to the POST request.
+Why it matters: Every diagram starts here.
+Content:
+Summary: The ask bar collects text; submitAsk builds and sends the request.
+[1] prose
+## Pressing Enter
+
+The ask bar calls `onSubmit`.
+Key points:
+- The origin decides where the diagram sits.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: quiz (answer type: quiz)
+Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: what learners most often get wrong, not trivia.
+- Every question has its concept (key + label), whyHard (why this is the tricky part), the prompt, the answer key and an explanation of the answer.
+- Mix the kinds: choice, multi, order, match, diagram-click, free-text, interactive-html and truefalse (a choice between True and False). At most one interactive-html and at most one diagram-click question.
+- The concept label and whyHard must not name or describe the correct answer.
+- Each whyWrong must say why this option is wrong without naming or describing the right one.
+- A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.
+- order: list the items in the correct order. match: every right item names the left item it belongs to. The app shuffles both.
+- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box.
+- free-text: a rubric (what a correct answer must contain) and a sample answer; both stay hidden from the learner.
+- interactive-html: a small widget (same rules as playgrounds) that calls codesplainer.submit(value) with the current answer (number, string, boolean, array or object) whenever it changes. It has no submit button of its own (the app submits) and must not contain or hint at the answer. Put the expected value into check (equals/range/set), or type "agent" with a rubric.
+- Unused fields: "", [], null, an empty diagram, an illustration of type "prose" with empty fields, and check { "type": "equals", "value": "", "min": null, "max": null }.
+
+# Answer shape
+{"questions":[{"kind":"choice","concept":{"key":"tested-concept","label":"<concept label>"},"whyHard":"<why this is the tricky part>","prompt":"<the question>","illustration":{"type":"prose","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},"options":[{"id":"a","label":"<option 1>","correct":false,"whyWrong":"<why this option is wrong>"},{"id":"b","label":"<option 2>","correct":true,"whyWrong":""},{"id":"c","label":"<option 3>","correct":false,"whyWrong":"<why this option is wrong>"}],"items":[],"left":[],"right":[],"diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"correctNodeId":"","rubric":"","sample":"","html":"","title":"","instructions":"","height":null,"check":{"type":"equals","value":"","min":null,"max":null},"explanation":"<why the answer is right>"},{"kind":"free-text","concept":{"key":"tested-concept","label":"<concept label>"},"whyHard":"<why this is the tricky part>","prompt":"<the question>","illustration":{"type":"prose","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},"options":[],"items":[],"left":[],"right":[],"diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"correctNodeId":"","rubric":"<what a correct answer must contain>","sample":"<a model answer>","html":"","title":"","instructions":"","height":null,"check":{"type":"equals","value":"","min":null,"max":null},"explanation":"<why the answer is right>"}]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: 1-4 questions; prompt ≤ 600 chars, whyHard ≤ 160, option labels ≤ 120, choice 2-6 options, multi 2-8, order 2-8 items, match 2-6 pairs, explanation ≤ 800, widget html ≤ 64 KiB.
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type quiz.
+
+===== follow-up form =====
+
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+(Same workspace as before: its tree is in the earlier messages.)
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+(The outline is in the earlier messages.)
+
+# Chapter
+Title: The ask bar sends a request
+Goal: You can follow a question from the ask bar to the POST request.
+Why it matters: Every diagram starts here.
+Content:
+Summary: The ask bar collects text; submitAsk builds and sends the request.
+[1] prose
+## Pressing Enter
+
+The ask bar calls `onSubmit`.
+Key points:
+- The origin decides where the diagram sits.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: quiz (answer type: quiz)
+Write 1-3 questions (aim for 3) that test the hardest concepts of this chapter: what learners most often get wrong, not trivia.
+- Every question has its concept (key + label), whyHard (why this is the tricky part), the prompt, the answer key and an explanation of the answer.
+- Mix the kinds: choice, multi, order, match, diagram-click, free-text, interactive-html and truefalse (a choice between True and False). At most one interactive-html and at most one diagram-click question.
+- The concept label and whyHard must not name or describe the correct answer.
+- Each whyWrong must say why this option is wrong without naming or describing the right one.
+- A question's prompt, options, whyWrong and feedback must not name or describe the answer of any other question in this quiz.
+- order: list the items in the correct order. match: every right item names the left item it belongs to. The app shuffles both.
+- diagram-click: one small diagram from this chapter; no box is highlighted, the summary is "", and neither the prompt nor the diagram title names the correct box.
+- free-text: a rubric (what a correct answer must contain) and a sample answer; both stay hidden from the learner.
+- interactive-html: a small widget (same rules as playgrounds) that calls codesplainer.submit(value) with the current answer (number, string, boolean, array or object) whenever it changes. It has no submit button of its own (the app submits) and must not contain or hint at the answer. Put the expected value into check (equals/range/set), or type "agent" with a rubric.
+- Unused fields: "", [], null, an empty diagram, an illustration of type "prose" with empty fields, and check { "type": "equals", "value": "", "min": null, "max": null }.
+
+# Answer shape
+{"questions":[{"kind":"choice","concept":{"key":"tested-concept","label":"<concept label>"},"whyHard":"<why this is the tricky part>","prompt":"<the question>","illustration":{"type":"prose","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},"options":[{"id":"a","label":"<option 1>","correct":false,"whyWrong":"<why this option is wrong>"},{"id":"b","label":"<option 2>","correct":true,"whyWrong":""},{"id":"c","label":"<option 3>","correct":false,"whyWrong":"<why this option is wrong>"}],"items":[],"left":[],"right":[],"diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"correctNodeId":"","rubric":"","sample":"","html":"","title":"","instructions":"","height":null,"check":{"type":"equals","value":"","min":null,"max":null},"explanation":"<why the answer is right>"},{"kind":"free-text","concept":{"key":"tested-concept","label":"<concept label>"},"whyHard":"<why this is the tricky part>","prompt":"<the question>","illustration":{"type":"prose","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},"options":[],"items":[],"left":[],"right":[],"diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"correctNodeId":"","rubric":"<what a correct answer must contain>","sample":"<a model answer>","html":"","title":"","instructions":"","height":null,"check":{"type":"equals","value":"","min":null,"max":null},"explanation":"<why the answer is right>"}]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: 1-4 questions; prompt ≤ 600 chars, whyHard ≤ 160, option labels ≤ 120, choice 2-6 options, multi 2-8, order 2-8 items, match 2-6 pairs, explanation ≤ 800, widget html ≤ 64 KiB.
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type quiz.

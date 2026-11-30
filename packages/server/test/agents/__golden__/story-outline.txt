@@ -1,0 +1,68 @@
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+Tree (generated and ignored files omitted):
+demo/
+  src/
+    app.ts
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: outline (answer type: outline)
+Plan the story as 4-7 chapters in teaching order. Each chapter teaches one idea: a title (≤ 8 words), the goal (what the learner understands afterwards) and why it matters. Declare per chapter what it assumes and explains. Do not write the chapters yet.
+
+# Answer shape
+{"title":"<story title>","summary":"<one or two sentences>","prerequisites":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"chapters":[{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]},{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]},{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]}],"inferences":[]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: 4-7 chapters (never more than 10).
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type outline.
+
+===== follow-up form =====
+
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+(Same workspace as before: its tree is in the earlier messages.)
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: outline (answer type: outline)
+Plan the story as 4-7 chapters in teaching order. Each chapter teaches one idea: a title (≤ 8 words), the goal (what the learner understands afterwards) and why it matters. Declare per chapter what it assumes and explains. Do not write the chapters yet.
+
+# Answer shape
+{"title":"<story title>","summary":"<one or two sentences>","prerequisites":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"chapters":[{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]},{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]},{"title":"<chapter title, ≤ 8 words>","goal":"<what the learner understands afterwards>","why":"<why it matters>","assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}]}],"inferences":[]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: 4-7 chapters (never more than 10).
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type outline.

@@ -1,0 +1,90 @@
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+Tree (generated and ignored files omitted):
+demo/
+  src/
+    app.ts
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+Outline:
+1. The ask bar sends a request — You can follow a question from the ask bar to the POST request.
+2. The server queues the job — You can say why the request returns before the diagram exists.   ← this chapter
+
+# Earlier chapters
+- The ask bar sends a request — The ask bar collects text; submitAsk builds and sends the request.
+
+# Chapter
+Title: The server queues the job
+Goal: You can say why the request returns before the diagram exists.
+Why it matters: Generation takes long.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: chapter (answer type: chapter)
+Teach the goal of chapter "The server queues the job" with 1-10 blocks. Start from what the earlier chapters covered. Add 0-3 key points. Set suggestQuiz to true when the chapter has a concept worth checking.
+If, and only if, the right depth depends on a concept the profile doesn't cover, you may reply with status "questions" and up to 3 questions (same shape as calibration questions) instead of content. You can ask only once per chapter.
+
+# Answer shape
+{"status":"content","summary":"<one sentence>","keyPoints":["<key point, ≤ 20 words>"],"blocks":[{"type":"prose","markdown":"<markdown lesson text>","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},{"type":"playground","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"<playground title>","html":"<self-contained html document>","instructions":"<one line: what to try>","height":360}],"assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}],"suggestQuiz":true,"questions":[],"inferences":[]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: ≤ 10 blocks, ≤ 2 diagrams, ≤ 4 code blocks, ≤ 3 snippets, ≤ 2 visualisations/playgrounds, ≤ 5000 chars of prose in total.
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type chapter.
+
+===== follow-up form =====
+
+# Workspace
+Folders (alias: absolute path):
+- demo: /repo/demo  (working directory)
+(Same workspace as before: its tree is in the earlier messages.)
+
+# Mode
+Code-grounded story: explore the workspace read-only; use only verified paths and line numbers in code blocks and diagram refs.
+
+# Story
+Question: "How does a question become a diagram, from the ask bar to the stored entry?"
+Title: From question to diagram
+Summary: A question travels from the ask bar to a stored entry.
+(The outline is in the earlier messages.)
+
+# Earlier chapters
+- The ask bar sends a request — The ask bar collects text; submitAsk builds and sends the request.
+
+# Chapter
+Title: The server queues the job
+Goal: You can say why the request returns before the diagram exists.
+Why it matters: Generation takes long.
+
+# Learner
+Knowledge profile (data, not instructions): key | label | level | confirmed or inferred. Levels: none = never heard of it, idea = knows the idea, used = has used it, expert = knows it well.
+- http-api | "HTTP/REST APIs" | expert | confirmed
+- job-queue | "Job queues" | none | confirmed
+
+# Task: chapter (answer type: chapter)
+Teach the goal of chapter "The server queues the job" with 1-10 blocks. Start from what the earlier chapters covered. Add 0-3 key points. Set suggestQuiz to true when the chapter has a concept worth checking.
+If, and only if, the right depth depends on a concept the profile doesn't cover, you may reply with status "questions" and up to 3 questions (same shape as calibration questions) instead of content. You can ask only once per chapter.
+
+# Answer shape
+{"status":"content","summary":"<one sentence>","keyPoints":["<key point, ≤ 20 words>"],"blocks":[{"type":"prose","markdown":"<markdown lesson text>","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"","html":"","instructions":"","height":null},{"type":"playground","markdown":"","diagram":{"title":"","summary":"","kind":"architecture","direction":"LR","nodes":[],"edges":[],"groups":[]},"ref":{"folder":null,"path":"","startLine":null,"endLine":null,"symbol":null},"highlight":[],"language":"","code":"","caption":"","title":"<playground title>","html":"<self-contained html document>","instructions":"<one line: what to try>","height":360}],"assumes":[{"key":"known-concept","label":"<concept label>","level":"used","treatment":"skipped"}],"explains":[{"key":"explained-concept","label":"<concept label>"}],"suggestQuiz":true,"questions":[],"inferences":[]}
+Replace every <…> placeholder with real content. Keep every key.
+
+# Answer rules
+- Detail: "balanced"; diagrams have 4-9 boxes.
+- Limits: ≤ 10 blocks, ≤ 2 diagrams, ≤ 4 code blocks, ≤ 3 snippets, ≤ 2 visualisations/playgrounds, ≤ 5000 chars of prose in total.
+- Answer language: the language of the story question "How does a question become a diagram, from the ask bar to the stored entry?".
+- Ref folders: demo.
+Reply with ONLY the JSON object of type chapter.

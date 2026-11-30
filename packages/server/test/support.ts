@@ -235,6 +235,33 @@ export function storyAnswer(req: StoryRunRequest, n: number, provider: ProviderI
   };
 }
 
+/**
+ * A story behaviour that answers like a real provider with one repair round: the first output,
+ * and when `req.validate` rejects it, the second one (the validator errors land in `errors`).
+ */
+export function withRepair(
+  first: (req: StoryRunRequest) => unknown,
+  second: (req: StoryRunRequest) => unknown,
+  errors: string[] = [],
+): StoryRunFn {
+  return async (req) => {
+    const warnings: string[] = [];
+    let output = first(req);
+    const check = req.validate(output);
+    if (!check.ok) {
+      errors.push(check.error);
+      warnings.push(`First answer was invalid (${check.error}); asked for a fix.`);
+      output = second(req);
+      const again = req.validate(output);
+      if (!again.ok) {
+        errors.push(again.error);
+        warnings.push(`Answer still invalid after the repair round: ${again.error}`);
+      }
+    }
+    return { output, rawText: JSON.stringify(output), usage: {}, warnings };
+  };
+}
+
 /** Fake provider: answers with simpleAnswer / storyAnswer (after emitting one activity item) unless told otherwise. */
 export function fakeProvider(id: ProviderId, opts: { fork?: boolean } = {}): FakeProvider {
   const requests: DiagramRunRequest[] = [];

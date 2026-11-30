@@ -52,6 +52,7 @@ describe('story system prompt', () => {
       '- prose:',
       'Use a diagram, code, visualisation or playground only when it helps',
       'Write title, summary, labels and details in the answer language',
+      'The exact shape is in # Answer shape.',
     ];
     const codeOnly =
       /\b(code|codebase|workspace|repo|repository|files?|folders?|line range|line numbers|tree)\b/i;

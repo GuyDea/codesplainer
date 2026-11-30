@@ -30,6 +30,7 @@ import {
   workspaceSection,
 } from './prompt';
 import type { StoryTask } from '../stories/task';
+import { STORY_EXAMPLES } from './story-examples';
 import type { BuiltPrompt } from './types';
 
 const CSS_VARS =
@@ -115,6 +116,7 @@ function buildStorySystemPrompt(): string {
     '',
     '## Output',
     'Reply with ONLY the JSON object: no prose around it, no markdown fences. All keys are required; use "", null or [] when empty.',
+    "The exact shape is in # Answer shape. Never look for Codesplainer's own schema files; they are not part of the task.",
   ].join('\n');
 }
 
@@ -351,7 +353,8 @@ function calibrationTask(task: StoryTask, roundId: string): string[] {
     `- Ask 1-${STORY_LIMITS.calibrationQuestionsPerRound} short questions (at most ${left} more in this story), each about one concept, with 2-6 options. Use the four standard levels as options (level: ${LEVELS.join(', ')}; labels "Never heard of it", "Know the idea", "Used it", "Know it well"), or option-specific choices ("Which of these have you used?") where each option names its own conceptKey, conceptLabel and level; add "None of these" with level null.`,
     '- After an answer of none or idea, drill into the prerequisites of that concept: set parentQuestionId to the id of the question you drill into.',
     '- Never ask about concepts answered "Know it well" or confirmed in the profile, unless you drill deeper. Never ask for secrets or personal data.',
-    '- Reply with status "ready" and no questions as soon as you know enough to plan the story.',
+    '- Every question has a concept object { key, label } (the concept it asks about), kind "single" (pick one) or "multi" (pick all that apply), options and why.',
+    '- status is exactly "ask" (with questions) or "ready". Reply with status "ready" and no questions as soon as you know enough to plan the story.',
     ...(asked.length ? [`Question ids already used: ${asked.join(', ')}.`] : []),
   ];
 }
@@ -525,6 +528,15 @@ function rulesSection(task: StoryTask): string[] {
   return lines;
 }
 
+/** The exact JSON shape of this run's answer (providers without structured output see no schema). */
+function answerShapeSection(task: StoryTask): string[] {
+  return [
+    '# Answer shape',
+    JSON.stringify(STORY_EXAMPLES[task.target.purpose]),
+    'Replace every <…> placeholder with real content. Keep every key.',
+  ];
+}
+
 function buildUser(task: StoryTask, full: boolean): string {
   const { target } = task;
   const sections: string[][] = [];
@@ -549,7 +561,13 @@ function buildUser(task: StoryTask, full: boolean): string {
       }
     }
   }
-  sections.push(learnerSection(task), otherSection(task), taskSection(task), rulesSection(task));
+  sections.push(
+    learnerSection(task),
+    otherSection(task),
+    taskSection(task),
+    answerShapeSection(task),
+    rulesSection(task),
+  );
   return sections
     .filter((s) => s.length)
     .map((s) => s.join('\n'))

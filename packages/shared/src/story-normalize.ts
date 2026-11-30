@@ -1104,6 +1104,7 @@ export const QUIZ_ERRORS = {
     noPrompt: 'the question has no prompt',
     noRubric: 'the rubric is missing',
     kind: 'unknown question kind',
+    placeholder: 'it still contains a placeholder',
   },
 } as const;
 type QuizReason = keyof typeof QUIZ_ERRORS.reasons;

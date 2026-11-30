@@ -846,4 +846,36 @@ describe('real Kiro 3.7.1 samples', () => {
     }
     expect(kiroText('calibration-double-object.txt')).toContain('Correction:');
   });
+
+  it.each([
+    ['calibration-round1.json', 'calibration'],
+    ['calibration-drilldown.json', 'calibration'],
+    ['calibration-multi-tcp.json', 'calibration'],
+    ['outline-code-de.json', 'outline'],
+    ['outline-general-en.json', 'outline'],
+    ['chapter-code-1.json', 'chapter'],
+    ['chapter-code-3.json', 'chapter'],
+    ['chapter-general-1.json', 'chapter'],
+    ['catchup-react-state.json', 'catchup'],
+    ['followup-playground-broken.json', 'followup'],
+    ['quiz-code-de.json', 'quiz'],
+    ['quiz-general.json', 'quiz'],
+  ] as const)('%s normalises (regression baseline)', (name, type) => {
+    const sample = kiroSample(name);
+    const kind = name.includes('general') || name.includes('tcp') ? 'general' : 'code';
+    const c: StoryNormalizeContext = { kind, detail: 'balanced' };
+    const r =
+      type === 'calibration'
+        ? normalizeCalibrationAnswer(sample, c)
+        : type === 'outline'
+          ? normalizeOutline(sample, c)
+          : type === 'chapter'
+            ? normalizeChapterAnswer(sample, c)
+            : type === 'catchup'
+              ? normalizeCatchUpAnswer(sample, c)
+              : type === 'followup'
+                ? normalizeFollowUpAnswer(sample, c)
+                : normalizeQuizAnswer(sample, c);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+  });
 });

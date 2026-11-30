@@ -68,6 +68,7 @@ export function initialUiState(): UiState {
     askPrefs: loadAskPrefs(),
     askScope: null,
     askFocus: 0,
+    focusCatchUpId: null,
     askDraft: undefined,
     askBusy: false,
     sidebar: loadSidebar(),

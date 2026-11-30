@@ -1,7 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../src/lib/api';
-import { setState } from '../../src/store';
+import { getState, setState, useAppStore } from '../../src/store';
+import { answerSample, sampleQuizzes } from '../../src/graph/dev/sampleQuiz';
+import { quizView, storyHeadOf, type CatchUpView, type StoryChangeSet } from '@codesplainer/shared';
 import { initialDataState } from '../../src/store/reducers';
 import { ChapterReader } from '../../src/screens/story/ChapterReader';
 import { AT, chapter, followUp, prose, run, storyView } from './fixtures';
@@ -13,6 +15,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function show(ch: ReturnType<typeof chapter>) {
@@ -140,5 +143,126 @@ describe('ChapterReader', () => {
     expect(screen.getByRole('group', { name: 'Assumed knowledge' }).textContent).toContain(
       'Assumed: Git (not in your profile)',
     );
+  });
+});
+
+describe('Re-explain differently (catch-up added above)', () => {
+  const quizId = 'quiz-a';
+  function setup(reducedMotion = false) {
+    const scrolled: ScrollIntoViewOptions[] = [];
+    vi.stubGlobal('IntersectionObserver', undefined);
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: reducedMotion && q.includes('reduce'),
+      media: q,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    Element.prototype.scrollIntoView = function (opts?: boolean | ScrollIntoViewOptions) {
+      scrolled.push({ ...(typeof opts === 'object' ? opts : {}), inline: this.id as never });
+    };
+    const q = sampleQuizzes[0]!.questions[0]!;
+    const key = sampleQuizzes[0]!.keys[q.id]!;
+    if (q.kind !== 'choice' || key.kind !== 'choice') throw new Error('kind');
+    const wrong = q.options.find((o) => o.id !== key.correct)!;
+    const quizzes = answerSample(sampleQuizzes, quizId, q.id, {
+      kind: 'choice',
+      optionId: wrong.id,
+    });
+    const ch = chapter({
+      id: 'c1',
+      quizzes: quizzes.map((z) => quizView(z, { version: 1, quizzes })),
+    });
+    const story = storyView({ id: 's1', revision: 1, chapters: [ch], currentChapterId: 'c1' });
+    setState({ storyId: 's1', profileId: 'default', story });
+    const catchUp: CatchUpView = {
+      id: 'k-new',
+      concept: q.concept,
+      trigger: 'quiz',
+      quizQuestionId: `${quizId}/${q.id}`,
+      run: run({ purpose: 'story-catchup', status: 'queued' }),
+    };
+    const set: StoryChangeSet = {
+      profileId: 'default',
+      storyId: 's1',
+      revision: 2,
+      changes: [
+        {
+          kind: 'head',
+          head: storyHeadOf({
+            ...story,
+            revision: 2,
+            chapters: [{ ...ch, catchUps: [catchUp] }],
+          }),
+        },
+        { kind: 'catchUp', chapterId: 'c1', catchUp },
+      ],
+    };
+    vi.spyOn(api, 'reexplainQuestion').mockResolvedValue(set);
+    const Reader = () => {
+      const s = useAppStore((x) => x.story)!;
+      return <ChapterReader story={s} chapter={s.chapters[0]!} />;
+    };
+    render(<Reader />);
+    return { scrolled, q, catchUp };
+  }
+
+  it('scrolls to the new catch-up, focuses it and links to it from the question', async () => {
+    const { scrolled, catchUp } = setup();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Re-explain differently' })[0]!);
+    });
+    const section = screen.getByRole('region', { name: /^Catch-up/ });
+    expect(section.id).toBe('catchup-k-new');
+    expect(scrolled).toEqual([{ block: 'start', behavior: 'smooth', inline: 'catchup-k-new' }]);
+    expect(document.activeElement).toBe(section);
+    expect(getState().focusCatchUpId).toBeNull();
+    expect(screen.getByText('Re-explanation added above (being written…)')).toBeTruthy();
+    // The blocks arrive.
+    act(() =>
+      setState((s) => ({
+        story: {
+          ...s.story!,
+          chapters: s.story!.chapters.map((c) => ({
+            ...c,
+            catchUps: [
+              { ...catchUp, run: run({ purpose: 'story-catchup' }), blocks: [prose('Again.')] },
+            ],
+          })),
+        },
+      })),
+    );
+    expect(screen.getByText('Re-explanation added above (ready)')).toBeTruthy();
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to it' }));
+    expect(scrolled).toHaveLength(2);
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: /^Catch-up/ }));
+  });
+
+  it('with reduced motion the jump is instant', async () => {
+    const { scrolled } = setup(true);
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Re-explain differently' })[0]!);
+    });
+    expect(scrolled[0]?.behavior).toBe('auto');
+  });
+
+  it('an assumption catch-up does not scroll', () => {
+    const scrolled: unknown[] = [];
+    Element.prototype.scrollIntoView = () => void scrolled.push(1);
+    show(
+      chapter({
+        id: 'c2',
+        catchUps: [
+          {
+            id: 'u2',
+            concept: { key: 'git', label: 'Git' },
+            trigger: 'assumption',
+            run: run({ purpose: 'story-catchup', status: 'queued' }),
+          },
+        ],
+      }),
+    );
+    expect(screen.getByRole('region', { name: 'Catch-up: Git' })).toBeTruthy();
+    expect(scrolled).toEqual([]);
   });
 });

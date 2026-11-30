@@ -45,6 +45,18 @@ export interface QuizActions {
 
 export const TRY_ANOTHER_HINT = 'Shows the answer to this question and asks a new one.';
 
+/** The latest re-explanation of a question (added above the chapter). */
+export interface QuestionCatchUp {
+  id: string;
+  status: 'generating' | 'ready' | 'failed';
+}
+
+const CATCH_UP_STATUS = {
+  generating: 'being written…',
+  ready: 'ready',
+  failed: 'failed',
+} as const;
+
 const VERDICT_TEXT = { correct: 'Correct', partial: 'Partly right', incorrect: 'Not quite' };
 
 function Result({ attempt, scope }: { attempt: QuizAttempt; scope: BlockScope }) {
@@ -122,6 +134,8 @@ export function QuizQuestionCard({
   index,
   draft,
   actions,
+  catchUp,
+  onJumpToCatchUp,
 }: {
   chapterId: string;
   quiz: QuizView;
@@ -129,6 +143,8 @@ export function QuizQuestionCard({
   index: number;
   draft: QuizAnswer | undefined;
   actions: QuizActions;
+  catchUp?: QuestionCatchUp;
+  onJumpToCatchUp?: (catchUpId: string) => void;
 }) {
   const label = `Question ${index + 1}`;
   const closed = isQuestionClosed(question);
@@ -317,6 +333,20 @@ export function QuizQuestionCard({
               </Button>
             ) : null}
           </div>
+          {catchUp ? (
+            <p role="status" className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <span>Re-explanation added above ({CATCH_UP_STATUS[catchUp.status]})</span>
+              {onJumpToCatchUp ? (
+                <button
+                  type="button"
+                  className="text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                  onClick={() => onJumpToCatchUp(catchUp.id)}
+                >
+                  Jump to it
+                </button>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {question.revealed ? (

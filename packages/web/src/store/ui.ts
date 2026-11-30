@@ -267,6 +267,11 @@ export function focusAsk(scope?: AskScope | null): void {
   }));
 }
 
+/** Scroll to a catch-up section and focus it (CatchUpSection does it once the section exists). */
+export function jumpToCatchUp(catchUpId: string | null): void {
+  setState({ focusCatchUpId: catchUpId });
+}
+
 export function setAskDraft(text: string): void {
   setState((s) => ({
     askDraft: { text, nonce: (s.askDraft?.nonce ?? 0) + 1 },

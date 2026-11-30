@@ -13,9 +13,25 @@ import {
 } from '@codesplainer/shared';
 import { RunProgress } from '../../screens/story/RunProgress';
 import { RunState } from '../../screens/story/RunState';
-import { useAppStore } from '../../store';
 import { Badge } from '../../ui';
-import { QuizQuestionCard, type QuizActions } from './QuizQuestionCard';
+import { jumpToCatchUp, useAppStore } from '../../store';
+import { QuizQuestionCard, type QuestionCatchUp, type QuizActions } from './QuizQuestionCard';
+
+/** The latest re-explanation of a question of this chapter, if any. */
+export function questionCatchUp(
+  chapter: ChapterView,
+  quizId: string,
+  questionId: string,
+): QuestionCatchUp | undefined {
+  const c = chapter.catchUps.findLast((u) => u.quizQuestionId === `${quizId}/${questionId}`);
+  if (!c) return undefined;
+  const status = c.blocks
+    ? 'ready'
+    : c.run.status === 'error' || c.run.status === 'cancelled'
+      ? 'failed'
+      : 'generating';
+  return { id: c.id, status };
+}
 
 export const QUIZ_RAW_NOTE = 'This may contain the answers the agent intended.';
 
@@ -85,6 +101,8 @@ export function QuizPanel({
               index={i}
               draft={drafts[`${quiz.id}:${q.id}`]}
               actions={actions}
+              catchUp={questionCatchUp(chapter, quiz.id, q.id)}
+              onJumpToCatchUp={jumpToCatchUp}
             />
           ))}
           {quiz.run.warnings.length ? (

@@ -1023,10 +1023,33 @@ async function quizScenarios(page, ctx, engine, check, shot) {
       await q1.getByRole('button', { name: 'Check answer' }).click();
       await q1.getByText('Do you want this re-explained?').waitFor({ timeout: 10_000 });
       await q1.getByRole('button', { name: 'Re-explain differently' }).click();
-      const catchUp = page.locator('section[aria-label^="Catch-up"]').first();
+      const catchUp = page.locator('section[aria-label^="Catch-up"]').last();
+      // The new catch-up is scrolled into the reader's viewport and focused right away.
+      await page.waitForFunction(
+        () => document.activeElement?.closest('section[id^="catchup-"]') !== null,
+        null,
+        { timeout: 10_000 },
+      );
+      await sleep(800);
+      const inView = await catchUp.evaluate((el) => {
+        const reader = el.closest('.overflow-y-auto') ?? document.documentElement;
+        const box = el.getBoundingClientRect();
+        const view = reader.getBoundingClientRect();
+        return {
+          top: box.top - view.top,
+          height: view.height,
+          focused: document.activeElement === el,
+        };
+      });
+      assert(inView.focused, 'the catch-up section is not focused');
+      assert(
+        inView.top >= -2 && inView.top < inView.height,
+        `the catch-up is outside the viewport (top ${inView.top}, viewport ${inView.height})`,
+      );
+      await q1.getByText(/Re-explanation added above/).waitFor({ timeout: 10_000 });
       await catchUp.locator('[data-block-type="prose"]').first().waitFor({ timeout: 20_000 });
       await shot('m3-reexplain');
-      return `picked "${wrong}" (correct: "${correct}")`;
+      return `picked "${wrong}" (correct: "${correct}"); catch-up focused at ${Math.round(inView.top)} px`;
     },
   );
 }

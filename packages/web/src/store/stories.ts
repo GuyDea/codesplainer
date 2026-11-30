@@ -26,7 +26,7 @@ import {
   applyFetchedStoryActivity,
   upsertStorySummary,
 } from './storyReducers';
-import { confirmAction, openDialog, promptText, reportError, toast } from './ui';
+import { confirmAction, jumpToCatchUp, openDialog, promptText, reportError, toast } from './ui';
 
 /** Provider / model / detail of the ask bar, as story run options. */
 export function storyRunChoice(): StoryRunOptions {
@@ -348,7 +348,15 @@ export const revealQuestion = (storyId: string, quizId: string, questionId: stri
   mutate("Couldn't show the answer", () => api.revealQuestion(storyId, quizId, questionId));
 
 /** "Re-explain differently": a catch-up aimed at the misconception. */
-export const reexplainQuestion = (storyId: string, quizId: string, questionId: string) =>
-  mutate("Couldn't start the re-explanation", () =>
+/** "Re-explain differently": the new catch-up is added above the chapter; the reader jumps to it. */
+export async function reexplainQuestion(storyId: string, quizId: string, questionId: string) {
+  const before = new Set(
+    getState().story?.chapters.flatMap((c) => c.catchUps.map((u) => u.id)) ?? [],
+  );
+  const set = await mutate("Couldn't start the re-explanation", () =>
     api.reexplainQuestion(storyId, quizId, questionId, storyRunChoice()),
   );
+  const added = set?.changes.find((c) => c.kind === 'catchUp' && !before.has(c.catchUp.id));
+  if (added?.kind === 'catchUp') jumpToCatchUp(added.catchUp.id);
+  return set;
+}

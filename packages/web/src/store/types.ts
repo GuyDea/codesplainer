@@ -188,6 +188,8 @@ export interface UiState {
   askScope: AskScope | null;
   /** Incremented to focus the ask input. */
   askFocus: number;
+  /** A catch-up section to scroll to and focus once it is rendered (then cleared). */
+  focusCatchUpId: string | null;
   askDraft: { text: string; nonce: number } | undefined;
   askBusy: boolean;
 

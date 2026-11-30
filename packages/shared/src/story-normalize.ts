@@ -1105,6 +1105,7 @@ export const QUIZ_ERRORS = {
     noRubric: 'the rubric is missing',
     kind: 'unknown question kind',
     placeholder: 'it still contains a placeholder',
+    widgetScript: 'the widget script has a syntax error',
   },
 } as const;
 type QuizReason = keyof typeof QUIZ_ERRORS.reasons;

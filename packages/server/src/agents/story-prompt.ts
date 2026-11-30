@@ -102,6 +102,7 @@ function buildStorySystemPrompt(): string {
     `- Colours and fonts only through these CSS variables, so light and dark themes work: ${CSS_VARS}.`,
     '- Controls are keyboard-operable, labelled and show a visible focus. At most 64 KiB.',
     '- Playgrounds get one line of instructions ("Press Next to step through the modules.").',
+    '- Scripts must parse: inside JavaScript strings never put a raw line break. Write \\\\n in the JSON (so the script gets \\n) or use a template literal.',
     '',
     '## The learner',
     '- Concepts confirmed as used/expert: assume them and declare them in assumes (treatment "skipped").',

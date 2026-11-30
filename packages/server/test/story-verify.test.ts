@@ -131,6 +131,21 @@ describe('code block verification', () => {
     expect(r.blocks.map((b) => b.id)).toEqual(['b1', 'b2']);
   });
 
+  it('drops a visualisation or playground whose script does not parse (also in general stories)', async () => {
+    const html = (code: string) => `<button>Go</button><script>${code}</script>`;
+    const drafts: DraftBlock[] = [
+      { type: 'prose', id: 'b1', markdown: 'a' },
+      { type: 'playground', id: 'b2', title: 'Steps', html: html("var s = 'a\nb';"), height: 300 },
+      { type: 'html', id: 'b3', title: 'Chart', html: html("var s = 'a\\nb';"), height: 300 },
+    ];
+    for (const workspace of [ws, null]) {
+      const r = await verifyBlocks(drafts, workspace);
+      expect(r.blocks.map((b) => `${b.id}:${b.type}`)).toEqual(['b1:prose', 'b2:html']);
+      expect(r.warnings).toEqual([
+        'Visualisation "Steps": removed, its script has a syntax error.',
+      ]);
+    }
+  });
   it('diagram refs are resolved with "Diagram: " warnings', async () => {
     const r = await verifyBlocks(
       [

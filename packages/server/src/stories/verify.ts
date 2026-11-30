@@ -13,6 +13,7 @@ import {
   type Workspace,
 } from '@codesplainer/shared';
 import { RefResolver, resolveSpecRefs, type ResolvedRef } from '../fs/refs';
+import { checkScripts } from './scripts';
 
 const MAX = STORY_LIMITS.codeRangeLines;
 
@@ -76,6 +77,15 @@ export async function verifyBlocks(
       const checked = await resolveSpecRefs(draft.spec, workspace);
       warnings.push(...checked.warnings.map((w) => `Diagram: ${w}`));
       out.push({ ...draft, spec: checked.spec });
+      continue;
+    }
+    if (draft.type === 'html' || draft.type === 'playground') {
+      // The lint already asked for a fix; a script that still doesn't parse would do nothing.
+      if (!checkScripts(draft.html).ok) {
+        warnings.push(`Visualisation "${draft.title}": removed, its script has a syntax error.`);
+        continue;
+      }
+      out.push(draft);
       continue;
     }
     if (draft.type !== 'code') {

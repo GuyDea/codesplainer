@@ -29,6 +29,7 @@ import {
   type AssumptionDecl,
   type Assumption,
   type Block,
+  type DraftBlock,
   type BlocksAnswerDraft,
   type CalibrationDraft,
   type CalibrationRound,
@@ -55,6 +56,7 @@ import {
 } from '../agents/story-schema';
 import { findPlaceholder } from '../agents/story-examples';
 import { newId } from '../ids';
+import { checkScripts } from './scripts';
 import { storyEvidence, type InferenceInput } from '../knowledge/service';
 import { nowIso } from '../time';
 import { nextPrefetch } from './policy';
@@ -290,6 +292,24 @@ export const PLACEHOLDER_ERROR = 'Replace the <…> placeholders with real conte
 const placeholderLint = (value: unknown): string | undefined =>
   findPlaceholder(value) === undefined ? undefined : PLACEHOLDER_ERROR;
 
+/** Repair error of the first visualisation or playground whose script doesn't parse. */
+export function scriptLint(blocks: readonly DraftBlock[]): string | undefined {
+  for (const [i, b] of blocks.entries()) {
+    if (b.type !== 'html' && b.type !== 'playground') continue;
+    const check = checkScripts(b.html);
+    if (check.ok) continue;
+    const kind = b.type === 'html' ? 'visualisation' : 'playground';
+    return `Block ${i + 1} (${kind} "${b.title}"): its script has a syntax error at line ${check.line} (${check.message}). Inside JavaScript strings never put a raw line break: write \\n in the JSON (so the script gets \n) or use a template literal.`;
+  }
+  return undefined;
+}
+
+/** A quiz question whose widget or html illustration has a script that doesn't parse. */
+export function quizScriptBroken(q: QuizQuestion): boolean {
+  if (q.kind === 'interactive-html' && !checkScripts(q.html).ok) return true;
+  return q.illustration?.type === 'html' && !checkScripts(q.illustration.html).ok;
+}
+
 /**
  * An outline clearly written in another language than the story's answer language (a drifting
  * outline would carry its language into every later run through the context).
@@ -451,7 +471,9 @@ const chapter: Handler<ChapterAnswerDraft, VerifiedChapter> = {
     questionIdPrefix: chapterRoundPrefix(story),
   }),
   normalize: normalizeChapterAnswer,
-  lint: placeholderLint,
+  lint: (value) =>
+    placeholderLint(value) ??
+    (value.status === 'content' ? scriptLint(value.content.blocks) : undefined),
   async verify(value, workspace) {
     if (value.status !== 'content') return { value: { draft: value }, warnings: [] };
     const { blocks, warnings } = await verifyBlocks(value.content.blocks, workspace);
@@ -540,7 +562,7 @@ const followUp: Handler<BlocksAnswerDraft, Block[]> = {
   }),
   context: ctxOf,
   normalize: normalizeFollowUpAnswer,
-  lint: placeholderLint,
+  lint: (value) => placeholderLint(value) ?? scriptLint(value.blocks),
   verify: verifyAnswer,
   apply(tx, story, where, blocks) {
     if (where.kind !== 'followUp') return;
@@ -561,7 +583,7 @@ const catchUp: Handler<BlocksAnswerDraft, Block[]> = {
   }),
   context: ctxOf,
   normalize: normalizeCatchUpAnswer,
-  lint: placeholderLint,
+  lint: (value) => placeholderLint(value) ?? scriptLint(value.blocks),
   verify: verifyAnswer,
   apply(tx, story, where, blocks) {
     if (where.kind !== 'catchUp') return;
@@ -586,6 +608,10 @@ async function verifyQuiz(value: QuizDraft, workspace: Workspace | null) {
   const warnings: string[] = [];
   const questions: QuizQuestion[] = [];
   for (const [i, q] of value.questions.entries()) {
+    if (quizScriptBroken(q)) {
+      warnings.push(`Question ${i + 1}: dropped, ${QUIZ_ERRORS.reasons.widgetScript}.`);
+      continue;
+    }
     let next = q;
     let fixed = false;
     if (q.kind === 'diagram-click') {
@@ -603,7 +629,11 @@ async function verifyQuiz(value: QuizDraft, workspace: Workspace | null) {
     if (fixed) warnings.push(`Question ${i + 1}: the diagram needed fixes.`);
     questions.push(next);
   }
-  return { value: { ...value, questions }, warnings };
+  if (!questions.length)
+    throw new StoryRunError(`The answer is not a valid quiz: ${QUIZ_ERRORS.none}`);
+  const kept = new Set(questions.map((q) => q.id));
+  const keys = Object.fromEntries(Object.entries(value.keys).filter(([id]) => kept.has(id)));
+  return { value: { questions, keys }, warnings };
 }
 
 const quiz: Handler<QuizDraft, QuizDraft> = {
@@ -635,10 +665,13 @@ const quiz: Handler<QuizDraft, QuizDraft> = {
   },
   normalize: normalizeQuizAnswer,
   lint(value) {
-    const i = value.questions.findIndex(
-      (q) => findPlaceholder(q) !== undefined || findPlaceholder(value.keys[q.id]) !== undefined,
-    );
-    return i < 0 ? undefined : `Question ${i + 1}: ${QUIZ_ERRORS.reasons.placeholder}.`;
+    // Fixed reasons only: the V8 message could quote source tokens of the widget.
+    for (const [i, q] of value.questions.entries()) {
+      if (findPlaceholder(q) !== undefined || findPlaceholder(value.keys[q.id]) !== undefined)
+        return `Question ${i + 1}: ${QUIZ_ERRORS.reasons.placeholder}.`;
+      if (quizScriptBroken(q)) return `Question ${i + 1}: ${QUIZ_ERRORS.reasons.widgetScript}.`;
+    }
+    return undefined;
   },
   verify: verifyQuiz,
   apply(tx, story, where, value) {

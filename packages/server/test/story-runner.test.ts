@@ -607,3 +607,123 @@ describe('answer language (H2)', () => {
     expect(s.chapters[0]?.title).toBe('First chapter');
   });
 });
+
+describe('broken playground scripts (H3)', () => {
+  type Sample = { blocks: { type: string; html: string }[] };
+  const broken = () => kiroSample<Sample>('followup-playground-broken.json');
+  const fixed = () => {
+    const sample = broken();
+    for (const b of sample.blocks)
+      if (b.html)
+        b.html = b.html.replace(
+          /'([^'\n]*)\n([^']*)'/g,
+          (_x, a: string, c: string) => `'${a}\\n${c}'`,
+        );
+    return sample;
+  };
+  const withChapter = async () =>
+    waitForStory(server, (await newStory()).id, (v) => v.chapters[0]?.run.status === 'done');
+  const askOnce = async (s: StoryView) => {
+    const ch = s.chapters[0]!;
+    expectStatus(
+      await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+        question: 'Can I step an entry through its statuses?',
+      }),
+      200,
+    );
+    return (
+      await waitForStory(server, s.id, (v) => v.chapters[0]!.followUps[0]?.run.status === 'done')
+    ).chapters[0]!.followUps[0]!;
+  };
+
+  it('a follow-up with the real broken playground gets a repair round; the fix is applied', async () => {
+    const errors: string[] = [];
+    const repair = withRepair(broken, fixed, errors);
+    claude.behaveStory((req) =>
+      req.purpose === 'story-followup'
+        ? repair(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const f = await askOnce(await withChapter());
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(
+      /^Block 2 \(playground "[^"]+"\): its script has a syntax error at line \d+ \(Invalid or unexpected token\)\. Inside JavaScript strings never put a raw line break/,
+    );
+    // The code block points at a file of the real repo, absent here.
+    expect(f.answer?.blocks.map((b) => b.type)).toEqual(['prose', 'playground', 'prose']);
+  });
+
+  it('a playground still broken after the repair is dropped with a warning; the prose stays', async () => {
+    claude.behaveStory((req) =>
+      req.purpose === 'story-followup'
+        ? withRepair(broken, broken)(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const f = await askOnce(await withChapter());
+    // The sample's playground has no title: the normaliser's default.
+    expect(f.run.warnings).toContain(
+      'Visualisation "Playground": removed, its script has a syntax error.',
+    );
+    expect(f.answer?.blocks.map((b) => b.type)).not.toContain('playground');
+    expect(f.answer?.blocks[0]?.type).toBe('prose');
+  });
+
+  it('a quiz widget that does not parse gets the fixed reason only, never the V8 text', async () => {
+    const widget = (html: string) => ({
+      questions: [
+        {
+          kind: 'interactive-html',
+          concept: { key: 'w', label: 'Widget' },
+          whyHard: 'Tricky.',
+          prompt: 'Set the slider.',
+          html,
+          title: 'Slider',
+          check: { type: 'equals', value: '3' },
+          explanation: 'Because.',
+        },
+        {
+          kind: 'choice',
+          concept: { key: 'x', label: 'X' },
+          whyHard: 'Tricky.',
+          prompt: 'Pick one.',
+          options: [
+            { label: 'yes', correct: true },
+            { label: 'no', correct: false },
+          ],
+          explanation: 'Because.',
+        },
+      ],
+    });
+    const bad = "<script>var secretToken = 'a\nb';</script>";
+    const errors: string[] = [];
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz'
+        ? withRepair(
+            () => widget(bad),
+            () => widget(bad),
+            errors,
+          )(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const s = await withChapter();
+    const ch = s.chapters[0]!;
+    expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {}), 200);
+    const done = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]?.quizzes[0]?.run.status === 'done',
+    );
+    expect(errors).toEqual([
+      'Question 1: the widget script has a syntax error.',
+      'Question 1: the widget script has a syntax error.',
+    ]);
+    const quiz = done.chapters[0]!.quizzes[0]!;
+    expect(quiz.questions.map((q) => q.kind)).toEqual(['choice']);
+    expect(quiz.run.warnings).toContain(
+      'Question 1: dropped, the widget script has a syntax error.',
+    );
+    const text = JSON.stringify(quiz.run);
+    expect(text).not.toContain('Invalid or unexpected token');
+    expect(text).not.toContain('secretToken');
+  });
+});

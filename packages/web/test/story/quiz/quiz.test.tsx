@@ -289,3 +289,27 @@ describe('results, re-explain offer and grading states', () => {
     expect(screen.queryByText(z.questions[0]!.concept.label)).toBeNull();
   });
 });
+
+describe('question regions (L5)', () => {
+  it('a chapter quiz and a "Try another" quiz never share a region name', () => {
+    const story = storyView({ id: 's1' });
+    const z = sampleQuizzes[0]!;
+    const extra: Quiz = { ...z, id: 'quiz-x', origin: 'another', questions: [z.questions[0]!] };
+    const views = viewOf([z, extra]);
+    const ch = { ...chapter({ id: 'c1' }), quizzes: views };
+    render(
+      <>
+        {views.map((v) => (
+          <QuizPanel key={v.id} story={story} chapter={ch} quiz={v} actions={actions()} />
+        ))}
+      </>,
+    );
+    const names = screen
+      .getAllByRole('region')
+      .map((r) => r.getAttribute('aria-label'))
+      .filter((n): n is string => !!n && /question/i.test(n));
+    expect(names).toContain('Quiz 1, question 1');
+    expect(names).toContain('Extra question 1');
+    expect(new Set(names).size).toBe(names.length);
+  });
+});

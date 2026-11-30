@@ -56,6 +56,10 @@ export function QuizPanel({
     ).values(),
   ];
   const older = quiz.chapterVersion < chapter.version;
+  // Quizzes of a chapter are numbered by origin, so every question region has its own name.
+  const sameOrigin = chapter.quizzes.filter((z) => z.origin === quiz.origin);
+  const n = sameOrigin.findIndex((z) => z.id === quiz.id) + 1;
+  const quizLabel = `${quiz.origin === 'another' ? 'Extra question' : 'Quiz'} ${Math.max(1, n)}`;
   const title = quiz.origin === 'another' ? 'Another question' : 'Check your understanding';
   return (
     <section
@@ -102,6 +106,7 @@ export function QuizPanel({
               draft={drafts[`${quiz.id}:${q.id}`]}
               actions={actions}
               catchUp={questionCatchUp(chapter, quiz.id, q.id)}
+              quizLabel={quizLabel}
               onJumpToCatchUp={jumpToCatchUp}
             />
           ))}

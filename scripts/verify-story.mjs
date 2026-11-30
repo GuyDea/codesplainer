@@ -977,7 +977,7 @@ async function quizScenarios(page, ctx, engine, check, shot) {
   });
   const ch = story.chapters[0];
   const panel = page.getByRole('region', { name: 'Check your understanding' }).last();
-  const question = (n) => panel.getByRole('region', { name: `Question ${n}` });
+  const question = (n) => panel.getByRole('region', { name: `Quiz 1, question ${n}` });
   let started = false;
   await check(
     'M3-1: "Test my understanding" writes a quiz; a typed question is graded',

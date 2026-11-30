@@ -136,6 +136,7 @@ export function QuizQuestionCard({
   actions,
   catchUp,
   onJumpToCatchUp,
+  quizLabel,
 }: {
   chapterId: string;
   quiz: QuizView;
@@ -145,8 +146,14 @@ export function QuizQuestionCard({
   actions: QuizActions;
   catchUp?: QuestionCatchUp;
   onJumpToCatchUp?: (catchUpId: string) => void;
+  /** "Quiz 2" or "Extra question 1": makes the region label unique within the chapter. */
+  quizLabel?: string;
 }) {
-  const label = `Question ${index + 1}`;
+  const label = !quizLabel
+    ? `Question ${index + 1}`
+    : quiz.origin === 'another'
+      ? quizLabel
+      : `${quizLabel}, question ${index + 1}`;
   const closed = isQuestionClosed(question);
   const last = question.attempts[question.attempts.length - 1];
   const grading = last?.grading.status === 'grading';

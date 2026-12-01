@@ -175,7 +175,9 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
     (!switchedBy.chapterId || switchedBy.chapterId === shown?.id);
   return (
     <StoryLayout story={story} shownChapterId={shown?.id ?? null}>
-      <div ref={setScrollRoot} className="min-h-0 flex-1 overflow-y-auto">
+      {/* relative: absolutely positioned descendants (sr-only legends) stay inside the scroller
+          instead of growing the page, which would let scrollIntoView move the app header away. */}
+      <div ref={setScrollRoot} className="relative min-h-0 flex-1 overflow-y-auto">
         {languageOnTop ? (
           <div className="mx-auto w-full max-w-[72ch] px-6 pt-8">
             <LanguageQuestionCard story={story} />

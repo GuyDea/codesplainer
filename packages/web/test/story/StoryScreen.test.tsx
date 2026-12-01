@@ -66,6 +66,14 @@ describe('StoryScreen current-chapter sync', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('positions the reader scroller so sr-only descendants cannot grow the page', async () => {
+    const view = render(<StoryScreen storyId="s1" chapterId="c1" />);
+    await act(async () => vi.advanceTimersByTime(10));
+    const scroller = view.container.querySelector('article')?.closest('.overflow-y-auto');
+    expect(scroller).toBeTruthy();
+    expect(scroller?.classList.contains('relative')).toBe(true);
+  });
+
   it('says so when the route chapter does not exist', async () => {
     const view = render(<StoryScreen storyId="s1" chapterId="nope" />);
     await act(async () => vi.advanceTimersByTime(PATCH_DEBOUNCE_MS * 2));

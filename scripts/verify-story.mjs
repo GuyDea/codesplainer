@@ -1077,9 +1077,12 @@ async function quizScenarios(page, ctx, engine, check, shot) {
           top: box.top - view.top,
           height: view.height,
           focused: document.activeElement === el,
+          pageScroll: document.scrollingElement.scrollTop,
         };
       });
       assert(inView.focused, 'the catch-up section is not focused');
+      // Only the reader scrolls: the page itself (and so the app header) stays put.
+      assert(inView.pageScroll === 0, `the page scrolled by ${inView.pageScroll} px`);
       assert(
         inView.top >= -2 && inView.top < inView.height,
         `the catch-up is outside the viewport (top ${inView.top}, viewport ${inView.height})`,

@@ -86,6 +86,29 @@ const NATIVE_REQUESTS: [RegExp, (typeof KNOWN_LANGUAGES)[number]][] = [
 const canonical = (name: string) =>
   KNOWN_LANGUAGES.find((l) => l.toLowerCase() === name.toLowerCase());
 
+/** A sentence that asks something ("How do I write this in Chinese?", "Why do people speak …"). */
+const INTERROGATIVE =
+  /^(?:how|why|what|when|where|which|who|whom|whose|is|are|am|was|were|do|does|did|can|could|should|would|will|shall|may|might)\b/i;
+/** A polite request before the verb: "Can you explain it in Czech?". */
+const POLITE_REQUEST = /\b(?:can|could|would|will)\s+you\s+(?:please\s+)?$/i;
+const REPLY_VERB = /^(?:answer|respond|reply)\b/i;
+
+/**
+ * A verb-and-"in X" match inside a question about the language itself ("How do I use it in
+ * Japanese?"): the language may be the topic, so it is not a clear request. A reply verb or a
+ * polite request ("Could you explain this in German?") stays clear.
+ */
+function insideQuestion(text: string, at: number, match: string): boolean {
+  if (REPLY_VERB.test(match)) return false;
+  const start = Math.max(...['.', '!', '?', '\n'].map((c) => text.lastIndexOf(c, at - 1))) + 1;
+  const before = text.slice(start, at);
+  if (POLITE_REQUEST.test(before)) return false;
+  // "Explain it in Czech: how does TCP work?" is a request followed by the question.
+  const endAt = text.slice(at + match.length).search(/[.!?:;,\n]/);
+  const end = endAt < 0 ? '' : (text[at + match.length + endAt] ?? '');
+  return end === '?' || INTERROGATIVE.test(before.trim());
+}
+
 export type LanguageRequest =
   /** The text asks for an answer language. */
   | { kind: 'clear'; name: string }
@@ -97,15 +120,21 @@ export type LanguageRequest =
  * Whether a text asks for an answer language. Only language names count ("in React" never does).
  * Clear: phrasings about the answer ("answer in German", "explain it in Czech", "…, in Czech",
  * "In French, please.", "auf Deutsch", "česky"); with several, the last wins. Ambiguous: a verb, an
- * object and "in <Language>" ("explain TCP in Czech", "explain the past tense in German").
+ * object and "in <Language>" ("explain TCP in Czech", "explain the past tense in German"), or a
+ * question about the language ("How do I write this in Chinese?").
  */
 export function classifyLanguageRequest(text: string): LanguageRequest {
   const clear: { at: number; name: string }[] = [];
+  const questioned: { at: number; name: string }[] = [];
   for (const re of [CLEAR_ANSWER, CLEAR_PRONOUN, CLEAR_TRAILING, STANDALONE_REQUEST]) {
     re.lastIndex = 0;
+    const verbal = re === CLEAR_ANSWER || re === CLEAR_PRONOUN;
     for (const m of text.matchAll(re)) {
       const name = canonical(m[1] ?? '');
-      if (name) clear.push({ at: (m.index ?? 0) + m[0].length, name });
+      const at = m.index ?? 0;
+      if (!name) continue;
+      if (verbal && insideQuestion(text, at, m[0])) questioned.push({ at: at + m[0].length, name });
+      else clear.push({ at: at + m[0].length, name });
     }
   }
   for (const [re, name] of NATIVE_REQUESTS) {
@@ -119,6 +148,10 @@ export function classifyLanguageRequest(text: string): LanguageRequest {
   VERB_OBJECT.lastIndex = 0;
   let ambiguous: string | undefined;
   for (const m of text.matchAll(VERB_OBJECT)) ambiguous = canonical(m[1] ?? '') ?? ambiguous;
+  if (questioned.length) {
+    questioned.sort((a, b) => a.at - b.at);
+    ambiguous ??= (questioned[questioned.length - 1] as { name: string }).name;
+  }
   return ambiguous ? { kind: 'ambiguous', name: ambiguous } : { kind: 'none' };
 }
 
@@ -156,7 +189,7 @@ const SCRIPTS: [RegExp, (text: string) => string][] = [
 
 const STOP_WORDS: Record<string, string> = {
   English:
-    'the and is are of to how what where who does do from with an this that it why when which can you me my explain works work into about be for on at has have was will there',
+    'the and is are of to how what where who does do from with a an in or not as if its this that it why when which can you me my explain works work into about be for on at has have was will there but than then your',
   German:
     'der die das und ist sind wie was nicht ein eine zu von mit den dem auf für ich mir du funktioniert warum wann genau zum zur es wird bitte erkläre',
   French:
@@ -184,6 +217,19 @@ const STRONG: [RegExp, string][] = [
   [/[ãõ]/i, 'Portuguese'],
   [/å/i, 'Swedish'],
 ];
+
+/**
+ * The lower-case words of a prose text. English possessives and contractions lose their suffix
+ * first ("server's" → "server", "isn't" → "isn"), so the "s" is not read as the Czech "s".
+ */
+function wordsOf(prose: string): string[] {
+  return (
+    prose
+      .toLowerCase()
+      .replace(/(\p{L})['’](?:s|t|re|ve|ll|d|m)(?!\p{L})/gu, '$1')
+      .match(/\p{L}+/gu) ?? []
+  );
+}
 
 /** Text without code: fences, `spans`, paths, file names and identifiers. */
 function proseOf(text: string): string {
@@ -213,7 +259,7 @@ export function detectLanguage(text: string): DetectedLanguage | undefined {
       return { name: name(prose), confident: count >= (cjk ? 2 : 4) };
     }
   }
-  const words = prose.toLowerCase().match(/[\p{L}]+/gu) ?? [];
+  const words = wordsOf(prose);
   if (!words.length) return undefined;
   const scores = Object.entries(STOP_SETS)
     .map(([name, set]) => ({ name, hits: words.filter((w) => set.has(w)).length }))
@@ -237,7 +283,7 @@ const LATEST_CHARS = 160;
 /** Below this many words an unsure detection never asks ("why?", "ok thanks"). */
 const ASK_MIN_WORDS = 3;
 
-const wordCount = (text: string) => (proseOf(text).match(/\p{L}+/gu) ?? []).length;
+const wordCount = (text: string) => wordsOf(proseOf(text)).length;
 
 /**
  * How much an unsure text points to `name`: its stop words, its script, its marked letters. One
@@ -245,7 +291,7 @@ const wordCount = (text: string) => (proseOf(text).match(/\p{L}+/gu) ?? []).leng
  */
 function evidenceFor(text: string, name: string): number {
   const prose = proseOf(text);
-  const words = prose.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const words = wordsOf(prose);
   const set = STOP_SETS[name];
   let score = set ? words.filter((w) => set.has(w)).length : 0;
   if (STRONG.some(([re, n]) => n === name && re.test(prose))) score += 1;

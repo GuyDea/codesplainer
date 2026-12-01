@@ -64,6 +64,22 @@ describe('detectLanguage', () => {
     expect(detectLanguage('Jak funguje řízení toku?')).toEqual({ name: 'Czech', confident: true });
   });
 
+  it.each([
+    ["What's a server's role in a client's request?", 'English'],
+    ['Is a socket a file or a port?', 'English'],
+    ['Why is a heap a tree and not a list?', 'English'],
+    ["The big picture: a question's journey", 'English'],
+  ])('English articles and possessives are not Czech: %s', (text, name) => {
+    expect(detectLanguage(text)?.name).toBe(name);
+  });
+
+  it('Czech with "a" and "s" stays Czech', () => {
+    expect(detectLanguage('Jak funguje TCP a UDP s protokolem?')).toEqual({
+      name: 'Czech',
+      confident: true,
+    });
+  });
+
   it('a name with a marked letter does not flip an English text', () => {
     expect(detectLanguage('Why did Dvořák write the symphony and what is it about?')).toEqual({
       name: 'English',
@@ -90,6 +106,12 @@ describe('classifyLanguageRequest', () => {
     ['Write it in German. Actually, explain it in Czech.', 'Czech'],
     // A clear request outranks a later topic phrase.
     ['Answer in English. Explain the dative in German.', 'English'],
+    // A polite request or a reply verb in a question stays clear.
+    ['Can you explain it in Czech?', 'Czech'],
+    ['Could you please explain this in German?', 'German'],
+    ['Why not answer in French?', 'French'],
+    ['What is TCP? Explain it in Czech.', 'Czech'],
+    ['Write it in Czech, how does TCP work?', 'Czech'],
   ])('clear: %s → %s', (text, name) => {
     expect(classifyLanguageRequest(text)).toEqual({ kind: 'clear', name });
     expect(explicitLanguageRequest(text)).toBe(name);
@@ -101,6 +123,11 @@ describe('classifyLanguageRequest', () => {
     ['Teach me the subjunctive in French', 'French'],
     ['Explain how verb conjugation works in Spanish', 'Spanish'],
     ['Describe how text rendering works in Japanese', 'Japanese'],
+    // Questions about the language itself.
+    ['How do I write this in Chinese?', 'Chinese'],
+    ['Why do people speak in German so fast?', 'German'],
+    ['How do I use it in Japanese?', 'Japanese'],
+    ['When do you write it in French', 'French'],
   ])('ambiguous: %s → %s', (text, name) => {
     expect(classifyLanguageRequest(text)).toEqual({ kind: 'ambiguous', name });
     expect(explicitLanguageRequest(text)).toBeUndefined();
@@ -224,6 +251,30 @@ describe('the answer language of a story', () => {
     });
   });
 
+  it('English questions with articles and possessives stay English', () => {
+    const { s, ask } = fresh("What's a server's role in a client's request?");
+    expect(ask).toBeUndefined();
+    expect(s.language?.detected).not.toBe('Czech');
+    expect(resolveAnswerLanguage(s, '')).not.toEqual({ name: 'Czech' });
+    const english = fresh(STORY_QUESTION).s;
+    expect(noteLearnerText(english, 'Is a socket a file or a port?')).toBeUndefined();
+    expect(noteLearnerText(english, "What's a server's role in a client's request?")).toBe(
+      undefined,
+    );
+    expect(resolveAnswerLanguage(english, '')).toEqual({ name: 'English' });
+  });
+
+  it('a question about a language asks instead of setting it', () => {
+    const { s, ask } = fresh('How do I write this in Chinese?');
+    expect(ask).toEqual({
+      kind: 'start',
+      suggested: 'Chinese',
+      current: 'English',
+      text: 'How do I write this in Chinese?',
+    });
+    expect(s.language?.explicit).toBeUndefined();
+  });
+
   it('an ambiguous follow-up in another language asks to switch', () => {
     const { s } = fresh(STORY_QUESTION);
     expect(noteLearnerText(s, 'Explain the dative case in German')).toMatchObject({
@@ -293,6 +344,17 @@ describe('textAnswerLanguage (diagram questions)', () => {
     expect(textAnswerLanguage('Explain TCP, in Czech', 'French')).toEqual({ name: 'Czech' });
     expect(textAnswerLanguage('Explain the past tense in German', 'French')).toEqual({
       name: 'French',
+    });
+  });
+
+  it('English diagram questions with articles are not answered in Czech', () => {
+    for (const text of [
+      "What's a server's role in a client's request?",
+      'Is a socket a file or a port?',
+    ])
+      expect(textAnswerLanguage(text, '')).not.toEqual({ name: 'Czech' });
+    expect(textAnswerLanguage('How do I use it in Japanese?', '')).not.toEqual({
+      name: 'Japanese',
     });
   });
 });

@@ -5,7 +5,8 @@ import { AgentError, type AgentRunResult } from '../src/agents/types';
 import { StoryRunError } from '../src/stories/errors';
 import { maskRunError, maskWarning } from '../src/stories/runner';
 import { unsupportedKiroError } from '../src/agents/providers/kiro';
-import { PLACEHOLDER_ERROR } from '../src/stories/apply';
+import { outlineLanguageLint, PLACEHOLDER_ERROR } from '../src/stories/apply';
+import type { StoryTask } from '../src/stories/task';
 import { STORY_EXAMPLES } from '../src/agents/story-examples';
 import { kiroSample } from '../../shared/test/fixtures/kiro';
 import {
@@ -609,6 +610,24 @@ describe('answer language (H2)', () => {
     );
     expect(errors).toEqual(['Write every title, goal and why in English.']);
     expect(s.chapters[0]?.title).toBe('First chapter');
+  });
+
+  it('an English outline with articles and possessives passes the language lint', () => {
+    const task = {
+      story: { question: QUESTION, language: { detected: 'English' } },
+      settings: { answerLanguage: '' },
+    } as unknown as StoryTask;
+    const outline = {
+      title: "The big picture: a question's journey",
+      chapters: [
+        {
+          title: "A server's role in a client's request",
+          goal: 'Is a socket a file or a port?',
+          why: 'A request is a message, not a call.',
+        },
+      ],
+    } as Parameters<typeof outlineLanguageLint>[0];
+    expect(outlineLanguageLint(outline, task)).toBeUndefined();
   });
 });
 

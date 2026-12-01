@@ -49,6 +49,14 @@ describe('detectLanguage', () => {
     expect(detectLanguage('Why?')).toEqual({ name: 'English', confident: false });
   });
 
+  it('a marked letter alone is not confident in a short text', () => {
+    expect(detectLanguage('Dvořák?')).toEqual({ name: 'Czech', confident: false });
+    expect(detectLanguage('Straße')).toEqual({ name: 'German', confident: false });
+    expect(detectLanguage('Łódź Kraków')).toEqual({ name: 'Polish', confident: false });
+    // Three words with a stop word: the marked letter decides.
+    expect(detectLanguage('Jak funguje řízení toku?')).toEqual({ name: 'Czech', confident: true });
+  });
+
   it('a name with a marked letter does not flip an English text', () => {
     expect(detectLanguage('Why did Dvořák write the symphony and what is it about?')).toEqual({
       name: 'English',
@@ -125,4 +133,11 @@ describe('the answer language of a story', () => {
     });
     expect(resolveAnswerLanguage({ question: 'zod?' }, '')).toEqual({ quote: 'zod?' });
   });
+
+  it('a short marked name is not a detected language', () => {
+    const s = fresh('Dvořák?');
+    expect(s.language).toEqual({ latest: 'Dvořák?' });
+    expect(resolveAnswerLanguage(s, '')).toEqual({ quote: 'Dvořák?' });
+  });
+
 });

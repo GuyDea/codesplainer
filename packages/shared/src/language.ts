@@ -169,8 +169,9 @@ export function detectLanguage(text: string): DetectedLanguage | undefined {
   const [first, second] = scores;
   const marked = scores.find((s) => strong.includes(s.name));
   // A marked letter decides unless another language clearly has more words ("Dvořák wrote …").
+  // Alone it is a hint: a name ("Dvořák?") is confident only with 3+ words and a stop word.
   if (marked && marked.hits + 1 >= (first?.hits ?? 0))
-    return { name: marked.name, confident: true };
+    return { name: marked.name, confident: words.length >= 3 && marked.hits >= 1 };
   if (!first || first.hits === 0) return undefined;
   const margin = first.hits - (second?.hits ?? 0);
   if (margin === 0) return undefined;

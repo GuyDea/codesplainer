@@ -113,6 +113,10 @@ describe('classifyLanguageRequest', () => {
     ['Why not answer in French?', 'French'],
     ['What is TCP? Explain it in Czech.', 'Czech'],
     ['Write it in Czech, how does TCP work?', 'Czech'],
+    // A verb with no object before "in X": nothing there could be the topic.
+    ['How does a hash table work? Explain in German.', 'German'],
+    ['Explain in German how a hash table works', 'German'],
+    ['Explain how a hash table works, explain please in German', 'German'],
   ])('clear: %s → %s', (text, name) => {
     expect(classifyLanguageRequest(text)).toEqual({ kind: 'clear', name });
     expect(explicitLanguageRequest(text)).toBe(name);

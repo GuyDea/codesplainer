@@ -39,9 +39,12 @@ const CLEAR_ANSWER = new RegExp(
   `\\b(?:${ANSWER_VERBS})\\b(?:\\s+(?:me|it|this|that|back|again|everything|please))*\\s+in (${NAMES})\\b`,
   'gi',
 );
-/** "explain it in Czech", "explain this to me in German", "tell me in Spanish". */
+/**
+ * "explain it in Czech", "explain this to me in German", "tell me in Spanish", and with no object
+ * at all "Explain in German." (nothing there could be the topic).
+ */
 const CLEAR_PRONOUN = new RegExp(
-  `\\b(?:${VERBS})\\b\\s+(?:it|this|that|me|everything)(?:\\s+(?:to me|for me|again|please))?\\s+in (${NAMES})\\b`,
+  `\\b(?:${VERBS})\\b(?:\\s+(?:it|this|that|me|everything))?(?:\\s+(?:to me|for me|again|please))?\\s+in (${NAMES})\\b`,
   'gi',
 );
 /** A trailing ", in Czech" ("Explain TCP, in Czech please."). */

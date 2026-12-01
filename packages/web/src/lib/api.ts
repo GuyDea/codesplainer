@@ -15,6 +15,7 @@ import {
   type AskResponse,
   type BrowseResult,
   type CalibrationBody,
+  type StoryLanguageBody,
   type Conversation,
   type ConversationSummary,
   type CreateConversationBody,
@@ -383,6 +384,8 @@ export const api = {
   // ---- warm-up questions, assumptions, catch-ups ----
   submitCalibration: (id: string, body: CalibrationBody) =>
     request<StoryChangeSet>('POST', `/stories/${seg(id)}/calibration`, { body }),
+  setStoryLanguage: (id: string, body: StoryLanguageBody) =>
+    request<StoryChangeSet>('POST', `/stories/${seg(id)}/language`, { body }),
   skipCalibration: (id: string) =>
     request<StoryChangeSet>('POST', `/stories/${seg(id)}/calibration/skip`),
   submitChapterCalibration: (id: string, chapterId: string, body: CalibrationBody) =>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ambiguousLanguageChoice,
   chooseStoryLanguage,
   classifyLanguageRequest,
   cleanLanguageName,
@@ -114,6 +115,16 @@ describe('classifyLanguageRequest', () => {
     'Wie funktioniert das genau?',
   ])('none: %s', (text) => {
     expect(classifyLanguageRequest(text)).toEqual({ kind: 'none' });
+  });
+
+  it('the choice for an ambiguous text (diagram ask bar)', () => {
+    expect(ambiguousLanguageChoice('Explain TCP in Czech')).toEqual({
+      suggested: 'Czech',
+      current: 'English',
+    });
+    expect(ambiguousLanguageChoice('Explain the modules in English')).toBeUndefined();
+    expect(ambiguousLanguageChoice('answer in Czech')).toBeUndefined();
+    expect(ambiguousLanguageChoice(STORY_QUESTION)).toBeUndefined();
   });
 
   it('cleans typed language names', () => {

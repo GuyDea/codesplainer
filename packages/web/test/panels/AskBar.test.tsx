@@ -157,3 +157,46 @@ describe('AskBar', () => {
     expect(mode.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe('AskBar answer-language check', () => {
+  const enter = (input: HTMLTextAreaElement, text: string) => {
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+  it('an ambiguous question asks "Answer in Czech?" first; Yes and No send the choice', () => {
+    const onSubmit = vi.fn();
+    const { input } = setup({ onSubmit, confirmLanguage: true });
+    enter(input, 'Explain TCP in Czech');
+    expect(onSubmit).not.toHaveBeenCalled();
+    const group = screen.getByRole('group', { name: 'Answer language' });
+    expect(group.textContent).toContain('Answer in Czech?');
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(onSubmit).toHaveBeenCalledWith('Explain TCP in Czech', { answerLanguage: 'Czech' });
+    expect(screen.queryByRole('group', { name: 'Answer language' })).toBeNull();
+
+    enter(input, 'Explain the past tense in German');
+    fireEvent.click(screen.getByRole('button', { name: 'No, English' }));
+    expect(onSubmit).toHaveBeenLastCalledWith('Explain the past tense in German', {
+      answerLanguage: 'English',
+    });
+  });
+
+  it('clear requests and plain questions are sent at once; editing drops the chip', () => {
+    const onSubmit = vi.fn();
+    const { input } = setup({ onSubmit, confirmLanguage: true });
+    enter(input, 'Explain TCP, in Czech');
+    expect(onSubmit).toHaveBeenLastCalledWith('Explain TCP, in Czech');
+    enter(input, 'How does auth work?');
+    expect(onSubmit).toHaveBeenLastCalledWith('How does auth work?');
+    enter(input, 'Explain TCP in Czech');
+    fireEvent.change(input, { target: { value: 'Explain TCP in Czech!' } });
+    expect(screen.queryByRole('group', { name: 'Answer language' })).toBeNull();
+  });
+
+  it('without confirmLanguage (Settings → Answer language set) nothing asks', () => {
+    const onSubmit = vi.fn();
+    const { input } = setup({ onSubmit });
+    enter(input, 'Explain TCP in Czech');
+    expect(onSubmit).toHaveBeenCalledWith('Explain TCP in Czech');
+  });
+});

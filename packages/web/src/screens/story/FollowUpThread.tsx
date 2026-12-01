@@ -5,10 +5,14 @@ import { BlockList } from '../../story/blocks/BlockList';
 import { deleteFollowUp, openCode, retryStoryRun, setAskDraft } from '../../store';
 import { Badge, IconButton } from '../../ui';
 import { RunProgress } from './RunProgress';
+import { LanguageQuestionCard, languageQuestionInline } from './LanguageQuestionCard';
 import { RunState } from './RunState';
 
 export function FollowUpThread({ story, chapter }: { story: StoryView; chapter: Chapter }) {
   if (!chapter.followUps.length) return null;
+  const languageFor = languageQuestionInline(story, chapter.id)
+    ? story.language?.question?.trigger.followUpId
+    : undefined;
   return (
     <section aria-label="Questions about this chapter" className="flex flex-col gap-4">
       <h2 className="text-sm font-semibold text-fg">Your questions</h2>
@@ -26,6 +30,7 @@ export function FollowUpThread({ story, chapter }: { story: StoryView; chapter: 
               onClick={() => void deleteFollowUp(story.id, f.id)}
             />
           </div>
+          {languageFor === f.id ? <LanguageQuestionCard story={story} /> : null}
           {f.answer ? (
             <div className="pl-3">
               <BlockList

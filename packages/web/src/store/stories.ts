@@ -8,6 +8,7 @@ import {
   PROVIDER_RUN_OPTIONS,
   summarizeStory,
   type CalibrationBody,
+  type StoryLanguageBody,
   type Level,
   type QuizAnswer,
   type RegenerateBody,
@@ -201,6 +202,13 @@ export const submitCalibration = (storyId: string, body: CalibrationBody, chapte
       ? api.submitChapterCalibration(storyId, chapterId, body)
       : api.submitCalibration(storyId, body),
   );
+
+/**
+ * The story's answer language: answer its open language question (an option or a typed name), or
+ * change it from the header (a name; null = automatic).
+ */
+export const setStoryLanguage = (storyId: string, body: StoryLanguageBody) =>
+  mutate("Couldn't change the answer language", () => api.setStoryLanguage(storyId, body));
 
 /** "Skip, just explain" (story) or skip a chapter's questions. */
 export const skipCalibration = (storyId: string, chapterId?: string) =>

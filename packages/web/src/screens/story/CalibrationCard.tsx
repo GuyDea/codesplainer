@@ -7,6 +7,10 @@
  * → next question, multi → toggle), Enter confirms a multi question, O = Other, S = skip the
  * question, ←/Backspace = previous question, Shift+Enter = send the round, Shift+S = skip
  * everything ("Skip, just explain").
+ *
+ * The same card asks the story's language question (`language`): one click on an option answers
+ * it, "Other…" takes a language name, nothing can be skipped, and the answer goes to the story's
+ * language, never to the knowledge profile.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FastForward, PenLine, Send, SkipForward } from 'lucide-react';
@@ -50,18 +54,26 @@ export function roundAnswers(
   });
 }
 
+export interface LanguageCardMode {
+  /** Answer the language question: an option or a typed language name. */
+  onAnswer: (answer: { optionId: string } | { other: string }) => Promise<unknown>;
+}
+
 export function CalibrationCard({
   storyId,
   round,
   roundNumber,
   chapterId,
+  language,
 }: {
   storyId: string;
-  round: CalibrationRound;
+  round: Pick<CalibrationRound, 'id' | 'questions'>;
   /** 1-based round number (story rounds). */
   roundNumber?: number;
   /** Set for a chapter's mid-story questions. */
   chapterId?: string;
+  /** Set for the story's language question. */
+  language?: LanguageCardMode;
 }) {
   const total = round.questions.length;
   const stored = useAppStore((s) => s.calibrationCursor[round.id] ?? 0);
@@ -85,10 +97,21 @@ export function CalibrationCard({
     setCalibrationCursor(round.id, Math.min(Math.max(0, index), total));
   };
   const update = (id: string, next: Draft) => setDrafts((d) => ({ ...d, [id]: next }));
+  const answerLanguage = async (answer: { optionId: string } | { other: string }) => {
+    if (!language || busy) return;
+    setBusy(true);
+    await language.onAnswer(answer);
+    setBusy(false);
+  };
 
   const pick = (index: number) => {
     const option = question?.options[index];
     if (!question || !option || otherOpen) return;
+    if (language) {
+      update(question.id, { optionIds: [option.id], skipped: false });
+      void answerLanguage({ optionId: option.id });
+      return;
+    }
     if (question.kind === 'single') {
       update(question.id, { optionIds: [option.id], other: draft?.other, skipped: false });
       go(cursor + 1);
@@ -119,6 +142,10 @@ export function CalibrationCard({
   const saveOther = () => {
     if (!question) return;
     const text = otherText.trim().slice(0, STORY_LIMITS.otherChars);
+    if (language) {
+      if (text) void answerLanguage({ other: text });
+      return;
+    }
     update(question.id, {
       optionIds: draft?.optionIds ?? [],
       ...(text ? { other: text } : {}),
@@ -158,47 +185,58 @@ export function CalibrationCard({
       },
     },
     { combo: 'o', handler: openOther, enabled: !!question && !otherOpen },
-    { combo: 's', handler: skipQuestion, enabled: !!question && !otherOpen },
+    { combo: 's', handler: skipQuestion, enabled: !!question && !otherOpen && !language },
     { combo: ['ArrowLeft', 'Backspace'], handler: () => go(cursor - 1), enabled: cursor > 0 },
-    { combo: 'shift+Enter', handler: () => void send() },
-    { combo: 'shift+s', handler: () => void skipAll() },
+    { combo: 'shift+Enter', handler: () => void send(), enabled: !language },
+    { combo: 'shift+s', handler: () => void skipAll(), enabled: !language },
   ]);
 
   const progress = question
     ? `Question ${cursor + 1} of ${total}`
     : `Your answers (${total} question${total === 1 ? '' : 's'})`;
-  const where = chapterId
-    ? 'Before this chapter'
-    : `Round ${roundNumber ?? 1} of up to ${STORY_LIMITS.calibrationRounds}`;
+  const where = language
+    ? 'Answer language'
+    : chapterId
+      ? 'Before this chapter'
+      : `Round ${roundNumber ?? 1} of up to ${STORY_LIMITS.calibrationRounds}`;
 
   return (
     <section
-      aria-label={chapterId ? 'Questions before this chapter' : 'Warm-up questions'}
+      aria-label={
+        language
+          ? 'Answer language question'
+          : chapterId
+            ? 'Questions before this chapter'
+            : 'Warm-up questions'
+      }
       className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5 shadow-card"
     >
       <header className="flex flex-wrap items-center gap-2">
         <p className="text-xs font-medium tracking-wide text-subtle uppercase" aria-live="polite">
-          {progress} · {where}
+          {language ? where : `${progress} · ${where}`}
         </p>
-        <Button
-          size="xs"
-          variant="ghost"
-          icon={FastForward}
-          className="ml-auto"
-          disabled={busy}
-          onClick={() => void skipAll()}
-          title="Shift+S"
-        >
-          Skip, just explain
-        </Button>
+        {language ? null : (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={FastForward}
+            className="ml-auto"
+            disabled={busy}
+            onClick={() => void skipAll()}
+            title="Shift+S"
+          >
+            Skip, just explain
+          </Button>
+        )}
       </header>
       {question ? (
         <div ref={focusTarget} tabIndex={-1} className="flex flex-col gap-3 outline-none">
           <div>
             <h2 className="text-base font-semibold text-fg">{question.text}</h2>
             <p className="mt-0.5 text-xs text-muted">
-              About: {question.concept.label}
-              {question.why ? ` · ${question.why}` : ''}
+              {language
+                ? question.why
+                : `About: ${question.concept.label}${question.why ? ` · ${question.why}` : ''}`}
             </p>
           </div>
           <div
@@ -213,6 +251,7 @@ export function CalibrationCard({
                   key={o.id}
                   type="button"
                   aria-pressed={selected}
+                  disabled={busy && !!language}
                   onClick={() => pick(i)}
                   className={cn(
                     'flex min-h-10 items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent',
@@ -231,7 +270,7 @@ export function CalibrationCard({
           {otherOpen ? (
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`other-${round.id}-${question.id}`} className="text-xs text-fg">
-                Your knowledge of {question.concept.label}
+                {language ? 'Language' : `Your knowledge of ${question.concept.label}`}
               </label>
               <Textarea
                 id={`other-${round.id}-${question.id}`}
@@ -251,11 +290,13 @@ export function CalibrationCard({
                 }}
               />
               <p className="text-[11px] text-muted">
-                Never paste secrets here. {otherText.length}/{STORY_LIMITS.otherChars}
+                {language
+                  ? 'The name of a language, for example "Slovak".'
+                  : `Never paste secrets here. ${otherText.length}/${STORY_LIMITS.otherChars}`}
               </p>
               <div className="flex gap-1.5">
-                <Button size="xs" variant="primary" onClick={saveOther}>
-                  Save answer
+                <Button size="xs" variant="primary" disabled={busy} onClick={saveOther}>
+                  {language ? 'Answer in this language' : 'Save answer'}
                 </Button>
                 <Button size="xs" variant="ghost" onClick={() => setOtherOpen(false)}>
                   Cancel
@@ -264,23 +305,27 @@ export function CalibrationCard({
             </div>
           ) : null}
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="xs"
-              variant="ghost"
-              icon={ArrowLeft}
-              disabled={cursor === 0}
-              onClick={() => go(cursor - 1)}
-            >
-              Back
-            </Button>
+            {language ? null : (
+              <Button
+                size="xs"
+                variant="ghost"
+                icon={ArrowLeft}
+                disabled={cursor === 0}
+                onClick={() => go(cursor - 1)}
+              >
+                Back
+              </Button>
+            )}
             {!otherOpen ? (
               <Button size="xs" variant="ghost" icon={PenLine} onClick={openOther}>
                 Other… <Kbd className="ml-1">O</Kbd>
               </Button>
             ) : null}
-            <Button size="xs" variant="ghost" icon={SkipForward} onClick={skipQuestion}>
-              Skip this question <Kbd className="ml-1">S</Kbd>
-            </Button>
+            {language ? null : (
+              <Button size="xs" variant="ghost" icon={SkipForward} onClick={skipQuestion}>
+                Skip this question <Kbd className="ml-1">S</Kbd>
+              </Button>
+            )}
             {question.kind === 'multi' ? (
               <Button
                 size="xs"

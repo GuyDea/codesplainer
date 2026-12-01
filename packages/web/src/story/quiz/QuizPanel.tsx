@@ -2,6 +2,7 @@
  * One quiz ("Check your understanding"): its concepts (only those the view doesn't hide), the run
  * state while the questions are written, and one card per question.
  */
+import type { ReactNode } from 'react';
 import {
   HIDDEN_CONCEPT,
   PROVIDER_LABELS,
@@ -40,11 +41,14 @@ export function QuizPanel({
   chapter,
   quiz,
   actions,
+  questionSlot,
 }: {
   story: StoryView;
   chapter: ChapterView;
   quiz: QuizView;
   actions: QuizActions;
+  /** Extra content above a question's grading line (the story's language question). */
+  questionSlot?: (quizId: string, questionId: string) => ReactNode;
 }) {
   const drafts = useAppStore((s) => s.quizDrafts);
   const concepts = [
@@ -108,6 +112,7 @@ export function QuizPanel({
               catchUp={questionCatchUp(chapter, quiz.id, q.id)}
               quizLabel={quizLabel}
               onJumpToCatchUp={jumpToCatchUp}
+              beforeGrading={questionSlot?.(quiz.id, q.id)}
             />
           ))}
           {quiz.run.warnings.length ? (

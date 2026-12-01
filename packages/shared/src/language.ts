@@ -265,6 +265,21 @@ export interface LanguageAsk {
   text: string;
 }
 
+/**
+ * For a text with an ambiguous request: the language it may ask for and the language of the text
+ * itself (the ambiguous phrasings are English unless the rest clearly says otherwise). Undefined
+ * when there is nothing to ask ("Explain the modules in English").
+ */
+export function ambiguousLanguageChoice(
+  text: string,
+): { suggested: string; current: string } | undefined {
+  const request = classifyLanguageRequest(text);
+  if (request.kind !== 'ambiguous') return undefined;
+  const rest = detectLanguage(text);
+  const current = rest?.confident && rest.name !== request.name ? rest.name : 'English';
+  return current === request.name ? undefined : { suggested: request.name, current };
+}
+
 /** The name the story answers in now, when it has one (explicit, setting, detected). */
 export function currentLanguageName(
   story: Pick<Story, 'language'>,
@@ -308,12 +323,9 @@ export function noteLearnerText(
   const current = currentLanguageName(story, answerLanguage);
   if (request.kind === 'ambiguous' && !settled) {
     if (fresh) {
-      // The ambiguous phrasings are English; the rest of the text may say otherwise.
-      const rest = detectLanguage(trimmed);
-      const question = rest?.confident && rest.name !== request.name ? rest.name : 'English';
+      const choice = ambiguousLanguageChoice(trimmed);
       lang.latest = quoted;
-      if (question !== request.name)
-        return { kind: 'start', suggested: request.name, current: question, text: quoted };
+      if (choice) return { kind: 'start', ...choice, text: quoted };
     } else if (current && current !== request.name) {
       return { kind: 'switch', suggested: request.name, current, text: quoted };
     }

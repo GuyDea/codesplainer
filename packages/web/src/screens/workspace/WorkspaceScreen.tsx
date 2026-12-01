@@ -4,6 +4,7 @@ import type { ConversationSummary, Workspace } from '@codesplainer/shared';
 // Direct import (not the panels index) keeps the code viewer / CodeMirror out of the main chunk;
 // the conversation screen (canvas, editor) is loaded lazily.
 import { AskBar } from '../../panels/AskBar';
+import type { AskSubmitOptions } from '../../panels/types';
 import { navigate, routes } from '../../lib/router';
 import {
   askInWorkspace,
@@ -117,8 +118,8 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
   const [storyBusy, setStoryBusy] = useState(false);
   const choice = effectiveAskChoice(askPrefs, settings, providers);
   const story = askMode === 'story';
-  const ask = async (question: string) => {
-    if (!story) return askInWorkspace(workspace.id, question);
+  const ask = async (question: string, opts?: AskSubmitOptions) => {
+    if (!story) return askInWorkspace(workspace.id, question, opts);
     const text = question.trim();
     if (!text || storyBusy) return;
     setStoryBusy(true);
@@ -180,6 +181,7 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
             onEffortChange={setAskEffort}
             onFastChange={setAskFast}
             onSubmit={ask}
+            confirmLanguage={!story && !settings?.answerLanguage.trim()}
             busy={busy}
             focusSignal={askFocus}
             draft={askDraft}

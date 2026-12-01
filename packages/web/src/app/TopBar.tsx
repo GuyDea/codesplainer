@@ -36,6 +36,7 @@ import { IconButton, InlineEdit, Menu, Segmented, Tooltip } from '../ui';
 import { LogoMark } from './Logo';
 import { ProfilePicker } from './ProfilePicker';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { StoryLanguageControl } from '../screens/story/StoryLanguageControl';
 
 const THEME_ICONS: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon };
 const THEME_LABELS: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -67,7 +68,7 @@ export function TopBar({ route }: { route: Route }) {
         {route.name === 'story' ? (
           <>
             <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
-            <StoryTitle storyId={route.storyId} />
+            <StoryTitle storyId={route.storyId} chapterId={route.chapterId} />
           </>
         ) : null}
         {route.name === 'stories' ? (
@@ -139,7 +140,7 @@ function ConversationTitle({ conversationId }: { conversationId: string }) {
   );
 }
 
-function StoryTitle({ storyId }: { storyId: string }) {
+function StoryTitle({ storyId, chapterId }: { storyId: string; chapterId?: string }) {
   const story = useAppStore((s) => (s.story?.id === storyId ? s.story : null));
   if (!story) {
     return (
@@ -175,6 +176,7 @@ function StoryTitle({ storyId }: { storyId: string }) {
       >
         <IconButton icon={Ellipsis} label="Story actions" size="xs" />
       </Menu>
+      <StoryLanguageControl story={story} chapterId={chapterId} />
     </>
   );
 }

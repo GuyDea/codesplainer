@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   DETAIL_LEVELS,
+  ambiguousLanguageChoice,
   DETAIL_LEVEL_INFO,
   PROVIDER_LABELS,
   PROVIDER_RUN_OPTIONS,
@@ -28,7 +29,7 @@ import {
   scopePlaceholder,
 } from './helpers';
 import { ACTIVE_ICON_BUTTON } from './parts';
-import type { AskBarProps } from './types';
+import type { AskBarProps, AskSubmitOptions } from './types';
 
 const MAX_ROWS = 6;
 /** Below this width (px) the detail control collapses into a menu. */
@@ -59,6 +60,7 @@ export function AskBar({
   onEffortChange,
   onFastChange,
   onSubmit,
+  confirmLanguage = false,
   busy,
   focusSignal,
   draft,
@@ -71,6 +73,13 @@ export function AskBar({
   const hero = variant === 'hero';
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The pending "Answer in <Language>?" choice for the text in the input. */
+  const [languageChoice, setLanguageChoice] = useState<{
+    question: string;
+    suggested: string;
+    current: string;
+  } | null>(null);
+  const yesButton = useRef<HTMLButtonElement>(null);
   const [customModel, setCustomModel] = useState<string | null>(null);
   const [compact, setCompact] = useState(false);
   const root = useRef<HTMLFormElement>(null);
@@ -135,12 +144,21 @@ export function AskBar({
   }, [draft]);
 
   // ---- submit ----
-  const submit = () => {
+  const submit = (opts?: AskSubmitOptions) => {
     const question = text.trim();
     if (!question || pending) return;
+    if (confirmLanguage && !opts) {
+      const choice = ambiguousLanguageChoice(question);
+      if (choice) {
+        setLanguageChoice({ question, ...choice });
+        window.requestAnimationFrame(() => yesButton.current?.focus());
+        return;
+      }
+    }
+    setLanguageChoice(null);
     let result: void | Promise<void>;
     try {
-      result = onSubmit(question);
+      result = opts ? onSubmit(question, opts) : onSubmit(question);
     } catch {
       return;
     }
@@ -314,7 +332,10 @@ export function AskBar({
         ref={input}
         rows={minRows}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setLanguageChoice(null);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -335,6 +356,41 @@ export function AskBar({
             : 'px-3 pt-2.5 pb-1 text-[13.5px] leading-5',
         )}
       />
+      {languageChoice ? (
+        <div
+          role="group"
+          aria-label="Answer language"
+          className={cn(
+            'flex flex-wrap items-center gap-1.5 text-xs text-fg',
+            hero ? 'px-4 pb-2' : 'px-3 pb-1.5',
+          )}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setLanguageChoice(null);
+              input.current?.focus();
+            }
+          }}
+        >
+          <span>Answer in {languageChoice.suggested}?</span>
+          <Button
+            ref={yesButton}
+            size="xs"
+            variant="primary"
+            onClick={() => submit({ answerLanguage: languageChoice.suggested })}
+          >
+            Yes
+          </Button>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => submit({ answerLanguage: languageChoice.current })}
+          >
+            No, {languageChoice.current}
+          </Button>
+        </div>
+      ) : null}
       <div className={cn('flex min-w-0 items-center gap-1', hero ? 'px-3 pb-3' : 'px-2 pb-2')}>
         {leading}
         {scopeControl}

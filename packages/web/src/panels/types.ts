@@ -166,7 +166,12 @@ export interface AskBarProps {
   fast?: boolean;
   onEffortChange?: (effort: string) => void;
   onFastChange?: (fast: boolean) => void;
-  onSubmit: (question: string) => void | Promise<void>;
+  onSubmit: (question: string, opts?: AskSubmitOptions) => void | Promise<void>;
+  /**
+   * Ask "Answer in Czech?" before sending a question whose "in <Language>" may be its topic
+   * ("explain TCP in Czech"); the answer goes along as `answerLanguage`.
+   */
+  confirmLanguage?: boolean;
   busy?: boolean;
   /** Increment to focus the input (e.g. "/" shortcut). */
   focusSignal?: number;
@@ -180,6 +185,11 @@ export interface AskBarProps {
   /** (Added) Controls shown before the scope chip, e.g. the Diagram | Story mode switch. */
   leading?: ReactNode;
   className?: string;
+}
+
+export interface AskSubmitOptions {
+  /** The asker's answer to "Answer in <Language>?" (a language name). */
+  answerLanguage?: string;
 }
 
 /** Live view while a diagram is queued/running. */

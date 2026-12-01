@@ -5,6 +5,7 @@
  * differently / Try another question / Move on). Nothing is offered while a grading runs, matching
  * the server's 409s; a failed or cancelled grading can be retried or replaced by a new answer.
  */
+import type { ReactNode } from 'react';
 import { CircleCheck, CircleX, RotateCcw, Shuffle, SkipForward, Square, Wand2 } from 'lucide-react';
 import {
   HIDDEN_CONCEPT,
@@ -137,6 +138,7 @@ export function QuizQuestionCard({
   catchUp,
   onJumpToCatchUp,
   quizLabel,
+  beforeGrading,
 }: {
   chapterId: string;
   quiz: QuizView;
@@ -148,6 +150,8 @@ export function QuizQuestionCard({
   onJumpToCatchUp?: (catchUpId: string) => void;
   /** "Quiz 2" or "Extra question 1": makes the region label unique within the chapter. */
   quizLabel?: string;
+  /** Shown above the grading line (the story's language question that holds this grading). */
+  beforeGrading?: ReactNode;
 }) {
   const label = !quizLabel
     ? `Question ${index + 1}`
@@ -282,6 +286,7 @@ export function QuizQuestionCard({
           </Button>
         </div>
       ) : null}
+      {beforeGrading}
       {last?.grading.status === 'grading' ? (
         <div role="status" className="flex items-center gap-2 text-sm text-muted">
           <Spinner size={14} />

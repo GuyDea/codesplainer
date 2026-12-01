@@ -17,6 +17,7 @@ import {
 import { EmptyState, Spinner } from '../../ui';
 import { CalibrationPhase } from './CalibrationPhase';
 import { ChapterReader } from './ChapterReader';
+import { LanguageQuestionCard, languageQuestionInline } from './LanguageQuestionCard';
 import { CompletionView } from './CompletionView';
 import { RunProgress } from './RunProgress';
 import { RunState } from './RunState';
@@ -160,9 +161,18 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
   } else {
     center = null;
   }
+  // The language question: inline above the answer it holds when that is on screen, else on top.
+  const languageOnTop =
+    !!story.language?.question &&
+    !(languageQuestionInline(story, shown?.id) && !(story.completedAt && !chapterId));
   return (
     <StoryLayout story={story} shownChapterId={shown?.id ?? null}>
       <div ref={setScrollRoot} className="min-h-0 flex-1 overflow-y-auto">
+        {languageOnTop ? (
+          <div className="mx-auto w-full max-w-[72ch] px-6 pt-8">
+            <LanguageQuestionCard story={story} />
+          </div>
+        ) : null}
         <ScrollRootContext.Provider value={scrollRoot}>{center}</ScrollRootContext.Provider>
       </div>
       {shown && !(story.completedAt && !chapterId) ? (

@@ -22,7 +22,12 @@ import {
   type Theme,
   type Workspace,
 } from '@codesplainer/shared';
-import type { AskScope, DiagramExportFormat, RetryOptions } from '../panels/types';
+import type {
+  AskScope,
+  AskSubmitOptions,
+  DiagramExportFormat,
+  RetryOptions,
+} from '../panels/types';
 import { api, download, errorMessage } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { downloadDataUrl } from '../lib/download';
@@ -169,7 +174,11 @@ export function showDiagramStep(
 // ---- asking ----------------------------------------------------------------------------------
 
 /** Hero ask on the workspace screen: new conversation + question, then open the diagram. */
-export async function askInWorkspace(workspaceId: string, question: string): Promise<void> {
+export async function askInWorkspace(
+  workspaceId: string,
+  question: string,
+  opts: AskSubmitOptions = {},
+): Promise<void> {
   const text = question.trim();
   if (!text || getState().askBusy) return;
   setState({ askBusy: true });
@@ -181,6 +190,7 @@ export async function askInWorkspace(workspaceId: string, question: string): Pro
       question: text,
       origin: { type: 'question' },
       ...askExtras(),
+      ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}),
     });
     navigate(routes.conversation(workspaceId, conversation.id, graph.id));
   } catch (err) {
@@ -219,7 +229,11 @@ function originFor(scope: AskScope): GraphOrigin {
 }
 
 /** Ask inside the current conversation; navigates to the new diagram right away. */
-export async function submitAsk(question: string, scope: AskScope): Promise<void> {
+export async function submitAsk(
+  question: string,
+  scope: AskScope,
+  opts: AskSubmitOptions = {},
+): Promise<void> {
   const { conversation } = context();
   const text = question.trim();
   if (!conversation || !text || getState().askBusy) return;
@@ -229,6 +243,7 @@ export async function submitAsk(question: string, scope: AskScope): Promise<void
       question: text,
       origin: originFor(scope),
       ...askExtras(),
+      ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}),
     });
     setState({ askScope: null });
     navigate(routes.conversation(conversation.workspaceId, conversation.id, graph.id));

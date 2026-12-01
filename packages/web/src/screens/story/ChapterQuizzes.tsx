@@ -11,6 +11,7 @@ import {
 } from '../../store';
 import { QuizPanel } from '../../story/quiz/QuizPanel';
 import type { QuizActions } from '../../story/quiz/QuizQuestionCard';
+import { LanguageQuestionCard, languageQuestionInline } from './LanguageQuestionCard';
 
 export function storyQuizActions(storyId: string, chapterId: string): QuizActions {
   return {
@@ -36,10 +37,24 @@ export function ChapterQuizzes({
   actions?: QuizActions;
 }) {
   if (!chapter.quizzes.length) return null;
+  const trigger = languageQuestionInline(story, chapter.id)
+    ? story.language?.question?.trigger
+    : undefined;
+  const slot = (quizId: string, questionId: string) =>
+    trigger?.quizId === quizId && trigger.questionId === questionId ? (
+      <LanguageQuestionCard story={story} />
+    ) : null;
   return (
     <div className="flex flex-col gap-4">
       {chapter.quizzes.map((quiz) => (
-        <QuizPanel key={quiz.id} story={story} chapter={chapter} quiz={quiz} actions={actions} />
+        <QuizPanel
+          key={quiz.id}
+          story={story}
+          chapter={chapter}
+          quiz={quiz}
+          actions={actions}
+          questionSlot={slot}
+        />
       ))}
     </div>
   );

@@ -76,6 +76,14 @@ describe('KnowledgeService', () => {
       { concept: { key: 'http-api', label: 'Web APIs' }, level: 'used', evidence: {} },
     ]);
     expect(byKey(space, 'http-api')?.label).toBe('HTTP/REST APIs');
+    // A hyphenated term with a capital is a real label and keeps it.
+    service.infer(space, [
+      { concept: { key: 'sha-256', label: 'SHA-256' }, level: 'used', evidence: {} },
+    ]);
+    service.infer(space, [
+      { concept: { key: 'sha-256', label: 'Hash functions' }, level: 'used', evidence: {} },
+    ]);
+    expect(byKey(space, 'sha-256')?.label).toBe('SHA-256');
     await space.knowledge.close();
     await removeDir(dir);
   });

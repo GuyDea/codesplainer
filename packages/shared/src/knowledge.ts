@@ -131,12 +131,13 @@ export function cleanConceptLabel(value: string): string {
 }
 
 /**
- * A label that is really a key ("http-api", "placeholder_entry"): equal to its key, or one word
- * with a dash or underscore. Agents declare concepts by key only; such labels get a real one.
+ * A label that is really a key ("http-api", "placeholder_entry"): equal to its key, or one
+ * lower-case word with a dash or underscore. Agents declare concepts by key only; such labels get
+ * a real one. Terms with a capital ("UTF-8", "SHA-256", "Wi-Fi") are real labels.
  */
 export function isSlugLabel(key: string, label: string): boolean {
   const l = label.trim();
-  return l === key || (!/\s/.test(l) && /[-_]/.test(l));
+  return l === key || (!/\s/.test(l) && /[-_]/.test(l) && l === l.toLowerCase());
 }
 
 /** "placeholder-entry" → "placeholder entry" (the first letter kept as written). */

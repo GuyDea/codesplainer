@@ -5,7 +5,7 @@
  * the frame instead of rebuilding it. A second load (the frame navigated) or a message flood
  * replaces the frame with a notice.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { WidgetValue } from '@codesplainer/shared';
 import { cn } from '../../lib/cn';
 import { useAppStore } from '../../store';
@@ -56,7 +56,10 @@ export function SandboxFrame({
   const callbacks = useRef({ onAnswer, onStopped, onError, escapeTarget });
   callbacks.current = { onAnswer, onStopped, onError, escapeTarget };
 
-  useEffect(() => {
+  // A layout effect, so the listener exists in the same task that inserts the frame: WebKit parses
+  // a srcdoc frame and runs its scripts right away, and the bootstrap reports the first script
+  // error only once, which a passive effect (attached a task later) would miss.
+  useLayoutEffect(() => {
     const filter = createFrameMessageFilter({
       nonce,
       mode,

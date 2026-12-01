@@ -252,7 +252,7 @@ async function frameResult(page, title, { navigating = false } = {}) {
 }
 
 async function runEngine(pw, engine, ctx) {
-  const { base, api, gateId, gateErrorsChapter, hostile, ws } = ctx;
+  const { base, api, gateId, gateChapter, gateErrorsChapter, hostile, ws } = ctx;
   console.log(`\n${engine}`);
   const { record, check } = checker(engine);
   const browser = await pw[engine].launch();
@@ -306,7 +306,7 @@ async function runEngine(pw, engine, ctx) {
     const gateA = await check(
       "gate (a): srcdoc frame renders and runs script under frame-src 'none'",
       async () => {
-        await gotoHash(page, base, `#/s/${gateId}`);
+        await gotoHash(page, base, `#/s/${gateId}/ch/${gateChapter}`);
         await frameOf(page, 'Gate (a): srcdoc runs script')
           .getByText('Gate script ran.')
           .waitFor({ timeout: 15_000 });
@@ -339,13 +339,18 @@ async function runEngine(pw, engine, ctx) {
       const notice = figure(page, GATE_MARKUP).getByRole('status');
       await notice.waitFor({ timeout: 15_000 });
       const text = (await notice.textContent()) ?? '';
-      assert(text.includes(MARKUP_MESSAGE), `notice: ${text}`);
+      // WebKit mutes the message of an error in the opaque-origin frame to "Script error.", so the
+      // markup never reaches the app there; the element checks below still apply.
+      const muted = engine === 'webkit' && text.includes('Script error.');
+      assert(text.includes(MARKUP_MESSAGE) || muted, `notice: ${text}`);
       assert((await notice.locator('b, img').count()) === 0, 'markup rendered as elements');
       assert(
         !(await page.evaluate(() => 'cs-markup' in window || window.__csPwned === 1)),
         'markup ran in the app',
       );
-      return 'literal text, no elements';
+      return muted
+        ? 'muted by the engine ("Script error."), no elements'
+        : 'literal text, no elements';
     });
     await shot('gate');
     if (!gateA) {
@@ -1206,7 +1211,12 @@ try {
     api,
     dataDir,
     gateId: gate.stories[0].id,
-    /** The gate story's chapter with the script-error frames (ids change on import). */
+    /**
+     * The gate story's chapters (ids change on import). Gate (a) names its chapter: the story
+     * opens at its current chapter, which an earlier engine's gate (c) left on the errors chapter.
+     */
+    gateChapter: gateStory.chapters[0].id,
+    /** The gate story's chapter with the script-error frames. */
     gateErrorsChapter: gateStory.chapters[1].id,
     hostile,
     ws,

@@ -1,7 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HtmlBlock } from '../../src/story/blocks/HtmlBlock';
-import { createRef } from 'react';
+import { createRef, useLayoutEffect, useRef } from 'react';
 import { setState } from '../../src/store';
 import {
   SandboxFrame,
@@ -157,6 +157,31 @@ describe('SandboxFrame', () => {
     send({ type: 'cs:error', nonce, message: 'Unexpected token' });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith('Unexpected token');
+  });
+
+  it('listens from the commit that inserts the frame (WebKit posts the error right away)', () => {
+    // The parent's layout effect runs after the frame's and before any passive effect: a message
+    // posted there must already reach the frame's listener.
+    const onError = vi.fn();
+    function Host() {
+      const ref = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {
+        const frame = ref.current!.querySelector('iframe')!;
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cs:error', nonce: nonceOf(frame), message: 'Script error.' },
+            source: frame.contentWindow,
+          }),
+        );
+      }, []);
+      return (
+        <div ref={ref}>
+          <SandboxFrame html="<p>x</p>" title="P" height={200} onError={onError} />
+        </div>
+      );
+    }
+    render(<Host />);
+    expect(onError).toHaveBeenCalledWith('Script error.');
   });
 
   it('a message flood stops the frame', () => {

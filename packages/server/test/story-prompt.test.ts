@@ -3,6 +3,7 @@ import { HARD_RULES } from '../src/agents/prompt';
 import { normalizeQuizAnswer, revealOf, stripStoryForView, type Quiz } from '@codesplainer/shared';
 import {
   CROSS_QUESTION_RULE,
+  GRADE_LANGUAGE_RULE,
   STORY_SYSTEM_PROMPT,
   buildStoryPrompt,
   quoteBlock,
@@ -509,6 +510,43 @@ describe('quiz, grade and quiz catch-up prompts (M3)', () => {
     expect(p.user).not.toContain('Which library validates bodies?');
     expect(p.user).not.toContain('zod schemas');
     expect(p.user).not.toContain('Every handler parses');
+  });
+
+  it('grade: an answer in another language is graded on content, feedback in the story language', () => {
+    const czech = 'Dočasný soubor se přejmenuje přes starý, takže zápis je atomický.';
+    const q2 = quiz.questions[1]!;
+    const answered: Quiz = {
+      ...quiz,
+      questions: quiz.questions.map((q) =>
+        q === q2
+          ? {
+              ...q,
+              attempts: q.attempts.map((a) => ({
+                ...a,
+                answer: { kind: 'free-text' as const, text: czech },
+              })),
+            }
+          : q,
+      ),
+    };
+    const english = story({
+      chapters: [{ ...ch, quizzes: [answered] }],
+      currentChapterId: 'c1',
+      question: 'How is data saved?',
+      language: { detected: 'English', latest: 'How is data saved?' },
+    });
+    const target = {
+      purpose: 'story-grade' as const,
+      chapterId: 'c1',
+      quizId: 'qz1',
+      questionId: 'q2',
+      attemptId: 'att1',
+    };
+    const grading = gradingContext(english, target)!;
+    const p = buildStoryPrompt(task(stripStoryForView(english), target, { grading }));
+    expect(p.user).toContain(quoteBlock(czech, 2000));
+    expect(p.user).toContain('# Language\nWrite every learner-facing string in English:');
+    expect(p.user).toContain(GRADE_LANGUAGE_RULE);
   });
 
   it('quiz: the hardest concepts, the giveaway rules and the cross-question rule', () => {

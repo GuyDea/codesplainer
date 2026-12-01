@@ -136,7 +136,9 @@ function validAnswers(round: CalibrationRound, body: CalibrationBody): AnswerIte
 }
 
 /**
- * One learner text as answer-language evidence. A confident text in another language switches
+ * One learner question (the story question or a follow-up) as answer-language evidence. Answers
+ * (free-text quiz answers, "Other" warm-up answers) are not questions and never come here.
+ * A confident text in another language switches
  * the story's language (with a "Switched to X · Undo" note at the trigger); when it leaves the
  * language uncertain, the story gets a language question (runs enqueued from now on wait for it).
  * Returns the runs a clear request released by answering an open question.
@@ -197,18 +199,6 @@ export class StoryService {
 
   private get answerLanguage(): string {
     return this.deps.settings.get().answerLanguage;
-  }
-
-  /** "Other" calibration answers are learner texts (answer language evidence). */
-  private noteOtherTexts(
-    tx: StoryTx,
-    story: Story,
-    items: AnswerItem[],
-    trigger: LanguageQuestion['trigger'],
-  ): void {
-    for (const { answer } of items)
-      if (answer.other)
-        releaseHeld(tx, story, noteText(story, answer.other, this.answerLanguage, trigger));
   }
 
   /**
@@ -489,7 +479,6 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
-    this.noteOtherTexts(tx, story, items, {});
     afterRoundAnswered(tx, story);
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items));
     return tx.commit();
@@ -536,7 +525,6 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
-    this.noteOtherTexts(tx, story, items, { chapterId: ch.id });
     tx.enqueue(ch.run, 'user');
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items, ch));
     return tx.commit();
@@ -813,17 +801,8 @@ export class StoryService {
     const knowledge = this.deps.knowledge;
     const tx = this.runner.begin(story);
     const base = { id: newId(), answer, at: nowIso(), recorded: false };
-    // Free text is the learner's writing; widget values are not.
-    if (answer.kind === 'free-text')
-      releaseHeld(
-        tx,
-        story,
-        noteText(story, answer.text, this.answerLanguage, {
-          chapterId: chapter.id,
-          quizId: quiz.id,
-          questionId: question.id,
-        }),
-      );
+    // An answer is not a question: its language never switches the story or asks (the grader
+    // grades the content and writes its feedback in the story's language).
     let attempt: QuizAttempt;
     let gradingRun: ReturnType<typeof newRun> | undefined;
     if ('agent' in grade) {

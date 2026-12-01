@@ -347,9 +347,10 @@ export function currentLanguageName(
 }
 
 /**
- * Update a story's language evidence from one learner text (the question, a follow-up, a free-text
- * quiz answer or an "Other" calibration answer) and say whether to ask the learner or that the
- * language switched. Answers follow the language of the latest text; the app asks only when unsure.
+ * Update a story's language evidence from one learner question (the story question or a
+ * follow-up; answers to quiz or warm-up questions never count) and say whether to ask the learner
+ * or that the language switched. Answers follow the language of the latest question; the app asks
+ * only when unsure.
  * - A clear request sets the language (and answers an open question).
  * - While a question is open, or once the learner chose (`confirmed`) or Settings → Answer
  *   language is set, nothing asks or switches; texts only add evidence.

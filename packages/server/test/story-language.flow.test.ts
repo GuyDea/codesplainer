@@ -1,10 +1,12 @@
 /**
  * The story's answer language end to end with the offline Demo provider: an ambiguous question
- * asks first (round 0, runs wait), a clear request never asks, a later text confidently in another
- * language switches at once (with a note), an unsure one asks to switch, the header control
+ * asks first (round 0, runs wait), a clear request never asks, a later question confidently in
+ * another language switches at once (with a note), an unsure one asks to switch, answers (quiz,
+ * warm-up "Other") never switch or ask, the header control
  * changes it and "Regenerate in <lang>" writes the chapter again. A fake Claude provider checks what reaches the prompts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { resolveAnswerLanguage } from '@codesplainer/shared';
 import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared';
 import {
   call,
@@ -232,7 +234,7 @@ describe('mid-story', () => {
     },
   );
 
-  it('a confident free-text quiz answer in another language switches; grading runs', async () => {
+  it('a free-text quiz answer in another language is an answer: no switch, no card', async () => {
     const s = await ready();
     const ch = s.chapters[0]!;
     let quizId = '';
@@ -266,19 +268,57 @@ describe('mid-story', () => {
       200,
     );
     expect(headOf(set).language?.question).toBeUndefined();
-    expect(headOf(set).language?.switched).toMatchObject({
-      from: 'English',
-      to: 'Czech',
-      trigger: { chapterId: ch.id, quizId, questionId },
-    });
+    expect(headOf(set).language?.switched).toBeUndefined();
+    expect(headOf(set).language?.detected).toBe('English');
     const graded = await waitForStory(server, s.id, (v) => {
       const question = v.chapters[0]!.quizzes.find((z) => z.id === quizId)!.questions.find(
         (x) => x.id === questionId,
       )!;
       return question.attempts.at(-1)?.grading.status === 'graded';
     });
-    expect(graded.language?.detected).toBe('Czech');
-    expect(graded.language?.explicit).toBeUndefined();
+    // The grading (and everything after it) stays in English.
+    expect(graded.language).toMatchObject({ detected: 'English' });
+    expect(graded.language?.switched).toBeUndefined();
+    expect(graded.language?.question).toBeUndefined();
+    expect(resolveAnswerLanguage(graded, '')).toEqual({ name: 'English' });
+    // A Czech follow-up still switches as before.
+    const asked = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+        question: 'Jak funguje řízení toku v TCP?',
+      }),
+      200,
+    );
+    expect(headOf(asked).language?.switched).toMatchObject({ from: 'English', to: 'Czech' });
+  });
+
+  it('a warm-up "Other" answer in another language is an answer: no switch, no card', async () => {
+    const s = await create({ kind: 'general', question: 'How does TCP congestion control work?' });
+    const v = await waitForStory(
+      server,
+      s.id,
+      (x) => x.calibration.rounds[0]?.run.status === 'done',
+    );
+    const round = v.calibration.rounds[0]!;
+    expect(round.questions.length).toBeGreaterThan(0);
+    const set = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'POST', url(s, '/calibration'), {
+        roundId: round.id,
+        answers: round.questions.map((q, i) =>
+          i === 0
+            ? {
+                questionId: q.id,
+                optionIds: [],
+                other:
+                  'Znám to jen trochu, v práci jsem to nikdy nepoužil a nevím, jak to funguje.',
+              }
+            : { questionId: q.id, optionIds: [], skipped: true },
+        ),
+      }),
+      200,
+    );
+    expect(headOf(set).language?.question).toBeUndefined();
+    expect(headOf(set).language?.switched).toBeUndefined();
+    expect(headOf(set).language?.detected).toBe('English');
   });
 
   it('held runs survive a restart repair and start once answered', async () => {

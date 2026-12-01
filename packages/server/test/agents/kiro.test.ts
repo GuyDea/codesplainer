@@ -8,6 +8,7 @@ import {
   KIRO_STORY_AGENT_NAME,
   createKiroProvider,
   kiroAgentConfig,
+  kiroEngineArgs,
 } from '../../src/agents/providers/kiro';
 import { AgentError, type AgentProvider } from '../../src/agents/types';
 import { readRecord, writeFakeClis, type FakeClis } from './fixtures';
@@ -128,6 +129,76 @@ describe('kiro agent engine (3.x)', () => {
       ['acp', '--agent', KIRO_AGENT_NAME],
     ]);
     expect(r.logged).toEqual([]);
+  });
+});
+
+describe('a Kiro CLI without the v2 engine (polish 5)', () => {
+  /** `kiro-cli acp --help` of 3.8.0 (shortened). */
+  const HELP_380 = [
+    'Start Agent Client Protocol (ACP) agent',
+    'Usage: kiro-cli acp [OPTIONS]',
+    'Options:',
+    '      --agent <AGENT>',
+    '          Name of the agent to use when starting the',
+    '          first session (v2 engine only)',
+    '      --agent-engine <ENGINE>',
+    '          Agent engine to use: "v2" or "v3" ("v1" runs',
+    '          v2). Overrides the acp.agentEngine setting.',
+    '          [possible values: v2, v1, v3]',
+    '      --auth-method <METHOD>',
+    '          Authentication owner for the v3 engine.',
+  ].join('\n');
+
+  it('reads the engines from acp --help', () => {
+    expect(kiroEngineArgs(HELP_380, '3.8.0')).toEqual({
+      ok: true,
+      args: ['--agent-engine', 'v2'],
+    });
+    expect(kiroEngineArgs('Usage: kiro-cli acp\n      --agent <AGENT>')).toEqual({
+      ok: true,
+      args: [],
+    });
+    // "v2" elsewhere in the help (the --agent text, a later option) doesn't count.
+    const v3only = HELP_380.replace('[possible values: v2, v1, v3]', '[possible values: v3]')
+      .replace('"v2" or "v3" ("v1" runs', '"v3"')
+      .replace('          v2). Overrides', '          Overrides');
+    const none = kiroEngineArgs(v3only, '4.0.0');
+    expect(none.ok).toBe(false);
+    expect(!none.ok && none.reason).toMatch(/^Kiro CLI 4\.0\.0 has no v2 agent engine\./);
+    expect(!none.ok && none.reason).toContain('--agent-engine v2');
+    const noAgent = kiroEngineArgs('Usage: kiro-cli acp\n      --agent-engine <ENGINE>  [v2]');
+    expect(noAgent.ok).toBe(false);
+    expect(!noAgent.ok && noAgent.reason).toMatch(/can't select an agent/);
+  });
+
+  it('detect shows an actionable reason and run never starts another engine', async () => {
+    process.env.FAKE_ACP_ENGINES = 'v3';
+    const provider = createKiroProvider({
+      dataDir: join(dir, 'data-v3'),
+      tracker: new ProcessTracker(),
+      homeDir: join(dir, 'home'),
+    });
+    try {
+      const settings = makeSettings((s) => (s.providers.kiro.command = fakes.acp));
+      const info = await provider.detect(settings, { refresh: true });
+      expect(info.available).toBe(false);
+      expect(info.reason).toMatch(/^Kiro CLI \S+ has no v2 agent engine\. Codesplainer needs it/);
+      expect(info.reason).toContain('Re-detect');
+      const task = makeTask({
+        folders: [{ alias: 'proj', path: project }],
+        graph: makeEntry({ type: 'question' }, 'How?', { provider: 'kiro' }),
+        settings,
+      });
+      const err = await provider.run(makeRequest(task)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AgentError);
+      expect((err as AgentError).code).toBe('unavailable');
+      expect((err as AgentError).message).toBe(info.reason);
+      // Nothing was spawned with the agent: no models probe, no run.
+      const record = await readRecord(fakes.record);
+      expect(record.filter((r) => r.event === 'start')).toEqual([]);
+    } finally {
+      delete process.env.FAKE_ACP_ENGINES;
+    }
   });
 });
 

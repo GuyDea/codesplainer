@@ -65,6 +65,43 @@ export function unsupportedKiroError(version: string | undefined): AgentError {
 }
 const DESCRIPTION = 'Kiro CLI over the Agent Client Protocol, limited to read, grep and glob.';
 
+/** The arguments that select the engine honouring the read-only agent, or why there is none. */
+export type KiroEngine =
+  | { ok: true; args: string[] }
+  | {
+      ok: false;
+      reason: string;
+      /** A failed check (not a verdict about this CLI). */ retry?: true;
+    };
+
+const kiroName = (version: string | undefined) => `Kiro CLI${version ? ` ${version}` : ''}`;
+const USE_ANOTHER =
+  'Install a Kiro CLI that supports "kiro-cli acp --agent-engine v2" and press Re-detect, or use another provider.';
+
+/**
+ * Which engine runs the managed read-only agent, from `kiro-cli acp --help`. Codesplainer selects
+ * it with `--agent`, which only the v2 engine reads on 3.x: a CLI with engines but without v2, or
+ * without `--agent`, is unsupported (never another engine, which could ignore the agent's tool
+ * limits). A CLI without engines (before 3.x) has one engine, which reads `--agent`.
+ */
+export function kiroEngineArgs(help: string, version?: string): KiroEngine {
+  if (!/--agent\b(?!-)/.test(help))
+    return {
+      ok: false,
+      reason: `${kiroName(version)} can't select an agent (kiro-cli acp has no --agent option), and Codesplainer runs Kiro only with its read-only agent (read, grep and glob). ${USE_ANOTHER}`,
+    };
+  const at = help.search(/--agent-engine\b/);
+  if (at < 0) return { ok: true, args: [] };
+  const rest = help.slice(at + '--agent-engine'.length);
+  const next = rest.search(/\n\s*-{1,2}[a-z]/i);
+  const section = next < 0 ? rest : rest.slice(0, next);
+  if (/\bv2\b/.test(section)) return { ok: true, args: ['--agent-engine', 'v2'] };
+  return {
+    ok: false,
+    reason: `${kiroName(version)} has no v2 agent engine. Codesplainer needs it: only the v2 engine applies Codesplainer's read-only agent (read, grep and glob). ${USE_ANOTHER}`,
+  };
+}
+
 interface ModelsProbe {
   models: ProviderModel[];
   currentModelId?: string;
@@ -96,7 +133,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
   const agentDir = join(kiroHome, '.kiro', 'agents');
   const modelsFile = join(ctx.dataDir, 'cache', 'kiro-models.json');
   const modelCache = new TtlCache<ModelsProbe>(MODELS_TTL_MS);
-  const engineCache = new TtlCache<string[]>(MODELS_TTL_MS);
+  const engineCache = new TtlCache<KiroEngine>(MODELS_TTL_MS);
   let engineLogged = false;
   let writes: Promise<unknown> = Promise.resolve();
 
@@ -126,25 +163,37 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
 
   /**
    * `--agent-engine v2` when this kiro-cli has engines (3.x): `--agent` and `--model` are v2-only
-   * and would pick v2 silently, so the choice is made visible. Older CLIs get nothing.
+   * and would pick v2 silently, so the choice is made visible. Older CLIs get nothing; a CLI
+   * without a v2 engine is unsupported (`kiroEngineArgs`). A failed --help is retried next time.
    */
-  function engineArgs(command: string): Promise<string[]> {
+  function engineArgs(command: string, version?: string, refresh = false): Promise<KiroEngine> {
     return binaryKey(command).then((key) =>
-      engineCache.get(key, async () => {
-        const help = await runProbe(command, ['acp', '--help'], {
-          timeoutMs: HELP_TIMEOUT_MS,
-          tracker: ctx.tracker,
-          env: childEnv(),
-        });
-        if (!/--agent-engine\b/.test(help.output)) return [];
-        if (!engineLogged) {
-          engineLogged = true;
-          ctx.log?.info(
-            'Kiro CLI: using --agent-engine v2 (the managed read-only agent configs need the v2 engine).',
-          );
-        }
-        return ['--agent-engine', 'v2'];
-      }),
+      engineCache.get(
+        key,
+        async (): Promise<KiroEngine> => {
+          const help = await runProbe(command, ['acp', '--help'], {
+            timeoutMs: HELP_TIMEOUT_MS,
+            tracker: ctx.tracker,
+            env: childEnv(),
+          });
+          if (!help.ok && !help.output)
+            return {
+              ok: false,
+              retry: true,
+              reason: `Could not check which agent engines ${kiroName(version)} has ("kiro-cli acp --help" failed${help.error ? `: ${clip(help.error, 120)}` : ''}). Press Re-detect in Settings → Providers.`,
+            };
+          const engine = kiroEngineArgs(help.output, version);
+          if (engine.ok && engine.args.length && !engineLogged) {
+            engineLogged = true;
+            ctx.log?.info(
+              'Kiro CLI: using --agent-engine v2 (the managed read-only agent configs need the v2 engine).',
+            );
+          }
+          return engine;
+        },
+        refresh,
+        (engine) => engine.ok || !engine.retry,
+      ),
     );
   }
 
@@ -152,11 +201,12 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
   async function probeModels(command: string): Promise<ModelsProbe> {
     await ensureAgent(KIRO_AGENT_NAME, SYSTEM_PROMPT);
     const engine = await engineArgs(command);
+    if (!engine.ok) return { models: [], error: engine.reason };
     const scratch = join(ctx.dataDir, 'scratch');
     await mkdir(scratch, { recursive: true });
     const client = new AcpClient({
       command,
-      args: ['acp', ...engine, '--agent', KIRO_AGENT_NAME],
+      args: ['acp', ...engine.args, '--agent', KIRO_AGENT_NAME],
       cwd: kiroHome,
       env: childEnv(),
       tracker: ctx.tracker,
@@ -242,6 +292,9 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
       };
     }
     const found = { ...base, command: loc.binary.path, version: loc.binary.version };
+    // Checked before anything is spawned with the agent: never mid-story.
+    const engine = await engineArgs(loc.binary.path, loc.binary.version, opts.refresh);
+    if (!engine.ok) return { ...found, reason: engine.reason };
     const probe = await models(loc.binary.path, opts.refresh).catch((e): ModelsProbe => ({
       models: [],
       error: errorMessage(e),
@@ -268,7 +321,8 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
     const agent = req.prompt.agent === 'story' ? KIRO_STORY_AGENT_NAME : KIRO_AGENT_NAME;
     await ensureAgent(agent, req.prompt.system);
     const model = req.model && req.model !== 'default' ? req.model : undefined;
-    const engine = await engineArgs(loc.binary.path);
+    const engine = await engineArgs(loc.binary.path, loc.binary.version);
+    if (!engine.ok) throw new AgentError('unavailable', engine.reason);
     try {
       return await runAcpGeneration({
         req,
@@ -276,7 +330,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
         command: loc.binary.path,
         args: [
           'acp',
-          ...engine,
+          ...engine.args,
           '--agent',
           agent,
           ...(model ? ['--model', model] : []),

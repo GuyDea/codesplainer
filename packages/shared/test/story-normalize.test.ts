@@ -15,6 +15,7 @@ import {
   type StoryNormalizeContext,
   normalizeGradeAnswer,
   normalizeQuizAnswer,
+  quizRoomForMore,
 } from '../src';
 import { raw } from './story-fixtures';
 import { KIRO_SAMPLES, kiroSample, kiroText } from './fixtures/kiro';
@@ -790,6 +791,24 @@ describe('normalizeQuizAnswer (M3)', () => {
     );
     expect(r.ok).toBe(true);
     expect(r.warnings).toContain('Question 1: the correct option is missing; dropped.');
+    // The draft lists it as a fixed sentence (the repair request), never with its labels.
+    expect(r.ok && r.value.dropped).toEqual(['Question 1: the correct option is missing.']);
+    expect(JSON.stringify(r.ok && r.value.dropped)).not.toContain('router');
+  });
+  it('a quiz without dropped questions has no dropped list', () => {
+    const r = normalizeQuizAnswer({ questions: [raw.multi()] }, CTX);
+    expect(r.ok && r.value.dropped).toBeUndefined();
+  });
+});
+
+describe('quizRoomForMore (polish 2)', () => {
+  const q = (n: number) => Array.from({ length: n }, () => ({}));
+  it('one extra question per skipped one, never beyond the count', () => {
+    expect(quizRoomForMore({ questions: q(2) })).toBe(0);
+    expect(quizRoomForMore({ questions: q(2), skipped: 1 })).toBe(1);
+    expect(quizRoomForMore({ questions: q(2), skipped: 1, added: 1 })).toBe(0);
+    expect(quizRoomForMore({ questions: q(1), skipped: 3, count: 3 })).toBe(2);
+    expect(quizRoomForMore({ questions: q(4), skipped: 1 })).toBe(0);
   });
 });
 

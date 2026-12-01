@@ -6,6 +6,7 @@ import {
   reexplainQuestion,
   retryStoryRun,
   revealQuestion,
+  addQuizQuestion,
   setQuizDraft,
   tryAnotherQuestion,
 } from '../../store';
@@ -22,6 +23,7 @@ export function storyQuizActions(storyId: string, chapterId: string): QuizAction
     reexplain: (quizId, questionId) => void reexplainQuestion(storyId, quizId, questionId),
     another: (quizId, questionId) =>
       void tryAnotherQuestion(storyId, chapterId, quizId, questionId),
+    addQuestion: (quizId) => void addQuizQuestion(storyId, chapterId, quizId),
     cancel: (runId) => void cancelStoryRun(storyId, runId),
     retry: (runId) => void retryStoryRun(storyId, runId),
     setDraft: setQuizDraft,

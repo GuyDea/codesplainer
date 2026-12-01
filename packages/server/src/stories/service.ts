@@ -26,6 +26,7 @@ import {
   type Quiz,
   type QuizAnswer,
   type QuizAttempt,
+  quizRoomForMore,
   isRoundOpen,
   openRound,
   exportFileName,
@@ -696,7 +697,7 @@ export class StoryService {
       .sort((a, b) => a.r - b.r || a.i - b.i)[0]?.q;
   }
 
-  /** "Test my understanding" (or "Try another question" with `anotherOf`). */
+  /** "Test my understanding" ("Try another question" with `anotherOf`, "Add another question" with `extraFor`). */
   createQuiz(
     space: ProfileSpace,
     id: string,
@@ -708,16 +709,21 @@ export class StoryService {
     const ch = this.usable(story, chapterId);
     if (ch.quizzes.some((q) => isRunPending(q.run)))
       throw conflict('A quiz for this chapter is still being written.');
-    const { focus: wanted, anotherOf, count, ...opts } = body;
+    const { focus: wanted, anotherOf, extraFor, count, ...opts } = body;
     let source: ReturnType<StoryService['question']> | undefined;
     if (anotherOf) {
       source = this.question(story, anotherOf.quizId, anotherOf.questionId);
       if (source.chapter !== ch) throw notFound('Question');
       this.assertRevealable(source.question);
     }
+    // "Add another question": one extra question for a question the quiz had to skip.
+    const short = extraFor ? ch.quizzes.find((q) => q.id === extraFor) : undefined;
+    if (extraFor && !short) throw notFound('Quiz');
+    if (short && quizRoomForMore(short) < 1)
+      throw conflict('This quiz has all the questions it can get.');
     let evict: Quiz | undefined;
     if (ch.quizzes.length >= STORY_LIMITS.quizzesPerChapter) {
-      evict = this.evictable(ch, source?.quiz.id);
+      evict = this.evictable(ch, source?.quiz.id ?? short?.id);
       if (!evict) throw conflict('Finish the running quiz first.');
     }
     const knowledge = this.deps.knowledge;
@@ -745,6 +751,8 @@ export class StoryService {
       // "Try another question" shows this question's answer (like Move on) and asks a new one.
       source.question.revealed = revealOf(source.key);
     }
+    if (short) short.added = (short.added ?? 0) + 1;
+    const extra = Boolean(source || short);
     const focus = source
       ? source.question.concept
       : wanted
@@ -758,9 +766,9 @@ export class StoryService {
       ...(focus ? { focus } : {}),
       chapterVersion: ch.version,
       questions: [],
-      origin: source ? 'another' : 'chapter',
+      origin: extra ? 'another' : 'chapter',
       keys: {},
-      ...(source ? { count: 1 } : count ? { count } : {}),
+      ...(extra ? { count: 1 } : count ? { count } : {}),
     };
     ch.quizzes.push(quiz);
     tx.enqueue(run, 'user');

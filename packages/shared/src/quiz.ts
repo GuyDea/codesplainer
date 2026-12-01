@@ -276,10 +276,27 @@ export const quizSchema = z.object({
   origin: z.enum(QUIZ_ORIGINS).default('chapter'),
   /** Questions asked for (1-4; the agent aims for 3 when 4). */
   count: z.number().int().min(1).max(STORY_LIMITS.questionsPerQuiz).optional(),
+  /** Questions the agent wrote that couldn't be used (still broken after the repair round). */
+  skipped: z.number().int().min(1).max(STORY_LIMITS.questionsPerQuiz).optional(),
+  /** "Add another question" quizzes created for the skipped ones. */
+  added: z.number().int().min(1).max(STORY_LIMITS.questionsPerQuiz).optional(),
   /** Answer keys by question id: server only, never in a view. */
   keys: z.record(z.string(), quizKeySchema).default({}),
 });
 export type Quiz = z.infer<typeof quizSchema>;
+
+/**
+ * How many "Add another question" quizzes a quiz may still get: one per skipped question, as long
+ * as the quiz has fewer questions than it would have had (never beyond its count).
+ */
+export function quizRoomForMore(
+  quiz: Pick<Quiz, 'count' | 'skipped' | 'added'> & { questions: readonly unknown[] },
+): number {
+  if (!quiz.skipped) return 0;
+  const max = quiz.count ?? STORY_LIMITS.questionsPerQuiz;
+  const missing = Math.min(quiz.skipped, max - quiz.questions.length);
+  return Math.max(0, missing - (quiz.added ?? 0));
+}
 
 type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** A question as clients see it: `whyHard` only once it can't give anything away. */
@@ -299,10 +316,12 @@ export const createQuizBodySchema = storyRunOptionsSchema
     focus: conceptSchema.optional(),
     /** "Try another question": the focus is read from this stored question. */
     anotherOf: z.object({ quizId: z.string().min(1), questionId: z.string().min(1) }).optional(),
+    /** "Add another question": one question for a question this quiz had to skip. */
+    extraFor: z.string().min(1).optional(),
     count: z.number().int().min(1).max(STORY_LIMITS.questionsPerQuiz).optional(),
   })
-  .refine((b) => !(b.focus && b.anotherOf), {
-    message: 'Send either focus or anotherOf, not both.',
+  .refine((b) => [b.focus, b.anotherOf, b.extraFor].filter(Boolean).length <= 1, {
+    message: 'Send only one of focus, anotherOf and extraFor.',
   });
 export type CreateQuizBody = z.infer<typeof createQuizBodySchema>;
 

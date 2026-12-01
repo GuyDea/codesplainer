@@ -1153,7 +1153,11 @@ export const QUIZ_ERRORS = {
     kind: 'unknown question kind',
     placeholder: 'it still contains a placeholder',
     widgetScript: 'the widget script has a syntax error',
+    extraWidget: 'a quiz has at most one interactive question',
+    extraDiagram: 'a quiz has at most one diagram question',
   },
+  /** The end of a repair request for dropped questions (after their "Question n: reason." list). */
+  fixDropped: 'Fix or replace these questions; keep the other questions as they are.',
 } as const;
 type QuizReason = keyof typeof QUIZ_ERRORS.reasons;
 
@@ -1177,6 +1181,11 @@ export interface QuizContext {
 export interface QuizDraft {
   questions: QuizQuestion[];
   keys: Record<string, QuizKey>;
+  /**
+   * Questions the agent wrote that couldn't be used, as fixed sentences ("Question 2: the correct
+   * option is missing."): a repair asks for them again, and their number is shown to the learner.
+   */
+  dropped?: string[];
 }
 
 const QUIZ_KIND_SYNONYMS: Record<string, QuizKind | 'truefalse'> = {
@@ -1653,14 +1662,8 @@ export function normalizeQuizAnswer(
                   : kind === 'free-text'
                     ? freeTextParts(q, explanation)
                     : widgetParts(q, explanation, local, n);
-      if (parts.kind === 'interactive-html' && widgets >= 1) {
-        warnings.push(`${n}: dropped, a quiz has at most one interactive question.`);
-        return;
-      }
-      if (parts.kind === 'diagram-click' && diagrams >= 1) {
-        warnings.push(`${n}: dropped, a quiz has at most one diagram question.`);
-        return;
-      }
+      if (parts.kind === 'interactive-html' && widgets >= 1) reject('extraWidget');
+      if (parts.kind === 'diagram-click' && diagrams >= 1) reject('extraDiagram');
       let concept = toConcept(q.concept);
       if (!concept) {
         concept = ctx.quiz.fallbackConcept;
@@ -1717,7 +1720,11 @@ export function normalizeQuizAnswer(
     questions.push({ id: qid, ...b.base, ...pub, attempts: [] } as unknown as QuizQuestion);
     keys[qid] = key;
   });
-  return { ok: true, value: { questions, keys }, warnings };
+  return {
+    ok: true,
+    value: { questions, keys, ...(reasons.length ? { dropped: reasons } : {}) },
+    warnings,
+  };
 }
 
 // ---- grading -------------------------------------------------------------------------------------

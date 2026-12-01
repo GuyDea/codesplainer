@@ -637,9 +637,11 @@ function quizOf(story: Story, where: RunLocation) {
 async function verifyQuiz(value: QuizDraft, workspace: Workspace | null) {
   const warnings: string[] = [];
   const questions: QuizQuestion[] = [];
+  const dropped = [...(value.dropped ?? [])];
   for (const [i, q] of value.questions.entries()) {
     if (quizScriptBroken(q)) {
       warnings.push(`Question ${i + 1}: dropped, ${QUIZ_ERRORS.reasons.widgetScript}.`);
+      dropped.push(`Question ${i + 1}: ${QUIZ_ERRORS.reasons.widgetScript}.`);
       continue;
     }
     let next = q;
@@ -663,7 +665,17 @@ async function verifyQuiz(value: QuizDraft, workspace: Workspace | null) {
     throw new StoryRunError(`The answer is not a valid quiz: ${QUIZ_ERRORS.none}`);
   const kept = new Set(questions.map((q) => q.id));
   const keys = Object.fromEntries(Object.entries(value.keys).filter(([id]) => kept.has(id)));
-  return { value: { questions, keys }, warnings };
+  return { value: { questions, keys, ...(dropped.length ? { dropped } : {}) }, warnings };
+}
+
+/**
+ * Questions the normaliser dropped are a repair-worthy defect while the quiz has fewer questions
+ * than asked for. The error is the normaliser's fixed sentences ("Question 2: the correct option
+ * is missing.") plus a fixed request: no agent text, so it may reach the repair prompt and warnings.
+ */
+export function droppedQuestionsLint(value: QuizDraft, count: number): string | undefined {
+  if (!value.dropped?.length || value.questions.length >= count) return undefined;
+  return [...value.dropped, QUIZ_ERRORS.fixDropped].join(' ');
 }
 
 const quiz: Handler<QuizDraft, QuizDraft> = {
@@ -694,14 +706,16 @@ const quiz: Handler<QuizDraft, QuizDraft> = {
     };
   },
   normalize: normalizeQuizAnswer,
-  lint(value) {
+  lint(value, task) {
     // Fixed reasons only: the V8 message could quote source tokens of the widget.
     for (const [i, q] of value.questions.entries()) {
       if (findPlaceholder(q) !== undefined || findPlaceholder(value.keys[q.id]) !== undefined)
         return `Question ${i + 1}: ${QUIZ_ERRORS.reasons.placeholder}.`;
       if (quizScriptBroken(q)) return `Question ${i + 1}: ${QUIZ_ERRORS.reasons.widgetScript}.`;
     }
-    return undefined;
+    const count =
+      task.target.purpose === 'story-quiz' ? task.target.count : STORY_LIMITS.questionsPerQuiz;
+    return droppedQuestionsLint(value, count);
   },
   verify: verifyQuiz,
   apply(tx, story, where, value) {
@@ -710,6 +724,9 @@ const quiz: Handler<QuizDraft, QuizDraft> = {
     const { chapter, quiz: q } = found;
     q.questions = value.questions;
     q.keys = value.keys;
+    const skipped = Math.min(value.dropped?.length ?? 0, STORY_LIMITS.questionsPerQuiz);
+    if (skipped) q.skipped = skipped;
+    else delete q.skipped;
     q.chapterVersion = chapter.version;
     touchQuiz(tx, chapter);
   },

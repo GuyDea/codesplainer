@@ -39,6 +39,8 @@ export interface QuizActions {
   reveal(quizId: string, questionId: string): void;
   reexplain(quizId: string, questionId: string): void;
   another(quizId: string, questionId: string): void;
+  /** "Add another question" for a question the quiz had to skip. */
+  addQuestion(quizId: string): void;
   cancel(runId: string): void;
   retry(runId: string): void;
   setDraft(quizId: string, questionId: string, answer: QuizAnswer): void;

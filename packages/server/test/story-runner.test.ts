@@ -1,5 +1,6 @@
 /** StoryRunner / StoryService intents: retry table, setCurrent, gating with kept content, priorities. */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { QUIZ_ERRORS, quizRoomForMore } from '@codesplainer/shared';
 import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared';
 import { AgentError, type AgentRunResult } from '../src/agents/types';
 import { StoryRunError } from '../src/stories/errors';
@@ -8,6 +9,7 @@ import { unsupportedKiroError } from '../src/agents/providers/kiro';
 import { outlineLanguageLint, PLACEHOLDER_ERROR } from '../src/stories/apply';
 import type { StoryTask } from '../src/stories/task';
 import { STORY_EXAMPLES } from '../src/agents/story-examples';
+import { buildRepairPrompt } from '../src/agents/prompt';
 import { kiroSample } from '../../shared/test/fixtures/kiro';
 import {
   call,
@@ -748,6 +750,143 @@ describe('broken playground scripts (H3)', () => {
     const text = JSON.stringify(quiz.run);
     expect(text).not.toContain('Invalid or unexpected token');
     expect(text).not.toContain('secretToken');
+  });
+});
+
+describe('dropped quiz questions (polish 2)', () => {
+  const SECRET = ['Zebra-prompt-417', 'omega-correct-label', 'omega-wrong-label', 'kept-answer-88'];
+  const choice = (n: number, label: string) => ({
+    kind: 'choice',
+    concept: { key: `c${n}`, label: `Concept ${n}` },
+    whyHard: 'Tricky.',
+    prompt: `Pick option ${n}.`,
+    options: [
+      { label, correct: true },
+      { label: `wrong ${n}`, correct: false, whyWrong: 'Not this one.' },
+    ],
+    explanation: 'Because.',
+  });
+  // Question 2 has no correct option: the normaliser can't use it.
+  const broken = {
+    kind: 'choice',
+    concept: { key: 'omega', label: 'Omega' },
+    whyHard: 'Tricky.',
+    prompt: SECRET[0],
+    options: [
+      { label: SECRET[1], correct: false },
+      { label: SECRET[2], correct: false },
+    ],
+    explanation: 'Because.',
+  };
+  const withBroken = () => ({ questions: [choice(1, SECRET[3]!), broken, choice(3, 'third')] });
+  const allValid = () => ({
+    questions: [choice(1, SECRET[3]!), choice(2, 'second'), choice(3, 'third')],
+  });
+  const REPAIR = `Question 2: ${QUIZ_ERRORS.reasons.noCorrect}. ${QUIZ_ERRORS.fixDropped}`;
+  const quizReady = async () => {
+    const s = await waitForStory(
+      server,
+      (await newStory()).id,
+      (v) => v.chapters[0]?.run.status === 'done',
+    );
+    const ch = s.chapters[0]!;
+    expectStatus(await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {}), 200);
+    const done = await waitForStory(
+      server,
+      s.id,
+      (v) => v.chapters[0]?.quizzes[0]?.run.status === 'done',
+    );
+    return { s: done, ch, quiz: done.chapters[0]!.quizzes[0]! };
+  };
+  /** Text of the dropped question, or the key of a kept one (its option labels are public). */
+  const leaks = (text: string, kept = false) =>
+    SECRET.filter((t) => text.includes(t) && !(kept && t === SECRET[3]));
+
+  it('a broken question is repairable: the repair round asks with fixed sentences only', async () => {
+    const errors: string[] = [];
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz'
+        ? withRepair(withBroken, allValid, errors)(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const { s, quiz } = await quizReady();
+    expect(errors).toEqual([REPAIR]);
+    expect(leaks(errors.join(' '))).toEqual([]);
+    expect(quiz.questions).toHaveLength(3);
+    expect(quiz.skipped).toBeUndefined();
+    expect(quiz.run.warnings).toEqual(['First answer was invalid; asked for a fix.']);
+    // The quiz prompt's repair request would quote exactly this error (buildRepairPrompt).
+    expect(buildRepairPrompt(REPAIR)).not.toMatch(/Zebra|omega|kept-answer/);
+    expect(leaks(JSON.stringify(quiz.run.warnings))).toEqual([]);
+    expect(leaks(JSON.stringify(await getStory(server, s.id)), true)).toEqual([]);
+  });
+
+  it('still broken after the repair: skipped (counted), masked warnings, Add another question once', async () => {
+    const errors: string[] = [];
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz'
+        ? withRepair(withBroken, withBroken, errors)(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const { s, ch, quiz } = await quizReady();
+    expect(errors).toEqual([REPAIR, REPAIR]);
+    expect(quiz.questions).toHaveLength(2);
+    expect(quiz.skipped).toBe(1);
+    expect(quizRoomForMore(quiz)).toBe(1);
+    expect(quiz.run.warnings).toEqual([
+      'Question 2: the correct option is missing; dropped.',
+      'First answer was invalid; asked for a fix.',
+      'Answer still invalid after the repair round.',
+    ]);
+    // No warning names a question's text or key; the dropped question is in no view text.
+    expect(leaks(JSON.stringify(quiz.run.warnings))).toEqual([]);
+    expect(leaks(JSON.stringify(await getStory(server, s.id)), true)).toEqual([]);
+
+    const set = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {
+        extraFor: quiz.id,
+      }),
+      200,
+    );
+    const quizzes = set.changes.flatMap((c) => (c.kind === 'quiz' ? [c.quiz] : []));
+    expect(quizzes.find((z) => z.id === quiz.id)?.added).toBe(1);
+    const extra = quizzes.find((z) => z.id !== quiz.id)!;
+    expect(extra).toMatchObject({ origin: 'another', count: 1 });
+    await waitForStory(server, s.id, (v) =>
+      v.chapters[0]!.quizzes.some((z) => z.id === extra.id && z.run.status === 'done'),
+    );
+    // One extra question per skipped one.
+    const again = await storyCall<ErrorBody>(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {
+      extraFor: quiz.id,
+    });
+    expect(again.status).toBe(409);
+    const unknown = await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {
+      extraFor: 'nope',
+    });
+    expect(unknown.status).toBe(404);
+    const both = await storyCall(server, 'POST', url(s, `/chapters/${ch.id}/quizzes`), {
+      extraFor: quiz.id,
+      focus: { key: 'x', label: 'X' },
+    });
+    expect(both.status).toBe(400);
+  });
+
+  it('no repair when the quiz still has every question it asked for', async () => {
+    const errors: string[] = [];
+    claude.behaveStory((req) =>
+      req.purpose === 'story-quiz'
+        ? withRepair(
+            () => ({ questions: [...withBroken().questions, choice(4, 'fourth'), choice(5, 'x')] }),
+            allValid,
+            errors,
+          )(req)
+        : Promise.resolve(storyAnswer(req, 1, 'claude')),
+    );
+    const { quiz } = await quizReady();
+    expect(errors).toEqual([]);
+    expect(quiz.questions).toHaveLength(4);
+    expect(quiz.skipped).toBe(1);
+    expect(quizRoomForMore(quiz)).toBe(0);
   });
 });
 

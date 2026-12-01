@@ -340,6 +340,11 @@ export const tryAnotherQuestion = (
     api.createQuiz(storyId, chapterId, { anotherOf: { quizId, questionId }, ...storyRunChoice() }),
   );
 
+/** "Add another question": one extra question for a question the quiz had to skip. */
+export const addQuizQuestion = (storyId: string, chapterId: string, quizId: string) =>
+  mutate("Couldn't add a question", () =>
+    api.createQuiz(storyId, chapterId, { extraFor: quizId, ...storyRunChoice() }),
+  );
 /** Check answer: graded on the server (typed kinds at once, free text by a grading run). */
 export const answerQuestion = (
   storyId: string,

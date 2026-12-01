@@ -43,6 +43,7 @@ function actions(): QuizActions & { answers: QuizAnswer[] } {
     reveal: vi.fn(),
     reexplain: vi.fn(),
     another: vi.fn(),
+    addQuestion: vi.fn(),
     cancel: vi.fn(),
     retry: vi.fn(),
     setDraft: setQuizDraft,
@@ -311,5 +312,50 @@ describe('question regions (L5)', () => {
     expect(names).toContain('Quiz 1, question 1');
     expect(names).toContain('Extra question 1');
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('skipped questions (polish 2)', () => {
+  const story = storyView({ id: 's1' });
+  const warning = 'Question 2: the correct option is missing; dropped.';
+  const panel = (quiz: Quiz, acts = actions()) => {
+    const v = viewOf([quiz])[0]!;
+    const ch = { ...chapter({ id: 'c1' }), quizzes: [v] };
+    render(<QuizPanel story={story} chapter={ch} quiz={v} actions={acts} />);
+    return acts;
+  };
+  const z = sampleQuizzes[0]!;
+  const short: Quiz = {
+    ...z,
+    questions: z.questions.slice(0, 2),
+    skipped: 1,
+    run: { ...z.run, warnings: [warning] },
+  };
+
+  it('a friendly notice and "Add another question"; technical detail behind a disclosure', () => {
+    const acts = panel(short);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain("One question couldn't be used and was skipped.");
+    expect(status.textContent).not.toContain('dropped');
+    fireEvent.click(screen.getByRole('button', { name: 'Add another question' }));
+    expect(acts.addQuestion).toHaveBeenCalledWith(z.id);
+    const details = screen.getByText('Technical details').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(warning);
+  });
+
+  it('no button once the extra question was added or the quiz is full', () => {
+    panel({ ...short, added: 1 });
+    expect(screen.getByRole('status').textContent).toContain('was skipped');
+    expect(screen.queryByRole('button', { name: 'Add another question' })).toBeNull();
+    cleanup();
+    panel({ ...short, questions: z.questions, count: z.questions.length });
+    expect(screen.queryByRole('button', { name: 'Add another question' })).toBeNull();
+  });
+
+  it('nothing is shown without skipped questions', () => {
+    panel({ ...z, run: { ...z.run, warnings: [] } });
+    expect(screen.queryByText(/couldn't be used/)).toBeNull();
+    expect(screen.queryByText('Technical details')).toBeNull();
   });
 });

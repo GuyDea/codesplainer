@@ -303,6 +303,7 @@ function Playground() {
                 },
                 reexplain: (quizId, questionId) => push(`re-explain ${quizId}/${questionId}`),
                 another: (quizId, questionId) => push(`try another ${quizId}/${questionId}`),
+                addQuestion: (quizId) => push(`add a question to ${quizId}`),
                 cancel: (runId) => push(`cancel ${runId}`),
                 retry: (runId) => push(`retry ${runId}`),
                 setDraft: setQuizDraft,

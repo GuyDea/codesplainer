@@ -3,10 +3,12 @@
  * state while the questions are written, and one card per question.
  */
 import type { ReactNode } from 'react';
+import { Plus } from 'lucide-react';
 import {
   HIDDEN_CONCEPT,
   PROVIDER_LABELS,
   isRunPending,
+  quizRoomForMore,
   viewRawLocked,
   type ChapterView,
   type QuizView,
@@ -14,7 +16,7 @@ import {
 } from '@codesplainer/shared';
 import { RunProgress } from '../../screens/story/RunProgress';
 import { RunState } from '../../screens/story/RunState';
-import { Badge } from '../../ui';
+import { Badge, Button } from '../../ui';
 import { jumpToCatchUp, useAppStore } from '../../store';
 import { QuizQuestionCard, type QuestionCatchUp, type QuizActions } from './QuizQuestionCard';
 
@@ -35,6 +37,11 @@ export function questionCatchUp(
 }
 
 export const QUIZ_RAW_NOTE = 'This may contain the answers the agent intended.';
+/** The learner-facing notice for questions the agent wrote that couldn't be used. */
+export const skippedNotice = (n: number) =>
+  n === 1
+    ? "One question couldn't be used and was skipped."
+    : `${n} questions couldn't be used and were skipped.`;
 
 export function QuizPanel({
   story,
@@ -115,10 +122,30 @@ export function QuizPanel({
               beforeGrading={questionSlot?.(quiz.id, q.id)}
             />
           ))}
+          {quiz.skipped ? (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span>{skippedNotice(quiz.skipped)}</span>
+              {quizRoomForMore(quiz) > 0 ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={Plus}
+                  disabled={chapter.quizzes.some((z) => isRunPending(z.run))}
+                  onClick={() => actions.addQuestion(quiz.id)}
+                >
+                  Add another question
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {quiz.run.warnings.length ? (
-            <p className="text-xs text-muted">
-              {PROVIDER_LABELS[quiz.run.provider]}: {quiz.run.warnings.join(' ')}
-            </p>
+            // Technical detail (fixed sentences for quiz runs) stays behind a disclosure.
+            <details className="text-xs text-muted">
+              <summary className="cursor-pointer select-none">Technical details</summary>
+              <p className="mt-1 break-words">
+                {PROVIDER_LABELS[quiz.run.provider]}: {quiz.run.warnings.join(' ')}
+              </p>
+            </details>
           ) : null}
         </>
       )}

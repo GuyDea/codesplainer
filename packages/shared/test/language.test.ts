@@ -140,4 +140,13 @@ describe('the answer language of a story', () => {
     expect(resolveAnswerLanguage(s, '')).toEqual({ quote: 'Dvořák?' });
   });
 
+  it('a text without evidence does not replace the quoted text', () => {
+    const s = fresh('Wie geht TCP?');
+    expect(s.language).toEqual({ latest: 'Wie geht TCP?' });
+    noteLearnerText(s, 'zod?');
+    expect(s.language).toEqual({ latest: 'Wie geht TCP?' });
+    // An unsure text with some evidence does.
+    noteLearnerText(s, 'Why?');
+    expect(s.language).toEqual({ latest: 'Why?' });
+  });
 });

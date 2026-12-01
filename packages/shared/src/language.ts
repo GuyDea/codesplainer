@@ -185,8 +185,9 @@ const LATEST_CHARS = 160;
 /**
  * Update a story's language evidence from one learner text (the question, a follow-up, a free-text
  * quiz answer or an "Other" calibration answer). An explicit request stays in force until the next
- * one. A text with a confident language becomes the latest evidence; an unsure text ("ok", "zod")
- * only counts while nothing better is known.
+ * one. A text with a confident language becomes the latest evidence. While nothing is confident,
+ * an unsure text with some evidence ("Why?") becomes the quoted text; one without any ("zod?")
+ * only fills an empty slot.
  */
 export function noteLearnerText(story: Pick<Story, 'language'>, text: string): void {
   const trimmed = text.trim();
@@ -198,7 +199,7 @@ export function noteLearnerText(story: Pick<Story, 'language'>, text: string): v
   if (detected?.confident) {
     lang.detected = detected.name;
     lang.latest = trimmed.slice(0, LATEST_CHARS);
-  } else if (!lang.detected) {
+  } else if (!lang.detected && (detected || !lang.latest)) {
     lang.latest = trimmed.slice(0, LATEST_CHARS);
   }
   story.language = lang;

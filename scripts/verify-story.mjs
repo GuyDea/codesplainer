@@ -24,6 +24,11 @@
  *   6. the M4 scenarios: a general story from "Learn anything" on the home screen (no workspace)
  *      with the "not verified against sources" label, a visualisation and a playground whose
  *      slider changes its caption, no code blocks, listed under "General stories".
+ *   7. the polish scenarios (Demo flags "[demo: broken quiz, long labels]"): a long German
+ *      assumption chip cut at a word boundary with the full label as tooltip, a dropped quiz
+ *      question → a friendly notice and "Add another question", a Czech free-text answer in an
+ *      English story → no switch, no card, English feedback, and the code panel hidden in a
+ *      general story and back in the code story.
  * Results and screenshots go to .agents/tasks/story-mode/verification/ (results-M4.json).
  * Exit code 0 = everything passed, 1 = a check failed, 2 = not run (no build or no network).
  */
@@ -423,6 +428,8 @@ async function runEngine(pw, engine, ctx) {
     await quizScenarios(page, ctx, engine, check, shot);
     // ---- 6. M4 scenarios (AC 63: a general story end to end) -----------------------------------
     await generalScenarios(page, ctx, engine, check, shot);
+    // ---- 7. polish: long chip labels, skipped questions, answer language, code panel scope ----
+    await polishScenarios(page, ctx, engine, check, shot);
   } finally {
     record.pageErrors = pageErrors;
     await browser.close();
@@ -1196,6 +1203,143 @@ async function generalScenarios(page, ctx, engine, check, shot) {
         .waitFor({ timeout: 10_000 });
       await shot('language-question');
       return 'asked, answered with key 1, warm-up round 1 followed, header shows Czech';
+    },
+  );
+}
+
+// ---- polish: long chip labels, skipped questions, answer language, code panel scope -----------
+
+const LONG_LABEL = 'Wärmeübertragung zwischen heißen und kalten Flüssigkeiten';
+const SKIPPED_NOTICE = "One question couldn't be used and was skipped.";
+const CZECH_ANSWER = 'Protože proces mění vstup, změna na vstupu způsobí změnu na výstupu.';
+
+async function polishScenarios(page, ctx, engine, check, shot) {
+  const api = (...args) => ctx.api(...args);
+  const base = () => ctx.base;
+  const { ws } = ctx;
+  const waitStory = async (id, until, timeout = 20_000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const s = await api('GET', `/api/stories/${id}`);
+      if (until(s)) return s;
+      await sleep(150);
+    }
+    throw new Error('story did not reach the expected state');
+  };
+  await api('POST', '/api/knowledge/reset');
+  const created = await api('POST', '/api/stories', {
+    question: `How does a heat pump work? (${engine}) [demo: broken quiz, long labels]`,
+    calibrate: false,
+    provider: 'mock',
+  });
+  const story = await waitStory(created.id, (s) => s.chapters[0]?.run.status === 'done');
+  const ch = story.chapters[0];
+  await check(
+    'polish-3: a long German chip label is cut at a word boundary, full label as tooltip',
+    async () => {
+      await gotoHash(page, base(), `#/s/${story.id}/ch/${ch.id}`);
+      const chip = page
+        .getByRole('group', { name: 'Assumed knowledge' })
+        .locator(`button[title*=${JSON.stringify(LONG_LABEL)}]`)
+        .first();
+      await chip.waitFor({ timeout: 15_000 });
+      const shown = (await chip.locator('span').first().textContent()) ?? '';
+      const aria = (await chip.getAttribute('aria-label')) ?? '';
+      assert(aria.includes(LONG_LABEL), `aria-label: ${aria}`);
+      assert(!shown.includes(LONG_LABEL), `shown in full: ${shown}`);
+      const cut = /Wärme[^…]*(?=…)/.exec(shown)?.[0];
+      assert(cut, `no shortened label in "${shown}"`);
+      assert(
+        LONG_LABEL.startsWith(cut) && LONG_LABEL[cut.length] === ' ',
+        `"${cut}" is not cut at a word boundary`,
+      );
+      await chip.hover();
+      await shot('polish-long-chip');
+      return `shown "${shown}"`;
+    },
+  );
+  const panel = page.getByRole('region', { name: 'Check your understanding' }).first();
+  let quizzed = false;
+  await check(
+    'polish-2: a dropped quiz question shows a friendly notice, no technical text',
+    async () => {
+      await gotoHash(page, base(), `#/s/${story.id}/ch/${ch.id}`);
+      await page.getByRole('button', { name: 'Test my understanding' }).click();
+      await page.getByRole('region', { name: 'Quiz 1, question 2' }).waitFor({ timeout: 20_000 });
+      quizzed = true;
+      await panel.getByText(SKIPPED_NOTICE).waitFor({ timeout: 10_000 });
+      const visible = await panel.evaluate((el) => el.innerText);
+      const all = (await panel.textContent()) ?? '';
+      assert(!all.includes('Demo broken question'), 'the dropped question is in the page');
+      for (const t of ['correct option is missing', 'Question 1:', 'JSON', 'schema'])
+        assert(!visible.includes(t), `visible technical text: ${t}`);
+      const s = await api('GET', `/api/stories/${story.id}`);
+      const quiz = s.chapters[0].quizzes[0];
+      assert(quiz.skipped === 1 && quiz.questions.length === 2, JSON.stringify(quiz.skipped));
+      await shot('polish-skipped');
+      await panel.getByRole('button', { name: 'Add another question' }).click();
+      await page
+        .getByText(
+          'Quick check: what is the best way to really understand this part of the chapter?',
+        )
+        .waitFor({ timeout: 20_000 });
+      await page.getByText(SKIPPED_NOTICE).waitFor();
+      assert(
+        (await page.getByRole('button', { name: 'Add another question' }).count()) === 0,
+        'Add another question still offered',
+      );
+      return 'notice shown, technical details collapsed, one extra question added';
+    },
+  );
+  if (quizzed)
+    await check(
+      'polish-1: a Czech free-text answer in an English story: no switch, no card, English feedback',
+      async () => {
+        const q1 = page.getByRole('region', { name: 'Quiz 1, question 1' });
+        await q1
+          .getByRole('textbox', { name: 'Quiz 1, question 1: your answer' })
+          .fill(CZECH_ANSWER);
+        await q1.getByRole('button', { name: 'Check answer' }).click();
+        const status = q1.getByRole('status').filter({ hasText: 'Partly there' });
+        await status.waitFor({ timeout: 15_000 });
+        const feedback = (await status.textContent()) ?? '';
+        assert(/Think about what happens/.test(feedback), `feedback: ${feedback}`);
+        await sleep(500);
+        const s = await api('GET', `/api/stories/${story.id}`);
+        assert(s.language?.detected === 'English', `language ${JSON.stringify(s.language)}`);
+        assert(!s.language?.switched && !s.language?.question, 'switched or asked');
+        assert(
+          (await page.getByRole('region', { name: 'Answer language question' }).count()) === 0,
+          'a language card is shown',
+        );
+        await page.getByRole('button', { name: /^Answer language: English/ }).waitFor();
+        await shot('polish-czech-answer');
+        return `feedback "${feedback.trim().slice(0, 80)}", language stays English`;
+      },
+    );
+  await check(
+    'polish-4: the code panel is closed in a workspace-less story and back in the code story',
+    async () => {
+      const code = await api('POST', '/api/stories', {
+        workspaceId: ws.id,
+        question: `Where does the program start? (${engine} code panel)`,
+        calibrate: false,
+        provider: 'mock',
+      });
+      const s = await waitStory(code.id, (v) => v.chapters[1]?.run.status === 'done');
+      const codeHash = `#/s/${s.id}/ch/${s.chapters[1].id}`;
+      const aside = page.getByRole('complementary', { name: 'Code', exact: true });
+      await gotoHash(page, base(), codeHash);
+      await page.getByRole('button', { name: 'Open in code panel' }).first().click();
+      await aside.waitFor({ timeout: 15_000 });
+      await gotoHash(page, base(), `#/s/${story.id}/ch/${ch.id}`);
+      await page.getByRole('heading', { name: ch.title }).waitFor({ timeout: 10_000 });
+      await sleep(400);
+      assert((await aside.count()) === 0, 'the code panel shows in a general story');
+      await shot('polish-general-no-code');
+      await gotoHash(page, base(), codeHash);
+      await aside.waitFor({ timeout: 10_000 });
+      return 'shown → hidden in the general story → shown again';
     },
   );
 }

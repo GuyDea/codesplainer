@@ -36,6 +36,12 @@
  *   and suggests a quiz, "Watch it work" may ask about cause and effect first, "Common pitfalls"
  *   adds a pseudo-code snippet; no code blocks, no refs; quizzes 1-3 on the four parts cover the
  *   seven kinds again; grading looks for cause/effect/because.
+ * - demo flags in a general story's question ("How does a heat pump work? [demo: broken quiz,
+ *   long labels]", stripped from the topic) exercise edge cases in the browser: "broken quiz"
+ *   makes a chapter's first quiz start with a choice question without a correct option (dropped →
+ *   skipped notice), then quiz 3's free-text and true/false; "long labels" adds a long German
+ *   assumption ("Wärmeübertragung zwischen heißen und kalten Flüssigkeiten") to the outline and
+ *   chapter 1. An "Add another question" quiz is one choice question on the chapter's concept.
  * Every step calls scan.step() (activity + CODESPLAINER_MOCK_DELAY_MS) and honours abort.
  */
 import { basename, join, relative } from 'node:path';
@@ -1018,9 +1024,28 @@ async function gradeAnswer(task: StoryTask, scan: Scan) {
 const TOPIC_LEAD =
   /^(?:(?:please\s+)?(?:explain|teach me|tell me about|help me understand|show me)\s+(?:about\s+)?(?:how\s+)?|(?:how|what|why)\s+(?:does|do|did|is|are|was|were|can|could)\s+)/i;
 
+/** "[demo: broken quiz, long labels]" in a general story's question (see the header). */
+const DEMO_FLAGS = /\s*\[demo:([^\]]*)\]/gi;
+
+function demoFlags(question: string): Set<string> {
+  const flags = new Set<string>();
+  for (const m of question.matchAll(DEMO_FLAGS))
+    for (const f of (m[1] ?? '').split(',')) if (f.trim()) flags.add(f.trim().toLowerCase());
+  return flags;
+}
+
+/** A long German label: stored whole, shortened at a word boundary in chips. */
+const LONG_LABEL = {
+  key: 'waermeuebertragung',
+  label: 'Wärmeübertragung zwischen heißen und kalten Flüssigkeiten',
+  level: 'used',
+  treatment: 'abbreviated',
+};
+
 /** "How does a jet engine work?" → subject "a jet engine", topic "jet engine" (≤ 4 words). */
 function topicOf(question: string): { subject: string; topic: string } {
   const cleaned = question
+    .replace(DEMO_FLAGS, '')
     .trim()
     .replace(/[?!.]+$/, '')
     .replace(TOPIC_LEAD, '')
@@ -1165,17 +1190,18 @@ async function generalOutline(task: StoryTask, scan: Scan) {
       ]
     : [];
   const topicAssumption = level && !gap ? [{ ...main, level: 'used', treatment: 'skipped' }] : [];
+  const long = demoFlags(task.story.question).has('long labels') ? [LONG_LABEL] : [];
   return {
     title: words(`How ${subject} works`, 7),
     summary: `A short lesson on ${subject}: the big idea, its parts, how they work together and the usual mistakes.`,
-    prerequisites: [READING_PICTURES, ...topicAssumption],
+    prerequisites: [READING_PICTURES, ...long, ...topicAssumption],
     chapters: [
       ...nutshell,
       ...GENERAL_CHAPTERS.map((c, i) => ({
         title: c.title,
         goal: c.goal.replace('{topic}', subject),
         why: c.why,
-        assumes: i === 0 ? [READING_PICTURES] : [],
+        assumes: i === 0 ? [READING_PICTURES, ...long] : [],
         explains: [chapterConcept(topic, c.explains)],
       })),
     ],
@@ -1297,7 +1323,13 @@ async function generalChapter(task: StoryTask, scan: Scan, chapter: Chapter, ind
     summary: `${chapter.title}: ${chapter.goal}.`,
     keyPoints: [] as string[],
     blocks: [] as RawBlock[],
-    assumes: index === 0 ? [READING_PICTURES] : [],
+    assumes:
+      index === 0
+        ? [
+            READING_PICTURES,
+            ...(demoFlags(task.story.question).has('long labels') ? [LONG_LABEL] : []),
+          ]
+        : [],
     explains: [chapterConcept(topic, spec?.explains ?? chapter.title)],
     suggestQuiz: index === 1,
     questions: [] as unknown[],
@@ -1499,17 +1531,36 @@ async function generalQuiz(task: StoryTask, scan: Scan) {
   await scan.step('Picking the hardest concepts');
   if (t.focus && t.count === 1) return { questions: [anotherQuestion(t.focus, true)] };
   const chapter = task.story.chapters.find((c) => c.id === t.chapterId);
+  const { topic } = topicOf(task.story.question);
+  // "Add another question": one question on the chapter's concept.
+  if (chapter?.quizzes.find((q) => q.id === t.quizId)?.origin === 'another')
+    return {
+      questions: [anotherQuestion(chapter.explains[0] ?? chapterConcept(topic, 'parts'), true)],
+    };
   const own = chapter?.quizzes.filter((q) => q.origin === 'chapter') ?? [];
   const index = Math.max(
     0,
     own.findIndex((q) => q.id === t.quizId),
   );
-  const { topic } = topicOf(task.story.question);
   await scan.step('Writing the questions');
+  if (index === 0 && demoFlags(task.story.question).has('broken quiz'))
+    return { questions: [brokenQuestion(topic), ...generalQuizThree(topic)].slice(0, t.count) };
   const questions = [generalQuizOne(topic), generalQuizTwo(topic), generalQuizThree(topic)][
     index % 3
   ] as RawQuestion[];
   return { questions: questions.slice(0, t.count) };
+}
+
+/** A choice question without a correct option: the normaliser drops it ("broken quiz" flag). */
+function brokenQuestion(topic: string): RawQuestion {
+  return quizQuestion({
+    kind: 'choice',
+    concept: chapterConcept(topic, 'parts'),
+    whyHard: 'Demo: this question has no correct option.',
+    prompt: 'Demo broken question: which part has no correct answer?',
+    options: [option('Input', false, 'Demo.'), option('Output', false, 'Demo.')],
+    explanation: 'Demo: never shown.',
+  });
 }
 
 /** Answers of a general story: the same purposes, no file reads, no code blocks, no refs. */

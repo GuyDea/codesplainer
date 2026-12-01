@@ -200,7 +200,17 @@ describe('the answer language of a story', () => {
     expect(noteLearnerText(s, 'why?')).toBeUndefined();
     expect(noteLearnerText(s, 'ok thanks')).toBeUndefined();
     expect(noteLearnerText(s, 'Dvořák?')).toBeUndefined();
+    expect(noteLearnerText(s, 'Wie geht das?')).toBeUndefined();
     expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'German' });
+  });
+
+  it('an unsure follow-up asks only with real evidence', () => {
+    const { s } = fresh(STORY_QUESTION);
+    expect(noteLearnerText(s, 'I use pnpm every day')).toBeUndefined();
+    expect(noteLearnerText(s, 'Wie geht das?')).toMatchObject({
+      kind: 'switch',
+      suggested: 'German',
+    });
   });
 
   it('an ambiguous follow-up in another language asks to switch', () => {

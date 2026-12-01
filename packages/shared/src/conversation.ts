@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANGUAGE_NAME_RE } from './language';
 import { codeRefSchema, graphSpecSchema } from './graph';
 import { DETAIL_LEVELS } from './kinds';
 import { providerIdSchema } from './providers';
@@ -106,6 +107,8 @@ export const graphEntrySchema = z.object({
   starred: z.boolean().optional(),
   /** Number of generation attempts (retries increment it). */
   attempt: z.number().int().positive().default(1),
+  /** The answer language the asker chose for an ambiguous question ("in Czech" as topic or request). */
+  answerLanguage: z.string().max(40).regex(LANGUAGE_NAME_RE).optional(),
 });
 export type GraphEntry = z.infer<typeof graphEntrySchema>;
 

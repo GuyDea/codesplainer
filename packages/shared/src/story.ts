@@ -169,6 +169,10 @@ export const catchUpSchema = z.object({
 });
 export type CatchUp = z.infer<typeof catchUpSchema>;
 
+/** Explain differently / more simply / the same again in the story's answer language. */
+export const CHAPTER_VARIANTS = ['different', 'simpler', 'language'] as const;
+export type ChapterVariant = (typeof CHAPTER_VARIANTS)[number];
+
 export const chapterObject = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(STORY_LIMITS.chapterTitleChars),
@@ -179,7 +183,7 @@ export const chapterObject = z.object({
   run: storyRunSchema,
   /** +1 on every successful (re)generation. */
   version: z.number().int().nonnegative().default(0),
-  variant: z.enum(['different', 'simpler']).optional(),
+  variant: z.enum(CHAPTER_VARIANTS).optional(),
   content: chapterContentSchema.optional(),
   explains: z.array(conceptSchema).max(STORY_LIMITS.explains).default([]),
   /** Mid-story questions (M2); `.run` is a record of the run that asked, with its own id. */

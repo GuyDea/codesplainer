@@ -248,9 +248,9 @@ const isAutoExpandQuestion = (entry: GraphEntry): boolean =>
   (!entry.question.trim() || /^expand\b/i.test(entry.question.trim()));
 
 /** The closest question actually written by the user (for the language rule). */
-function humanQuestion(task: GenerationTask): string | undefined {
+function humanQuestion(task: GenerationTask): GraphEntry | undefined {
   const chain = [task.graph, ...[...task.ancestors].reverse()];
-  return chain.find((g) => g.question.trim() && !isAutoExpandQuestion(g))?.question;
+  return chain.find((g) => g.question.trim() && !isAutoExpandQuestion(g));
 }
 
 function overviewLines(overview: WorkspaceOverview | undefined): string[] {
@@ -479,7 +479,7 @@ function rulesSection(task: GenerationTask): string[] {
   const info = DETAIL_LEVEL_INFO[task.graph.detail];
   const human = humanQuestion(task);
   const lang = human
-    ? textAnswerLanguage(human, task.settings.answerLanguage)
+    ? textAnswerLanguage(human.question, task.settings.answerLanguage, human.answerLanguage)
     : { name: task.settings.answerLanguage.trim() || 'English' };
   const language =
     'name' in lang ? lang.name : `the language of the user's question ${quote(lang.quote, 120)}`;

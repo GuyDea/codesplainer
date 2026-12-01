@@ -49,6 +49,7 @@ import {
   type ChapterView as Chapter,
   type GraphSpec,
   type Level,
+  resolveAnswerLanguage,
 } from '@codesplainer/shared';
 import type { StoryTask } from '../../stories/task';
 import { AgentError, type AgentRunResult, type StoryRunRequest } from '../types';
@@ -448,6 +449,10 @@ async function outline(task: StoryTask, scan: Scan) {
 function variantIntro(task: StoryTask): string {
   const t = task.target;
   if (t.purpose !== 'story-chapter' || !t.variant) return '';
+  if (t.variant === 'language') {
+    const lang = resolveAnswerLanguage(task.story, task.settings.answerLanguage);
+    return `(Written again in ${'name' in lang ? lang.name : 'the language of your question'}; the Demo provider only writes English.) `;
+  }
   return t.variant === 'simpler'
     ? 'In simple terms, without assuming much. '
     : 'Here is the same idea from another angle. ';

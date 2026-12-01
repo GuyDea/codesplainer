@@ -124,7 +124,13 @@ import { levelSchema } from './knowledge';
 import { profileNameSchema, type UserProfile } from './profiles';
 import { effortSchema, providerIdSchema, type ProviderInfo } from './providers';
 import { quizAnswerSchema } from './quiz';
-import { STORY_KINDS, storyRunOptionsSchema, type StorySummary } from './story';
+import {
+  CHAPTER_VARIANTS,
+  STORY_KINDS,
+  languageNameSchema,
+  storyRunOptionsSchema,
+  type StorySummary,
+} from './story';
 import { STORY_LIMITS } from './story-limits';
 import type { Workspace } from './workspace';
 
@@ -213,6 +219,8 @@ export type UpdateConversationBody = z.infer<typeof updateConversationBodySchema
 export const askBodySchema = z.object({
   question: z.string().trim().max(4000).default(''),
   origin: graphOriginSchema,
+  /** The asker's answer to "Answer in Czech?" for an ambiguous question (a language name). */
+  answerLanguage: languageNameSchema.optional(),
   provider: providerIdSchema.optional(),
   model: z.string().optional(),
   detail: z.enum(DETAIL_LEVELS).optional(),
@@ -321,7 +329,8 @@ export const storyAskBodySchema = storyRunOptionsSchema.extend({ question: story
 export type StoryAskBody = z.infer<typeof storyAskBodySchema>;
 
 export const regenerateBodySchema = storyRunOptionsSchema.extend({
-  variant: z.enum(['different', 'simpler']),
+  /** 'language': the same chapter again in the story's (changed) answer language. */
+  variant: z.enum(CHAPTER_VARIANTS),
 });
 export type RegenerateBody = z.infer<typeof regenerateBodySchema>;
 
@@ -352,6 +361,26 @@ export const calibrationBodySchema = z.object({
     .max(STORY_LIMITS.calibrationQuestionsPerRound),
 });
 export type CalibrationBody = z.input<typeof calibrationBodySchema>;
+
+/**
+ * The story's answer language: answer the open language question (`questionId` + an option or a
+ * typed name in `other`), or set it from the story header (`language`: a name, null = automatic).
+ */
+export const storyLanguageBodySchema = z
+  .object({
+    questionId: z.string().min(1).max(40).optional(),
+    optionId: z.string().min(1).max(40).optional(),
+    other: z.string().trim().max(80).optional(),
+    language: z.string().trim().max(80).nullable().optional(),
+  })
+  .refine(
+    (b) =>
+      b.questionId !== undefined
+        ? (b.optionId !== undefined) !== (b.other !== undefined) && b.language === undefined
+        : b.language !== undefined && b.optionId === undefined && b.other === undefined,
+    { message: 'Send an answer to the language question, or a language.' },
+  );
+export type StoryLanguageBody = z.infer<typeof storyLanguageBodySchema>;
 
 /** "I don't actually know this" (default level: none). */
 export const correctAssumptionBodySchema = z.object({ level: levelSchema.default('none') });

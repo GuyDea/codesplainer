@@ -80,6 +80,7 @@ export interface AskInput {
   detail?: GraphEntry['detail'];
   effort?: string;
   fast?: boolean;
+  answerLanguage?: string;
 }
 
 /** A failure with a user-facing message (plus whatever the agent produced before failing). */
@@ -243,6 +244,7 @@ export class GenerationService {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(input.fast !== undefined ? { fast: input.fast } : {}),
+      ...(input.answerLanguage ? { answerLanguage: input.answerLanguage } : {}),
       detail: input.detail ?? settings.detail,
       warnings: [],
       createdAt: nowIso(),

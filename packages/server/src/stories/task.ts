@@ -6,6 +6,7 @@ import {
   answerText,
   quizView,
   stripStoryForView,
+  type ChapterVariant,
   type Concept,
   type QuizQuestionView,
   type DetailLevel,
@@ -35,7 +36,7 @@ export type StoryTarget =
       /** This run follows the chapter's answered (or skipped) mid-story questions. */
       afterQuestions?: boolean;
       /** Set for "Explain differently / more simply". */
-      variant?: 'different' | 'simpler';
+      variant?: ChapterVariant;
     }
   | { purpose: 'story-followup'; chapterId: string; followUpId: string }
   | { purpose: 'story-catchup'; chapterId: string; catchUpId: string }

@@ -78,6 +78,8 @@ const unique = (items: string[]) => [...new Set(items.filter(Boolean))];
 const repaired = (warnings: string[]) =>
   warnings.some((w) => /asked for a fix|repair round|parsed (?:its|the) text answer/i.test(w));
 const lockKey = (story: Pick<Story, 'profileId' | 'id'>) => `${story.profileId}/${story.id}`;
+/** Runs waiting for the story's open language question (queued, no job). */
+export const heldRuns = (story: Story) => new Set(story.language?.question?.held ?? []);
 
 /** Quiz and grading runs see answer keys: their agent-written texts never reach a view. */
 export const isSecretPurpose = (purpose: StoryPurpose) =>
@@ -194,6 +196,12 @@ export class StoryTx {
     const attempt = run.attempt;
     const key = jobKey(runId, attempt);
     this.afterCommit(() => this.space.runs.delete(runId));
+    // An open language question holds every new run until the learner answers it.
+    const question = this.story.language?.question;
+    if (question) {
+      if (!question.held.includes(runId)) question.held.push(runId);
+      return;
+    }
     this.jobs.push({
       key,
       priority,
@@ -530,10 +538,12 @@ export class StoryRunner {
     for (const space of this.deps.profiles.allSpaces()) {
       for (const story of space.stories.all()) {
         let changed = 0;
+        const held = heldRuns(story);
         mapRuns(
           story,
           (run) => {
-            if (!isRunPending(run)) return;
+            // Runs waiting for the language question never started: they still wait.
+            if (!isRunPending(run) || held.has(run.id)) return;
             run.status = 'error';
             run.error = 'Interrupted (server restarted)';
             run.completedAt ??= nowIso();
@@ -557,15 +567,18 @@ export class StoryRunner {
     for (const space of this.deps.profiles.allSpaces()) {
       for (const story of space.stories.all()) {
         let pending = false;
-        mapRuns(story, (run) => void (isRunPending(run) && (pending = true)), {
+        const held = heldRuns(story);
+        mapRuns(story, (run) => void (isRunPending(run) && !held.has(run.id) && (pending = true)), {
           includeRecords: false,
         });
         if (!pending) continue;
         try {
           const tx = this.begin(story);
-          mapRuns(story, (run) => this.stopRun(run, 'shutdown', 'Server stopped'), {
-            includeRecords: false,
-          });
+          mapRuns(
+            story,
+            (run) => void (!held.has(run.id) && this.stopRun(run, 'shutdown', 'Server stopped')),
+            { includeRecords: false },
+          );
           for (const chapter of story.chapters) {
             syncAttempts(chapter);
             if (chapter.quizzes.length) touchQuiz(tx, chapter);

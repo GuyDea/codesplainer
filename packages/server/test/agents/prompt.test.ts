@@ -158,6 +158,17 @@ describe('user prompt', () => {
     expect(lang('Explain the modules in Czech', 'German')).toMatch(/^German\./);
     expect(lang('Wie hängen die Module zusammen?', 'French')).toMatch(/^French\./);
     expect(lang('zod?')).toMatch(/^the language of the user's question "zod\?"\./);
+    // The asker's answer to "Answer in Czech?" wins (and is kept by follow-ups below it).
+    const chosen = buildPrompt(
+      makeTask({
+        folders,
+        graph: makeEntry({ type: 'question' }, 'Explain the modules in Czech', {
+          answerLanguage: 'Czech',
+        }),
+        settings: makeSettings((s) => (s.answerLanguage = 'German')),
+      }),
+    ).user;
+    expect(chosen).toMatch(/- Answer language: Czech\./);
   });
 
   it('frames ask-node and ask-graph follow-ups', () => {

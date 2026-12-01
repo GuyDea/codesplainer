@@ -239,6 +239,21 @@ const ASK_MIN_WORDS = 3;
 
 const wordCount = (text: string) => (proseOf(text).match(/\p{L}+/gu) ?? []).length;
 
+/**
+ * How much an unsure text points to `name`: its stop words, its script, its marked letters. One
+ * stop word is noise ("I use pnpm" is not Polish because of "i").
+ */
+function evidenceFor(text: string, name: string): number {
+  const prose = proseOf(text);
+  const words = prose.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const set = STOP_SETS[name];
+  let score = set ? words.filter((w) => set.has(w)).length : 0;
+  if (STRONG.some(([re, n]) => n === name && re.test(prose))) score += 1;
+  for (const [re, n] of SCRIPTS)
+    if (n(prose) === name && (prose.match(re) ?? []).length >= 2) score += 2;
+  return score;
+}
+
 /** A reason to ask the learner which language to answer in (the server turns it into a question). */
 export interface LanguageAsk {
   kind: 'start' | 'switch';
@@ -265,8 +280,9 @@ export function currentLanguageName(
  * - While a question is open, or once the learner chose (`confirmed`) or Settings → Answer
  *   language is set, nothing asks; texts only add evidence.
  * - An ambiguous request asks ("start" on a story without evidence, else "switch").
- * - A text in another language than the story's asks to switch when it is confident or has 3+
- *   words ("why?" never asks). Without a current language a confident text is adopted.
+ * - A text in another language than the story's asks to switch when the detection is confident,
+ *   or unsure with 3+ words and real evidence ("why?" and "I use pnpm" never ask). Without a
+ *   current language a confident text is adopted.
  * - An unsure text without evidence ("zod?") only fills an empty quote.
  */
 export function noteLearnerText(
@@ -304,7 +320,9 @@ export function noteLearnerText(
   }
   const detected = detectLanguage(trimmed);
   if (detected && current && detected.name !== current) {
-    if (!settled && (detected.confident || wordCount(trimmed) >= ASK_MIN_WORDS))
+    const unsureButLikely =
+      wordCount(trimmed) >= ASK_MIN_WORDS && evidenceFor(trimmed, detected.name) >= 2;
+    if (!settled && (detected.confident || unsureButLikely))
       return { kind: 'switch', suggested: detected.name, current, text: quoted };
     // Evidence only: a choice or the setting decides, so this changes no answer.
     if (detected.confident && (lang.explicit || answerLanguage.trim())) {

@@ -10,6 +10,7 @@ import {
   listStoriesQuerySchema,
   regenerateBodySchema,
   storyAskBodySchema,
+  storyLanguageBodySchema,
   storyRunOptionsSchema,
   updateChapterBodySchema,
   updateStoryBodySchema,
@@ -101,6 +102,12 @@ export function registerStoryRoutes(app: FastifyInstance, ctx: AppContext): void
     ),
   );
 
+  // Answer language (the language question, the header control).
+  app.post<IdParams>('/api/stories/:id/language', async (request) => {
+    const space = requireProfile(request, ctx);
+    const body = parseWith(storyLanguageBodySchema, request.body);
+    return ctx.stories.setLanguage(space, request.params.id, body);
+  });
   // Assumed knowledge.
   app.post<AssumptionParams>('/api/stories/:id/assumptions/:aid/correct', async (request) => {
     const space = requireProfile(request, ctx);

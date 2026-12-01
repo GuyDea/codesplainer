@@ -16,6 +16,7 @@ import {
   QUIZ_KIND_LABELS,
   type Block,
   type ChapterContent,
+  type ChapterVariant,
   type ChapterView as Chapter,
   type DetailLevel,
 } from '@codesplainer/shared';
@@ -266,11 +267,13 @@ function threadSection(chapter: Chapter, currentId: string): string[] {
   ];
 }
 
-function previousSection(chapter: Chapter, variant: 'different' | 'simpler'): string[] {
+function previousSection(chapter: Chapter, variant: ChapterVariant, language: string): string[] {
   const instruction =
     variant === 'simpler'
       ? 'Explain it more simply, assume less.'
-      : 'Explain it differently: another angle, other examples.';
+      : variant === 'language'
+        ? `The learner changed the answer language. Write the same chapter again in ${language}: keep its explanation, examples and block structure; only the language changes.`
+        : 'Explain it differently: another angle, other examples.';
   if (!chapter.content) return ['# Previous version', instruction];
   return [
     '# Previous version',
@@ -591,7 +594,8 @@ function buildUser(task: StoryTask, full: boolean): string {
     if (chapter) {
       if (target.purpose === 'story-chapter') {
         sections.push(earlierChaptersSection(task, chapter.id), chapterSection(chapter, false));
-        if (target.variant) sections.push(previousSection(chapter, target.variant));
+        if (target.variant)
+          sections.push(previousSection(chapter, target.variant, answerLanguage(task)));
       } else {
         sections.push(chapterSection(chapter, true));
         if (target.purpose === 'story-followup')

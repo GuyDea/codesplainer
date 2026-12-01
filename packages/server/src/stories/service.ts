@@ -11,6 +11,10 @@ import {
   conceptKey,
   conceptSecret,
   noteLearnerText,
+  chooseStoryLanguage,
+  cleanLanguageName,
+  findRun,
+  languageQuestionOptions,
   gradeTyped,
   gradedAttempts,
   isQuestionClosed,
@@ -44,6 +48,8 @@ import {
   type StoryAskBody,
   type StoryChangeSet,
   type StoryKind,
+  type StoryLanguageBody,
+  type LanguageQuestion,
   type StoryRunOptions,
   type StorySummary,
   type StoryView,
@@ -71,6 +77,7 @@ import {
 } from './apply';
 import { lowerDetail, nextNotUnderstood } from './policy';
 import {
+  touchRun,
   afterQuizChange,
   closes,
   flushQuizEvidence,
@@ -80,7 +87,7 @@ import {
   revealIfCapped,
   touchQuiz,
 } from './quizzes';
-import type { StoryRunner } from './runner';
+import type { StoryRunner, StoryTx } from './runner';
 import { ensureScratch, removeScratch } from './scratch';
 
 export interface StoryServiceDeps {
@@ -128,9 +135,39 @@ function validAnswers(round: CalibrationRound, body: CalibrationBody): AnswerIte
   });
 }
 
-/** "Other" calibration answers are learner texts (answer language evidence). */
-function noteOtherTexts(story: Story, items: AnswerItem[]): void {
-  for (const { answer } of items) if (answer.other) noteLearnerText(story, answer.other);
+/**
+ * One learner text as answer-language evidence. When it leaves the language uncertain, the story
+ * gets a language question (runs enqueued from now on wait for it). Returns the runs a clear
+ * request released by answering an open question.
+ */
+function noteText(
+  story: Story,
+  text: string,
+  answerLanguage: string,
+  trigger: LanguageQuestion['trigger'],
+): string[] {
+  const before = story.language?.question;
+  const ask = noteLearnerText(story, text, answerLanguage);
+  if (ask && story.language && !story.language.question)
+    story.language.question = {
+      id: newId(),
+      ...ask,
+      options: languageQuestionOptions(ask),
+      trigger,
+      held: [],
+      askedAt: nowIso(),
+    };
+  return before && !story.language?.question ? before.held : [];
+}
+
+/** Runs that waited for the language question start now (with their unit in the change set). */
+function releaseHeld(tx: StoryTx, story: Story, held: string[]): void {
+  for (const runId of held) {
+    const found = findRun(story, runId);
+    if (!found || found.run.status !== 'queued') continue;
+    tx.enqueue(found.run, found.run.priority ?? 'user');
+    touchRun(tx, story, found.where);
+  }
 }
 
 type CreateInput = Omit<CreateStoryBody, 'kind' | 'calibrate'> & {
@@ -146,6 +183,50 @@ export class StoryService {
 
   private get runner(): StoryRunner {
     return this.deps.runner;
+  }
+
+  private get answerLanguage(): string {
+    return this.deps.settings.get().answerLanguage;
+  }
+
+  /** "Other" calibration answers are learner texts (answer language evidence). */
+  private noteOtherTexts(
+    tx: StoryTx,
+    story: Story,
+    items: AnswerItem[],
+    trigger: LanguageQuestion['trigger'],
+  ): void {
+    for (const { answer } of items)
+      if (answer.other)
+        releaseHeld(tx, story, noteText(story, answer.other, this.answerLanguage, trigger));
+  }
+
+  /**
+   * The answer language: an answer to the open language question (an option or a typed name), or
+   * a change from the story header (a name, or null = automatic). Waiting runs start.
+   */
+  setLanguage(space: ProfileSpace, id: string, body: StoryLanguageBody): StoryChangeSet {
+    this.runner.assertOpen();
+    const story = this.get(space, id);
+    let name: string | null;
+    if (body.questionId !== undefined) {
+      const question = story.language?.question;
+      if (!question || question.id !== body.questionId)
+        throw conflict('This language question is no longer open.');
+      const option = body.optionId
+        ? question.options.find((o) => o.id === body.optionId)
+        : undefined;
+      if (body.optionId && !option) throw badRequest(`Unknown option: ${body.optionId}.`);
+      name = option?.language ?? cleanLanguageName(body.other ?? '') ?? null;
+      if (!name) throw badRequest("That isn't a language name.");
+    } else {
+      const typed = body.language?.trim() ?? '';
+      name = typed ? (cleanLanguageName(typed) ?? null) : null;
+      if (typed && !name) throw badRequest("That isn't a language name.");
+    }
+    const tx = this.runner.begin(story);
+    releaseHeld(tx, story, chooseStoryLanguage(story, name));
+    return tx.commit();
   }
 
   // ---- lookups -------------------------------------------------------------------------------
@@ -224,7 +305,7 @@ export class StoryService {
       assumptions: [],
       currentChapterId: null,
     };
-    noteLearnerText(story, body.question);
+    noteText(story, body.question, settings.answerLanguage, {});
     // General stories run in an empty scratch folder (created before anything is stored, and
     // removed again when creating it or storing the story fails).
     try {
@@ -298,6 +379,8 @@ export class StoryService {
     if (ch.run.status === 'idle') throw conflict("This chapter hasn't been generated yet.");
     if (ch.needsInput && !ch.needsInput.answers && !ch.needsInput.skipped)
       throw conflict('Answer or skip the questions first.');
+    if (body.variant === 'language' && !hasContent(ch))
+      throw conflict('This chapter has no content yet.');
     const tx = this.runner.begin(story);
     const { variant, ...opts } = body;
     this.runner.applyOptions(ch.run, opts);
@@ -345,9 +428,13 @@ export class StoryService {
     const run = newRun('story-followup', runDefaults(story));
     this.runner.applyOptions(run, opts);
     const followUp = { id: newId(), question, run, chapterVersion: ch.version };
-    noteLearnerText(story, question);
+    const released = noteText(story, question, this.answerLanguage, {
+      chapterId: ch.id,
+      followUpId: followUp.id,
+    });
     ch.followUps.push(followUp);
     tx.touch({ kind: 'followUp', chapterId: ch.id, id: followUp.id });
+    releaseHeld(tx, story, released);
     tx.enqueue(run, 'user');
     return tx.commit();
   }
@@ -392,7 +479,7 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
-    noteOtherTexts(story, items);
+    this.noteOtherTexts(tx, story, items, {});
     afterRoundAnswered(tx, story);
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items));
     return tx.commit();
@@ -439,7 +526,7 @@ export class StoryService {
     const tx = this.runner.begin(story);
     round.answers = items.map((i) => i.answer);
     round.submittedAt = nowIso();
-    noteOtherTexts(story, items);
+    this.noteOtherTexts(tx, story, items, { chapterId: ch.id });
     tx.enqueue(ch.run, 'user');
     tx.afterCommit(() => knowledge.recordCalibration(space, story, items, ch));
     return tx.commit();
@@ -717,7 +804,16 @@ export class StoryService {
     const tx = this.runner.begin(story);
     const base = { id: newId(), answer, at: nowIso(), recorded: false };
     // Free text is the learner's writing; widget values are not.
-    if (answer.kind === 'free-text') noteLearnerText(story, answer.text);
+    if (answer.kind === 'free-text')
+      releaseHeld(
+        tx,
+        story,
+        noteText(story, answer.text, this.answerLanguage, {
+          chapterId: chapter.id,
+          quizId: quiz.id,
+          questionId: question.id,
+        }),
+      );
     let attempt: QuizAttempt;
     let gradingRun: ReturnType<typeof newRun> | undefined;
     if ('agent' in grade) {

@@ -10,8 +10,12 @@ import type { StoryPurpose } from '@codesplainer/shared';
 
 type Json = Record<string, unknown>;
 
-/** A whole learner-facing string that is still an example placeholder ("<chapter title>"). */
-export const PLACEHOLDER_RE = /^<[^<>]{1,100}>$/;
+/**
+ * A whole learner-facing string that is still an example placeholder ("<chapter title>"). Every
+ * placeholder has a space inside its brackets, so real content that is a bracketed word ("<init>",
+ * "<T>", "<module>") or a tag ('<div class="x">') is not one.
+ */
+export const PLACEHOLDER_RE = /^<(?=[^<>]{1,100}>$)[^<>="']*\s[^<>="']*>$/;
 
 const EMPTY_DIAGRAM = {
   title: '',

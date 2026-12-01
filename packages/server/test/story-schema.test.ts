@@ -124,3 +124,24 @@ describe('# Answer shape examples', () => {
     },
   );
 });
+
+describe('placeholder lint', () => {
+  it('finds every bracketed string of the examples', () => {
+    const bracketed: string[] = [];
+    const collect = (v: unknown): void => {
+      if (typeof v === 'string') {
+        if (/^<[^<>]+>$/.test(v)) bracketed.push(v);
+      } else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+    };
+    collect(STORY_EXAMPLES);
+    expect(bracketed.length).toBeGreaterThan(20);
+    for (const p of bracketed) expect(findPlaceholder({ label: p })).toBe(p);
+  });
+
+  it.each(['<init>', '<clinit>', '<T>', '<module>', '<anonymous>', '<div class="note">'])(
+    'real content %s is not a placeholder',
+    (text) => {
+      expect(findPlaceholder({ nodes: [{ label: text }] })).toBeUndefined();
+    },
+  );
+});

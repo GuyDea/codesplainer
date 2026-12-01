@@ -83,6 +83,8 @@ export type RightPanel =
   | { type: 'edge' }
   | {
       type: 'code';
+      /** The workspace the file belongs to (screens of other workspaces don't show it). */
+      workspaceId: string;
       ref: CodeRef;
       file: FileContent | null;
       loading: boolean;

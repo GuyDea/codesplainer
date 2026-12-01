@@ -24,7 +24,12 @@ export function StoryLayout({
   const railOpen = useAppStore((s) => s.sidebar.open);
   const rightPanel = useAppStore((s) => s.rightPanel);
   const workspace = useAppStore((s) => s.workspaces.find((w) => w.id === story.workspaceId));
-  const code = rightPanel?.type === 'code' ? rightPanel : null;
+  // Only a file of this story's workspace: a general story (no workspace) never shows the panel,
+  // and the panel stays in the store, so going back to the code story shows it again.
+  const code =
+    rightPanel?.type === 'code' && story.workspaceId && rightPanel.workspaceId === story.workspaceId
+      ? rightPanel
+      : null;
   const panelIds = useMemo(
     () => [...(railOpen ? ['rail'] : []), 'reader', ...(code ? ['code'] : [])],
     [railOpen, code !== null], // eslint-disable-line react-hooks/exhaustive-deps

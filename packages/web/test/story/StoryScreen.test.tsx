@@ -1,7 +1,7 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { api } from '../../src/lib/api';
-import { setState } from '../../src/store';
+import { getState, setState, type RightPanel } from '../../src/store';
 import { initialDataState } from '../../src/store/reducers';
 import { PATCH_DEBOUNCE_MS, StoryScreen } from '../../src/screens/story/StoryScreen';
 import { workspace } from '../fixtures';
@@ -79,5 +79,52 @@ describe('StoryScreen current-chapter sync', () => {
     await act(async () => vi.advanceTimersByTime(PATCH_DEBOUNCE_MS * 2));
     expect(view.getByText('Chapter not found')).toBeTruthy();
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the code panel follows the story (polish 4)', () => {
+  const codePanel = (workspaceId: string): RightPanel => ({
+    type: 'code',
+    workspaceId,
+    ref: { folder: 'app', path: 'src/a.ts', startLine: 1, endLine: 2 },
+    file: null,
+    loading: true,
+    error: null,
+    back: null,
+    context: null,
+  });
+  const general = storyView({
+    id: 's2',
+    kind: 'general',
+    workspaceId: null,
+    chapters: [chapter({ id: 'g1' })],
+    currentChapterId: 'g1',
+  });
+  const show = async (view: ReturnType<typeof render>, s: typeof story, chapterId: string) => {
+    setState({ storyId: s.id, story: s, storyStatus: 'ready' });
+    view.rerender(<StoryScreen storyId={s.id} chapterId={chapterId} />);
+    await act(async () => vi.advanceTimersByTime(10));
+  };
+  const panel = () => screen.queryByRole('complementary', { name: 'Code' });
+
+  it('hides in a general story and comes back in the code story', async () => {
+    vi.spyOn(api, 'getStory').mockImplementation(async (id) => (id === 's2' ? general : story));
+    setState({ rightPanel: codePanel('w1') });
+    const view = render(<StoryScreen storyId="s1" chapterId="c1" />);
+    await act(async () => vi.advanceTimersByTime(10));
+    expect(panel()).toBeTruthy();
+    await show(view, general, 'g1');
+    expect(panel()).toBeNull();
+    // Still in the store: returning to the code story restores it.
+    expect(getState().rightPanel?.type).toBe('code');
+    await show(view, story, 'c1');
+    expect(panel()).toBeTruthy();
+  });
+
+  it('never shows a file of another workspace', async () => {
+    setState({ rightPanel: codePanel('w2') });
+    render(<StoryScreen storyId="s1" chapterId="c1" />);
+    await act(async () => vi.advanceTimersByTime(10));
+    expect(panel()).toBeNull();
   });
 });

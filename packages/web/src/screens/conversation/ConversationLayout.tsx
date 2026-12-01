@@ -38,7 +38,12 @@ function ResizeHandle() {
 
 export function ConversationLayout({ conversation, workspace, routeGraphId, view }: Props) {
   const sidebarOpen = useAppStore((s) => s.sidebar.open);
-  const rightPanel = useAppStore((s) => s.rightPanel);
+  const storedPanel = useAppStore((s) => s.rightPanel);
+  // A code panel opened in a story of another workspace doesn't apply here.
+  const rightPanel =
+    storedPanel?.type === 'code' && storedPanel.workspaceId !== conversation.workspaceId
+      ? null
+      : storedPanel;
   const selection = useAppStore((s) => s.selection);
 
   // Current diagram: route -> last viewed -> newest root. Keep the URL in sync.

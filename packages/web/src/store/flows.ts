@@ -478,6 +478,7 @@ export async function openCode(
   const previous = s.rightPanel;
   const sameFile =
     previous?.type === 'code' &&
+    previous.workspaceId === workspaceId &&
     previous.file !== null &&
     previous.file.folder === folder &&
     previous.file.path === ref.path;
@@ -493,6 +494,7 @@ export async function openCode(
     explorerRef: normalized,
     rightPanel: {
       type: 'code',
+      workspaceId,
       ref: normalized,
       file: sameFile ? previous.file : null,
       loading: !sameFile,

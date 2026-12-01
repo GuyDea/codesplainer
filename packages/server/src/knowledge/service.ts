@@ -104,7 +104,7 @@ class Draft {
     const entry: KnowledgeEntry = {
       id: newId(),
       key: conceptKey(concept.key || label),
-      label: label.slice(0, STORY_LIMITS.conceptLabelChars),
+      label,
       level,
       status,
       createdAt: this.at,
@@ -120,7 +120,7 @@ class Draft {
   private relabel(entry: KnowledgeEntry, concept: Concept): void {
     const label = cleanConceptLabel(concept.label);
     if (!label || !isSlugLabel(entry.key, entry.label) || isSlugLabel(entry.key, label)) return;
-    entry.label = label.slice(0, STORY_LIMITS.conceptLabelChars);
+    entry.label = label;
     this.changed = true;
   }
 

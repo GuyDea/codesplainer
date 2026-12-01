@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyAssumption,
+  CHIP_LABEL_CHARS,
+  STORY_LIMITS,
   cleanConceptLabel,
+  shortConceptLabel,
   conceptKey,
   emptyKnowledgeFile,
   entriesByKey,
@@ -30,10 +33,33 @@ describe('concepts', () => {
     expect(conceptKey('a'.repeat(80)).length).toBe(60);
   });
 
-  it('cleanConceptLabel squishes and keeps ≤ 6 words', () => {
+  it('cleanConceptLabel squishes, keeps every word and cuts > 60 chars at a word boundary', () => {
     expect(cleanConceptLabel('  one  two three four five six seven ')).toBe(
-      'one two three four five six',
+      'one two three four five six seven',
     );
+    const german =
+      'Suchen nach Wert und Zugriff nach Schlüssel in einer verketteten Hashtabelle mit Buckets';
+    const stored = cleanConceptLabel(german);
+    expect(stored.length).toBeLessThanOrEqual(STORY_LIMITS.conceptLabelChars);
+    expect(stored).toBe('Suchen nach Wert und Zugriff nach Schlüssel in einer…');
+  });
+
+  it('shortConceptLabel: ≤ 6 words and ≤ 40 chars for chips, at a word boundary with …', () => {
+    expect(shortConceptLabel('Hash collisions')).toBe('Hash collisions');
+    expect(shortConceptLabel('Suchen nach Wert und Zugriff nach Schlüssel')).toBe(
+      'Suchen nach Wert und Zugriff nach…',
+    );
+    const long = shortConceptLabel(
+      'Zugriffsgeschwindigkeit verketteter Hashtabellen bei Kollisionen',
+    );
+    expect(long.length).toBeLessThanOrEqual(CHIP_LABEL_CHARS);
+    expect(long).toBe('Zugriffsgeschwindigkeit verketteter…');
+    // Never mid-word: every word of a shortened label is a whole word of the full one.
+    const words = new Set('Suchen nach Wert und Zugriff nach Schlüssel'.split(' '));
+    for (const w of shortConceptLabel('Suchen nach Wert und Zugriff nach Schlüssel')
+      .replace(/…$/, '')
+      .split(' '))
+      expect(words.has(w), w).toBe(true);
   });
 });
 

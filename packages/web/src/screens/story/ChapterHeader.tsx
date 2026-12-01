@@ -2,6 +2,7 @@ import { Info } from 'lucide-react';
 import type { Assumption, ChapterView as Chapter } from '@codesplainer/shared';
 import { formatRoute, routes } from '../../lib/router';
 import { AssumptionChips } from '../../story/AssumptionChip';
+import { ConceptText } from '../../story/ConceptText';
 
 export const GENERAL_STORY_LABEL =
   "From the agent's general knowledge, not verified against sources";
@@ -56,8 +57,12 @@ export function ChapterHeader({
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
           <span>Explained here:</span>
           {chapter.explains.map((c) => (
-            <span key={c.key} className="rounded-full bg-surface-2 px-2 py-0.5 text-fg">
-              {c.label}
+            <span
+              key={c.key}
+              title={c.label}
+              className="rounded-full bg-surface-2 px-2 py-0.5 text-fg"
+            >
+              <ConceptText label={c.label} />
             </span>
           ))}
         </p>

@@ -108,3 +108,17 @@ describe('AssumptionChip', () => {
     expect(correct).toHaveBeenLastCalledWith('s1', 'a-low', 'idea');
   });
 });
+
+describe('long concept labels (polish 3)', () => {
+  const GERMAN = 'Suchen nach Wert und Zugriff nach Schlüssel';
+  it('the chip shows a word-boundary short label; tooltip and accessible name are full', () => {
+    render(
+      <AssumptionChips storyId="s1" assumptions={[assumption('missing', { label: GERMAN })]} />,
+    );
+    const button = chip(new RegExp(GERMAN));
+    expect(button.getAttribute('title')).toBe(`Assumed: ${GERMAN} (not in your profile)`);
+    expect(button.getAttribute('aria-label')).toContain(GERMAN);
+    expect(button.textContent).toContain('Suchen nach Wert und Zugriff nach…');
+    expect(button.textContent).not.toContain('Schlüssel');
+  });
+});

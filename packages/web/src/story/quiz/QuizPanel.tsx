@@ -18,6 +18,7 @@ import { RunProgress } from '../../screens/story/RunProgress';
 import { RunState } from '../../screens/story/RunState';
 import { Badge, Button } from '../../ui';
 import { jumpToCatchUp, useAppStore } from '../../store';
+import { ConceptText } from '../ConceptText';
 import { QuizQuestionCard, type QuestionCatchUp, type QuizActions } from './QuizQuestionCard';
 
 /** The latest re-explanation of a question of this chapter, if any. */
@@ -81,7 +82,9 @@ export function QuizPanel({
       <header className="flex flex-wrap items-center gap-1.5">
         <h2 className="mr-1 text-sm font-semibold text-fg">{title}</h2>
         {concepts.map((c) => (
-          <Badge key={c.key}>{c.label}</Badge>
+          <Badge key={c.key} title={c.label}>
+            <ConceptText label={c.label} />
+          </Badge>
         ))}
         {older ? <Badge tone="warn">About an earlier version</Badge> : null}
       </header>

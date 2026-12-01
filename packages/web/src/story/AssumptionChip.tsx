@@ -10,6 +10,7 @@ import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, type LucideIcon } f
 import {
   LEVEL_LABELS,
   classifyAssumption,
+  shortConceptLabel,
   entriesByKey,
   type Assumption,
   type AssumptionClass,
@@ -73,6 +74,8 @@ export function AssumptionChip({
   const visual = VISUALS[cls];
   const Icon = visual.icon;
   const text = chipText(assumption, cls, entry);
+  // The chip shows a short label; its tooltip and accessible name carry the full one.
+  const shown = chipText({ ...assumption, label: shortConceptLabel(assumption.label) }, cls, entry);
   const correct = (level: 'none' | 'idea') => void correctAssumption(storyId, assumption.id, level);
   const items: MenuItem[] = [
     ...(cls === 'conflict'
@@ -105,6 +108,7 @@ export function AssumptionChip({
         type="button"
         aria-haspopup="menu"
         aria-label={`${text}. Change what Codesplainer assumes`}
+        title={text}
         data-class={cls}
         className={cn(
           'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left text-[11.5px] leading-snug transition-colors hover:bg-surface-2',
@@ -112,7 +116,7 @@ export function AssumptionChip({
         )}
       >
         <Icon size={12} aria-hidden className="shrink-0" />
-        <span className="min-w-0 truncate">{text}</span>
+        <span className="min-w-0 truncate">{shown}</span>
         {assumption.correctedAt ? (
           <span className="shrink-0 text-subtle">· you corrected this</span>
         ) : null}

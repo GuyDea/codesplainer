@@ -795,6 +795,16 @@ describe('normalizeQuizAnswer (M3)', () => {
     expect(r.ok && r.value.dropped).toEqual(['Question 1: the correct option is missing.']);
     expect(JSON.stringify(r.ok && r.value.dropped)).not.toContain('router');
   });
+  it('a long German concept label is kept whole (≤ 60 chars, cut at a word boundary)', () => {
+    const label = 'Suchen nach Wert und Zugriff nach Schlüssel';
+    const r = normalizeQuizAnswer({ questions: [raw.multi({ concept: label })] }, CTX);
+    expect(r.ok && r.value.questions[0]?.concept.label).toBe(label);
+    const longer = `${label} in verketteten Hashtabellen mit Buckets`;
+    const cut = normalizeQuizAnswer({ questions: [raw.multi({ concept: longer })] }, CTX);
+    expect(cut.ok && cut.value.questions[0]?.concept.label).toBe(
+      'Suchen nach Wert und Zugriff nach Schlüssel in verketteten…',
+    );
+  });
   it('a quiz without dropped questions has no dropped list', () => {
     const r = normalizeQuizAnswer({ questions: [raw.multi()] }, CTX);
     expect(r.ok && r.value.dropped).toBeUndefined();

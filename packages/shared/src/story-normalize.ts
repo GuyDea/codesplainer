@@ -5,7 +5,7 @@
  * single repair round fixes invalid answers) and the server's apply step.
  */
 import { normalizeGraphSpec, parseRefs, type CodeRef, type GraphSpec } from './graph';
-import { conceptKey, LEVELS, type Concept, type Level } from './knowledge';
+import { cleanConceptLabel, conceptKey, LEVELS, type Concept, type Level } from './knowledge';
 import {
   blockCaps,
   capKind,
@@ -255,13 +255,8 @@ function toLevel(v: unknown, fallback: Level): Level {
   return LEVEL_SYNONYMS[s] ?? fallback;
 }
 
-function conceptLabel(value: string): string {
-  const w = words(squish(value));
-  const label = w.slice(0, STORY_LIMITS.conceptLabelWords).join(' ');
-  return label.length > STORY_LIMITS.conceptLabelChars
-    ? label.slice(0, STORY_LIMITS.conceptLabelChars).trimEnd()
-    : label;
-}
+/** Stored labels keep every word up to 60 chars (chips shorten them for display). */
+const conceptLabel = cleanConceptLabel;
 
 function toConcept(v: unknown): Concept | undefined {
   if (typeof v === 'string') {

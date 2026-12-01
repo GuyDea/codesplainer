@@ -359,3 +359,28 @@ describe('skipped questions (polish 2)', () => {
     expect(screen.queryByText('Technical details')).toBeNull();
   });
 });
+
+describe('long concept labels (polish 3)', () => {
+  it('the quiz badge shortens at a word boundary; the full label is its tooltip and sr text', () => {
+    const story = storyView({ id: 's1' });
+    const z = sampleQuizzes[0]!;
+    const full = 'Suchen nach Wert und Zugriff nach Schlüssel';
+    const quiz: Quiz = {
+      ...z,
+      questions: z.questions.map((q, i) =>
+        i === 0 ? { ...q, concept: { key: 'suchen', label: full } } : q,
+      ),
+    };
+    const v = viewOf([quiz])[0]!;
+    const ch = { ...chapter({ id: 'c1' }), quizzes: [v] };
+    const { container } = render(
+      <QuizPanel story={story} chapter={ch} quiz={v} actions={actions()} />,
+    );
+    const badge = container.querySelector(`header [title="${full}"]`)!;
+    expect(badge).toBeTruthy();
+    expect(badge.querySelector('[aria-hidden="true"]')?.textContent).toBe(
+      'Suchen nach Wert und Zugriff nach…',
+    );
+    expect(badge.querySelector('.sr-only')?.textContent).toBe(full);
+  });
+});

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { STORY_LIMITS } from './story-limits';
+import { squish, truncate } from './text';
 
 /**
  * Concepts, knowledge levels and the knowledge profile of a user profile
@@ -119,15 +120,27 @@ export interface KnowledgeView {
 }
 
 /**
- * A free-text concept label as stored: squished, ≤ 6 words, ≤ 60 chars. Empty when nothing is
- * left.
+ * A concept label as stored: squished, ≤ 60 chars, a longer one cut at a word boundary (when
+ * there is one) with "…". Empty when nothing is left. Chips shorten it further (`shortConceptLabel`).
  */
 export function cleanConceptLabel(value: string): string {
-  const w = value.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-  const label = w.slice(0, STORY_LIMITS.conceptLabelWords).join(' ');
-  return label.length > STORY_LIMITS.conceptLabelChars
-    ? label.slice(0, STORY_LIMITS.conceptLabelChars).trimEnd()
-    : label;
+  return truncate(value, STORY_LIMITS.conceptLabelChars);
+}
+
+/** Longest concept label a chip shows in full (characters). */
+export const CHIP_LABEL_CHARS = 40;
+
+/**
+ * A concept label for a chip: ≤ 6 words and ≤ 40 chars, cut at a word boundary with "…". The chip
+ * keeps the full label as its tooltip and accessible name.
+ */
+export function shortConceptLabel(label: string): string {
+  const full = squish(label);
+  const w = full.split(' ');
+  const byWords = w.slice(0, STORY_LIMITS.conceptLabelWords).join(' ');
+  if (byWords.length > CHIP_LABEL_CHARS) return truncate(byWords, CHIP_LABEL_CHARS);
+  if (byWords.length === full.length) return full;
+  return `${byWords.replace(/[\s,;:.-]+$/, '')}…`;
 }
 
 /**

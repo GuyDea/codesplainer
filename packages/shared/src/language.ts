@@ -311,6 +311,15 @@ export interface LanguageAsk {
   text: string;
 }
 
+/** A confident text in another language switched the story's language (the server adds the note). */
+export interface LanguageSwitched {
+  kind: 'switched';
+  from: string;
+  to: string;
+  /** The learner text that switched it (≤ 160 chars). */
+  text: string;
+}
+
 /**
  * For a text with an ambiguous request: the language it may ask for and the language of the text
  * itself (the ambiguous phrasings are English unless the rest clearly says otherwise). Undefined
@@ -336,21 +345,23 @@ export function currentLanguageName(
 
 /**
  * Update a story's language evidence from one learner text (the question, a follow-up, a free-text
- * quiz answer or an "Other" calibration answer) and say whether to ask the learner.
+ * quiz answer or an "Other" calibration answer) and say whether to ask the learner or that the
+ * language switched. Answers follow the language of the latest text; the app asks only when unsure.
  * - A clear request sets the language (and answers an open question).
  * - While a question is open, or once the learner chose (`confirmed`) or Settings → Answer
- *   language is set, nothing asks; texts only add evidence.
+ *   language is set, nothing asks or switches; texts only add evidence.
  * - An ambiguous request asks ("start" on a story without evidence, else "switch").
- * - A text in another language than the story's asks to switch when the detection is confident,
- *   or unsure with 3+ words and real evidence ("why?" and "I use pnpm" never ask). Without a
- *   current language a confident text is adopted.
+ * - A text confidently in another language than the story's switches to it ("switched"; the
+ *   learner sees "Switched to X · Undo"). Unsure with 3+ words and real evidence, it asks to
+ *   switch. Short texts ("why?", "ok thanks") and texts without evidence ("I use pnpm") do
+ *   neither. Without a current language a confident text is adopted.
  * - An unsure text without evidence ("zod?") only fills an empty quote.
  */
 export function noteLearnerText(
   story: Pick<Story, 'language'>,
   text: string,
   answerLanguage = '',
-): LanguageAsk | undefined {
+): LanguageAsk | LanguageSwitched | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
   const fresh = !story.language?.explicit && !story.language?.detected && !story.language?.latest;
@@ -362,6 +373,7 @@ export function noteLearnerText(
     lang.explicit = request.name;
     lang.confirmed = true;
     delete lang.question;
+    delete lang.switched;
     if (!lang.latest) lang.latest = quoted;
     return undefined;
   }
@@ -378,9 +390,15 @@ export function noteLearnerText(
   }
   const detected = detectLanguage(trimmed);
   if (detected && current && detected.name !== current) {
+    if (!settled && detected.confident) {
+      // Nothing is chosen or set, so `current` is the detected language: follow the new text.
+      lang.detected = detected.name;
+      lang.latest = quoted;
+      return { kind: 'switched', from: current, to: detected.name, text: quoted };
+    }
     const unsureButLikely =
       wordCount(trimmed) >= ASK_MIN_WORDS && evidenceFor(trimmed, detected.name) >= 2;
-    if (!settled && (detected.confident || unsureButLikely))
+    if (!settled && unsureButLikely)
       return { kind: 'switch', suggested: detected.name, current, text: quoted };
     // Evidence only: a choice or the setting decides, so this changes no answer.
     if (detected.confident && (lang.explicit || answerLanguage.trim())) {
@@ -426,6 +444,7 @@ export function chooseStoryLanguage(story: Pick<Story, 'language'>, name: string
   const lang = { ...story.language };
   const held = lang.question?.held ?? [];
   delete lang.question;
+  delete lang.switched;
   if (name) {
     lang.explicit = name;
     lang.confirmed = true;

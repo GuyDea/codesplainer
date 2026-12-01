@@ -136,9 +136,10 @@ function validAnswers(round: CalibrationRound, body: CalibrationBody): AnswerIte
 }
 
 /**
- * One learner text as answer-language evidence. When it leaves the language uncertain, the story
- * gets a language question (runs enqueued from now on wait for it). Returns the runs a clear
- * request released by answering an open question.
+ * One learner text as answer-language evidence. A confident text in another language switches
+ * the story's language (with a "Switched to X · Undo" note at the trigger); when it leaves the
+ * language uncertain, the story gets a language question (runs enqueued from now on wait for it).
+ * Returns the runs a clear request released by answering an open question.
  */
 function noteText(
   story: Story,
@@ -148,7 +149,16 @@ function noteText(
 ): string[] {
   const before = story.language?.question;
   const ask = noteLearnerText(story, text, answerLanguage);
-  if (ask && story.language && !story.language.question)
+  if (ask?.kind === 'switched') {
+    if (story.language)
+      story.language.switched = {
+        id: newId(),
+        from: ask.from,
+        to: ask.to,
+        trigger,
+        at: nowIso(),
+      };
+  } else if (ask && story.language && !story.language.question)
     story.language.question = {
       id: newId(),
       ...ask,

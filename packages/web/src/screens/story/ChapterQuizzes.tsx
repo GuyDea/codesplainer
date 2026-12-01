@@ -12,6 +12,7 @@ import {
 import { QuizPanel } from '../../story/quiz/QuizPanel';
 import type { QuizActions } from '../../story/quiz/QuizQuestionCard';
 import { LanguageQuestionCard, languageQuestionInline } from './LanguageQuestionCard';
+import { LanguageSwitchNote, languageSwitchInline } from './LanguageSwitchNote';
 
 export function storyQuizActions(storyId: string, chapterId: string): QuizActions {
   return {
@@ -40,9 +41,14 @@ export function ChapterQuizzes({
   const trigger = languageQuestionInline(story, chapter.id)
     ? story.language?.question?.trigger
     : undefined;
+  const switched = languageSwitchInline(story, chapter.id)
+    ? story.language?.switched?.trigger
+    : undefined;
   const slot = (quizId: string, questionId: string) =>
     trigger?.quizId === quizId && trigger.questionId === questionId ? (
       <LanguageQuestionCard story={story} />
+    ) : switched?.quizId === quizId && switched.questionId === questionId ? (
+      <LanguageSwitchNote story={story} />
     ) : null;
   return (
     <div className="flex flex-col gap-4">

@@ -11,6 +11,7 @@ import {
   noteLearnerText,
   resolveAnswerLanguage,
   textAnswerLanguage,
+  type LanguageAsk,
   type Story,
 } from '../src';
 import { kiroSample } from './fixtures/kiro';
@@ -194,7 +195,7 @@ describe('the answer language of a story', () => {
     const { s, ask } = fresh(question);
     expect(ask).toEqual({ kind: 'start', suggested, current: 'English', text: question });
     expect(s.language?.explicit).toBeUndefined();
-    expect(languageQuestionOptions(ask!)).toEqual([
+    expect(languageQuestionOptions(ask as LanguageAsk)).toEqual([
       { id: 'suggested', label: suggested, language: suggested },
       { id: 'current', label: 'English (the language of your question)', language: 'English' },
     ]);
@@ -212,25 +213,76 @@ describe('the answer language of a story', () => {
     expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'German' });
   });
 
-  it('a Czech follow-up in an English story asks to switch and changes nothing yet', () => {
+  it('a confident Czech follow-up in an English story switches to Czech at once', () => {
     const { s } = fresh(STORY_QUESTION);
-    const ask = noteLearnerText(s, 'Jak funguje řízení toku v TCP?');
-    expect(ask).toMatchObject({ kind: 'switch', suggested: 'Czech', current: 'English' });
-    expect(languageQuestionOptions(ask!).map((o) => o.label)).toEqual([
-      'Continue in English',
-      'Switch to Czech',
+    const note = noteLearnerText(s, 'Jak funguje řízení toku v TCP?');
+    expect(note).toEqual({
+      kind: 'switched',
+      from: 'English',
+      to: 'Czech',
+      text: 'Jak funguje řízení toku v TCP?',
+    });
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'Czech' });
+    expect(s.language?.question).toBeUndefined();
+    // Back in English: it follows the latest text again.
+    expect(noteLearnerText(s, 'How does the congestion window grow after a loss?')).toMatchObject({
+      kind: 'switched',
+      from: 'Czech',
+      to: 'English',
+    });
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'English' });
+  });
+
+  it('a confident German free-text answer after an English question switches to German', () => {
+    const { s } = fresh(STORY_QUESTION);
+    const note = noteLearnerText(
+      s,
+      'Die Frage wird in eine Warteschlange gestellt und später verarbeitet.',
+    );
+    expect(note).toMatchObject({ kind: 'switched', from: 'English', to: 'German' });
+    expect(s.language?.detected).toBe('German');
+  });
+
+  it('an unsure text in another language asks to switch and changes nothing yet', () => {
+    const { s } = fresh(STORY_QUESTION);
+    const ask = noteLearnerText(s, 'Wie geht das?');
+    expect(ask).toMatchObject({ kind: 'switch', suggested: 'German', current: 'English' });
+    expect(languageQuestionOptions(ask as LanguageAsk)).toEqual([
+      { id: 'current', label: 'Continue in English', language: 'English' },
+      { id: 'suggested', label: 'Switch to German', language: 'German' },
     ]);
     expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'English' });
   });
 
-  it('a German free-text answer after an English question asks; it never switches silently', () => {
+  it('undo after a switch: the previous language is chosen and nothing switches again', () => {
     const { s } = fresh(STORY_QUESTION);
-    const ask = noteLearnerText(
-      s,
-      'Die Frage wird in eine Warteschlange gestellt und später verarbeitet.',
-    );
-    expect(ask).toMatchObject({ kind: 'switch', suggested: 'German' });
-    expect(s.language?.detected).toBe('English');
+    noteLearnerText(s, 'Jak funguje řízení toku v TCP?');
+    s.language = {
+      ...s.language,
+      switched: { id: 'x', from: 'English', to: 'Czech', trigger: {}, at: '' },
+    };
+    chooseStoryLanguage(s, 'English');
+    expect(s.language?.switched).toBeUndefined();
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'English' });
+    expect(noteLearnerText(s, 'A proč se okno zmenšuje na polovinu?')).toBeUndefined();
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'English' });
+  });
+
+  it('a clear request clears the switch note', () => {
+    const { s } = fresh(STORY_QUESTION);
+    s.language = {
+      ...s.language,
+      switched: { id: 'x', from: 'English', to: 'Czech', trigger: {}, at: '' },
+    };
+    noteLearnerText(s, 'Answer in German please.');
+    expect(s.language?.switched).toBeUndefined();
+  });
+
+  it('short inputs never switch and never ask', () => {
+    const { s } = fresh(STORY_QUESTION);
+    for (const t of ['why?', 'ok', 'ok thanks', 'Proč?', 'Warum nicht?', 'Dvořák?'])
+      expect(noteLearnerText(s, t)).toBeUndefined();
+    expect(resolveAnswerLanguage(s, '')).toEqual({ name: 'English' });
   });
 
   it('a short follow-up never asks', () => {

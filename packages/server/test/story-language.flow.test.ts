@@ -1,8 +1,8 @@
 /**
  * The story's answer language end to end with the offline Demo provider: an ambiguous question
- * asks first (round 0, runs wait), a clear request never asks, a later text in another language
- * asks to switch, the header control changes it and "Regenerate in <lang>" writes the chapter
- * again. A fake Claude provider checks what reaches the prompts.
+ * asks first (round 0, runs wait), a clear request never asks, a later text confidently in another
+ * language switches at once (with a note), an unsure one asks to switch, the header control
+ * changes it and "Regenerate in <lang>" writes the chapter again. A fake Claude provider checks what reaches the prompts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { StoryChangeSet, StoryView, Workspace } from '@codesplainer/shared';
@@ -145,7 +145,7 @@ describe('mid-story', () => {
     return waitForStory(server, s.id, (v) => v.chapters[0]?.run.status === 'done');
   };
 
-  it('a Czech follow-up asks to switch and waits; the choice is never asked again', async () => {
+  it('a confident Czech follow-up switches at once with a note; Undo keeps English', async () => {
     const s = await ready();
     const ch = s.chapters[0]!;
     const asked = expectStatus(
@@ -154,15 +154,51 @@ describe('mid-story', () => {
       }),
       200,
     );
+    const followUp = followUpsOf(asked)[0]!;
+    expect(headOf(asked).language?.question).toBeUndefined();
+    expect(headOf(asked).language).toMatchObject({
+      detected: 'Czech',
+      switched: {
+        from: 'English',
+        to: 'Czech',
+        trigger: { chapterId: ch.id, followUpId: followUp.id },
+      },
+    });
+    // Not held: the answer is written right away.
+    await waitForStory(server, s.id, (v) => v.chapters[0]!.followUps[0]!.run.status === 'done');
+    // Undo (the note or the header): English as a choice, the note is gone.
+    const undo = expectStatus(await setLanguage(s, { language: 'English' }), 200);
+    expect(headOf(undo).language).toMatchObject({ explicit: 'English', confirmed: true });
+    expect(headOf(undo).language?.switched).toBeUndefined();
+    const second = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+        question: 'A proč se okno zmenšuje na polovinu?',
+      }),
+      200,
+    );
+    expect(headOf(second).language?.question).toBeUndefined();
+    expect(headOf(second).language?.switched).toBeUndefined();
+    expect(headOf(second).language?.explicit).toBe('English');
+  });
+
+  it('an unsure follow-up in another language asks and waits; never asked again', async () => {
+    const s = await ready();
+    const ch = s.chapters[0]!;
+    const asked = expectStatus(
+      await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+        question: 'Wie geht das?',
+      }),
+      200,
+    );
     const q = headOf(asked).language!.question!;
     const followUp = followUpsOf(asked)[0];
     expect(q).toMatchObject({
       kind: 'switch',
-      suggested: 'Czech',
+      suggested: 'German',
       current: 'English',
       trigger: { chapterId: ch.id, followUpId: followUp?.id },
     });
-    expect(q.options.map((o) => o.label)).toEqual(['Continue in English', 'Switch to Czech']);
+    expect(q.options.map((o) => o.label)).toEqual(['Continue in English', 'Switch to German']);
     await sleep(150);
     expect((await getStory(server, s.id)).chapters[0]!.followUps[0]!.run.status).toBe('queued');
     const set = expectStatus(await setLanguage(s, { questionId: q.id, optionId: 'current' }), 200);
@@ -179,19 +215,24 @@ describe('mid-story', () => {
     expect(headOf(second).language?.explicit).toBe('English');
   });
 
-  it('a 2-word follow-up never asks', async () => {
-    const s = await ready();
-    const ch = s.chapters[0]!;
-    const set = expectStatus(
-      await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
-        question: 'Why halve?',
-      }),
-      200,
-    );
-    expect(headOf(set).language?.question).toBeUndefined();
-  });
+  it.each(['Why halve?', 'Proč?', 'Warum nicht?'])(
+    'a short follow-up never asks or switches: %s',
+    async (question) => {
+      const s = await ready();
+      const ch = s.chapters[0]!;
+      const set = expectStatus(
+        await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
+          question,
+        }),
+        200,
+      );
+      expect(headOf(set).language?.question).toBeUndefined();
+      expect(headOf(set).language?.switched).toBeUndefined();
+      expect(headOf(set).language?.detected).toBe('English');
+    },
+  );
 
-  it('a free-text quiz answer in another language holds its grading', async () => {
+  it('a confident free-text quiz answer in another language switches; grading runs', async () => {
     const s = await ready();
     const ch = s.chapters[0]!;
     let quizId = '';
@@ -224,16 +265,20 @@ describe('mid-story', () => {
       ),
       200,
     );
-    const q = headOf(set).language!.question!;
-    expect(q.trigger).toMatchObject({ chapterId: ch.id, quizId, questionId });
-    expectStatus(await setLanguage(s, { questionId: q.id, optionId: 'suggested' }), 200);
+    expect(headOf(set).language?.question).toBeUndefined();
+    expect(headOf(set).language?.switched).toMatchObject({
+      from: 'English',
+      to: 'Czech',
+      trigger: { chapterId: ch.id, quizId, questionId },
+    });
     const graded = await waitForStory(server, s.id, (v) => {
       const question = v.chapters[0]!.quizzes.find((z) => z.id === quizId)!.questions.find(
         (x) => x.id === questionId,
       )!;
       return question.attempts.at(-1)?.grading.status === 'graded';
     });
-    expect(graded.language?.explicit).toBe('Czech');
+    expect(graded.language?.detected).toBe('Czech');
+    expect(graded.language?.explicit).toBeUndefined();
   });
 
   it('held runs survive a restart repair and start once answered', async () => {
@@ -241,7 +286,7 @@ describe('mid-story', () => {
     const ch = s.chapters[0]!;
     const asked = expectStatus(
       await storyCall<StoryChangeSet>(server, 'POST', url(s, `/chapters/${ch.id}/ask`), {
-        question: 'Wie funktioniert das Zeitfenster genau?',
+        question: 'Wie geht das?',
       }),
       200,
     );

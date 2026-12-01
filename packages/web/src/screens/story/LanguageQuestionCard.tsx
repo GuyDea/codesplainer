@@ -16,7 +16,7 @@ export function languageQuestionText(q: LanguageQuestion): { text: string; why: 
       }
     : {
         text: `Continue in ${q.current} or switch to ${q.suggested}?`,
-        why: `What you wrote looks like ${q.suggested}. Your choice applies to everything new in this story.`,
+        why: `What you wrote may be ${q.suggested}. Your choice applies to everything new in this story.`,
       };
 }
 

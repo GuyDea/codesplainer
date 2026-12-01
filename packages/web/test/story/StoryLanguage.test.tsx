@@ -1,7 +1,12 @@
 /** The story's answer language: the language question card, where it shows, the header control. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LanguageQuestion, StoryChangeSet, StoryView } from '@codesplainer/shared';
+import type {
+  LanguageQuestion,
+  LanguageSwitch,
+  StoryChangeSet,
+  StoryView,
+} from '@codesplainer/shared';
 import { api } from '../../src/lib/api';
 import { setState } from '../../src/store';
 import { initialDataState } from '../../src/store/reducers';
@@ -11,6 +16,10 @@ import {
   languageQuestionInline,
 } from '../../src/screens/story/LanguageQuestionCard';
 import { StoryLanguageControl } from '../../src/screens/story/StoryLanguageControl';
+import {
+  LanguageSwitchNote,
+  languageSwitchInline,
+} from '../../src/screens/story/LanguageSwitchNote';
 import { AT, chapter, followUp, run, storyView } from './fixtures';
 
 const set: StoryChangeSet = { profileId: 'default', storyId: 's1', revision: 9, changes: [] };
@@ -104,6 +113,49 @@ describe('inline placement', () => {
     });
     render(<FollowUpThread story={story} chapter={ch} />);
     expect(screen.getByRole('region', { name: 'Answer language question' })).toBeTruthy();
+  });
+});
+
+describe('the switch note', () => {
+  const switchedStory = (trigger: LanguageSwitch['trigger']) => {
+    const f = followUp({ id: 'f1', question: 'Jak funguje řízení toku v TCP?' });
+    const ch = chapter({ id: 'c1', followUps: [f] });
+    const story = storyView({
+      id: 's1',
+      phase: 'reading',
+      chapters: [ch],
+      language: {
+        detected: 'Czech',
+        switched: { id: 'sw1', from: 'English', to: 'Czech', trigger, at: AT },
+      },
+    });
+    return { story, ch };
+  };
+
+  it('shows "Switched to Czech · Undo" on the follow-up; Undo goes back to English', async () => {
+    const { story, ch } = switchedStory({ chapterId: 'c1', followUpId: 'f1' });
+    render(<FollowUpThread story={story} chapter={ch} />);
+    const note = screen.getByRole('status');
+    expect(note.textContent).toContain('Switched to Czech');
+    // Non-blocking: no question card.
+    expect(screen.queryByRole('region', { name: 'Answer language question' })).toBeNull();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Undo: answer in English again' })),
+    );
+    expect(language).toHaveBeenCalledWith('s1', { language: 'English' });
+  });
+
+  it('only on the follow-up that switched it', () => {
+    const { story, ch } = switchedStory({ chapterId: 'c1', followUpId: 'other' });
+    render(<FollowUpThread story={story} chapter={ch} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(languageSwitchInline(story, 'c1')).toBe(true);
+    expect(languageSwitchInline(story, 'c2')).toBe(false);
+  });
+
+  it('nothing without a switch', () => {
+    render(<LanguageSwitchNote story={storyView({ id: 's1' })} />);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });
 

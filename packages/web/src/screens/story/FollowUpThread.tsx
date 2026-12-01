@@ -6,12 +6,16 @@ import { deleteFollowUp, openCode, retryStoryRun, setAskDraft } from '../../stor
 import { Badge, IconButton } from '../../ui';
 import { RunProgress } from './RunProgress';
 import { LanguageQuestionCard, languageQuestionInline } from './LanguageQuestionCard';
+import { LanguageSwitchNote, languageSwitchInline } from './LanguageSwitchNote';
 import { RunState } from './RunState';
 
 export function FollowUpThread({ story, chapter }: { story: StoryView; chapter: Chapter }) {
   if (!chapter.followUps.length) return null;
   const languageFor = languageQuestionInline(story, chapter.id)
     ? story.language?.question?.trigger.followUpId
+    : undefined;
+  const switchedFor = languageSwitchInline(story, chapter.id)
+    ? story.language?.switched?.trigger.followUpId
     : undefined;
   return (
     <section aria-label="Questions about this chapter" className="flex flex-col gap-4">
@@ -31,6 +35,11 @@ export function FollowUpThread({ story, chapter }: { story: StoryView; chapter: 
             />
           </div>
           {languageFor === f.id ? <LanguageQuestionCard story={story} /> : null}
+          {switchedFor === f.id ? (
+            <div className="pl-3">
+              <LanguageSwitchNote story={story} />
+            </div>
+          ) : null}
           {f.answer ? (
             <div className="pl-3">
               <BlockList

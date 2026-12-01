@@ -113,6 +113,20 @@ export const languageQuestionSchema = z.object({
 });
 export type LanguageQuestion = z.infer<typeof languageQuestionSchema>;
 
+/**
+ * The last automatic switch of the answer language: a learner text was confidently in another
+ * language, so the story follows it. Shown as "Switched to Czech · Undo" on the answer to that
+ * text (the trigger) until the language changes again.
+ */
+export const languageSwitchSchema = z.object({
+  id: z.string().min(1).max(40),
+  from: languageNameSchema,
+  to: languageNameSchema,
+  trigger: languageQuestionSchema.shape.trigger,
+  at: z.string(),
+});
+export type LanguageSwitch = z.infer<typeof languageSwitchSchema>;
+
 export const assumptionSchema = z.object({
   id: z.string().min(1),
   key: z.string().min(1).max(STORY_LIMITS.conceptKeyChars),
@@ -253,6 +267,8 @@ export const storyObject = z.object({
       confirmed: z.boolean().optional(),
       /** The open "Which language should I answer in?" question; new runs wait for it. */
       question: languageQuestionSchema.optional(),
+      /** The last automatic switch (a confident text in another language), with its Undo. */
+      switched: languageSwitchSchema.optional(),
     })
     .optional(),
 });
@@ -551,6 +567,7 @@ export function stripStoryForExport(story: Story): StoryExport {
   if (copy.language) {
     delete copy.language.latest;
     delete copy.language.question;
+    delete copy.language.switched;
   }
   return copy as StoryExport;
 }

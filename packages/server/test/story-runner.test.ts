@@ -534,7 +534,7 @@ describe('answer language (H2)', () => {
   const languageLine = (text: string) =>
     text.match(/# Language\nWrite every learner-facing string in ([^:]+):/)?.[1];
 
-  it('names English for the English question; a German follow-up switches its prompt to German', async () => {
+  it('names English for the English question; a German follow-up never switches it silently', async () => {
     const s = await waitForStory(
       server,
       (await createStory(server, { workspaceId: ws.id, question: QUESTION, provider: 'claude' }))
@@ -560,9 +560,7 @@ describe('answer language (H2)', () => {
       );
       return { done, prompt: req[req.length - 1]!.prompt.user };
     };
-    expect(languageLine((await ask('Wie funktioniert das genau?')).prompt)).toBe('German');
-    // An unsure text keeps the evidence; a confident English one switches back.
-    expect(languageLine((await ask('Why?')).prompt)).toBe('German');
+    expect(languageLine((await ask('Why?')).prompt)).toBe('English');
     const last = await ask('How does the queue pick the next job?');
     expect(languageLine(last.prompt)).toBe('English');
     expect(last.done.language?.detected).toBe('English');
@@ -576,7 +574,7 @@ describe('answer language (H2)', () => {
         (
           await createStory(server, {
             workspaceId: ws.id,
-            question: 'Explain how saving works in Czech',
+            question: 'Explain how saving works, in Czech',
             provider: 'claude',
           })
         ).id,

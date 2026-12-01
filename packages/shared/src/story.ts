@@ -4,6 +4,7 @@ import { DETAIL_LEVELS } from './kinds';
 import { ASSUMPTION_CLASSES, conceptSchema, levelSchema } from './knowledge';
 import { providerIdSchema } from './providers';
 import { catchUpView, isQuestionClosed, quizSchema, quizView, type QuizView } from './quiz';
+import { LANGUAGE_NAME_RE } from './language';
 import { blockListSchema } from './story-blocks';
 import { STORY_LIMITS } from './story-limits';
 import { isRunPending, storyRunSchema, type StoryRun } from './story-run';
@@ -71,6 +72,46 @@ export const calibrationRoundSchema = z.object({
   interpretedAt: z.string().optional(),
 });
 export type CalibrationRound = z.infer<typeof calibrationRoundSchema>;
+
+/** A language name as it goes into prompts: a known name or a short name of letters. */
+export const languageNameSchema = z.string().min(1).max(40).regex(LANGUAGE_NAME_RE);
+
+/**
+ * "Which language should I answer in?" (start: an ambiguous request in the question) or "Continue
+ * in X or switch to Y?" (a later text in another language). Not a knowledge question: it never
+ * reaches the agent, the calibration caps or the knowledge profile. Runs enqueued while it is
+ * open wait (`held`) and start when it is answered.
+ */
+export const languageQuestionSchema = z.object({
+  id: z.string().min(1).max(40),
+  kind: z.enum(['start', 'switch']),
+  suggested: languageNameSchema,
+  current: languageNameSchema,
+  /** The learner text that raised it. */
+  text: z.string().max(160),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        label: z.string().min(1).max(80),
+        language: languageNameSchema,
+      }),
+    )
+    .min(2)
+    .max(3),
+  /** Where it is shown inline (a follow-up or a quiz question); else at the top of the story. */
+  trigger: z
+    .object({
+      chapterId: z.string().optional(),
+      followUpId: z.string().optional(),
+      quizId: z.string().optional(),
+      questionId: z.string().optional(),
+    })
+    .default({}),
+  held: z.array(z.string()).max(200).default([]),
+  askedAt: z.string(),
+});
+export type LanguageQuestion = z.infer<typeof languageQuestionSchema>;
 
 export const assumptionSchema = z.object({
   id: z.string().min(1),
@@ -201,9 +242,13 @@ export const storyObject = z.object({
    */
   language: z
     .object({
-      explicit: z.string().max(40).optional(),
-      detected: z.string().max(40).optional(),
+      explicit: languageNameSchema.optional(),
+      detected: languageNameSchema.optional(),
       latest: z.string().max(160).optional(),
+      /** The learner chose the language (question, header or a clear request): never ask again. */
+      confirmed: z.boolean().optional(),
+      /** The open "Which language should I answer in?" question; new runs wait for it. */
+      question: languageQuestionSchema.optional(),
     })
     .optional(),
 });
@@ -499,7 +544,10 @@ export function stripStoryForExport(story: Story): StoryExport {
   }
   delete copy.profileId;
   // The latest learner text can quote a free-text quiz answer.
-  if (copy.language) delete copy.language.latest;
+  if (copy.language) {
+    delete copy.language.latest;
+    delete copy.language.question;
+  }
   return copy as StoryExport;
 }
 

@@ -32,13 +32,33 @@ export const KNOWN_LANGUAGES = [
 const NAMES = KNOWN_LANGUAGES.join('|');
 const VERBS =
   'answer|explain|write|respond|reply|teach|describe|tell|talk|speak|continue|translate|use';
-/** "explain TCP in Czech", "please answer in German from now on". */
-const VERB_REQUEST = new RegExp(`\\b(?:${VERBS})\\b[^.?!\\n]{0,80}?\\bin (${NAMES})\\b`, 'gi');
+/** Verbs that are about the answer itself: "answer in German", "please reply in Czech". */
+const ANSWER_VERBS = 'answer|respond|reply|write|speak|talk|continue';
+/** "answer in German", "write it in Czech", "reply back in French from now on". */
+const CLEAR_ANSWER = new RegExp(
+  `\\b(?:${ANSWER_VERBS})\\b(?:\\s+(?:me|it|this|that|back|again|everything|please))*\\s+in (${NAMES})\\b`,
+  'gi',
+);
+/** "explain it in Czech", "explain this to me in German", "tell me in Spanish". */
+const CLEAR_PRONOUN = new RegExp(
+  `\\b(?:${VERBS})\\b\\s+(?:it|this|that|me|everything)(?:\\s+(?:to me|for me|again|please))?\\s+in (${NAMES})\\b`,
+  'gi',
+);
+/** A trailing ", in Czech" ("Explain TCP, in Czech please."). */
+const CLEAR_TRAILING = new RegExp(
+  `,\\s*(?:please\\s+)?in (${NAMES})(?:,?\\s+please)?\\s*(?=$|[.!?\\n])`,
+  'gim',
+);
 /** "In Czech, please." / "in German please" as a sentence of its own. */
 const STANDALONE_REQUEST = new RegExp(
   `(?:^|[.!?\\n]\\s*)(?:please,?\\s+)?in (${NAMES})(?:,?\\s+please)?\\s*[.!]?\\s*(?=$|[.!?\\n])`,
   'gim',
 );
+/**
+ * A verb, an object and "in <Language>": "explain TCP in Czech" (a request) or "explain the past
+ * tense in German" (a topic). The app asks which one is meant.
+ */
+const VERB_OBJECT = new RegExp(`\\b(?:${VERBS})\\b[^.?!\\n]{0,80}?\\bin (${NAMES})\\b`, 'gi');
 
 /** Native ways of asking for a language. */
 const NATIVE_REQUESTS: [RegExp, (typeof KNOWN_LANGUAGES)[number]][] = [
@@ -66,26 +86,59 @@ const NATIVE_REQUESTS: [RegExp, (typeof KNOWN_LANGUAGES)[number]][] = [
 const canonical = (name: string) =>
   KNOWN_LANGUAGES.find((l) => l.toLowerCase() === name.toLowerCase());
 
+export type LanguageRequest =
+  /** The text asks for an answer language. */
+  | { kind: 'clear'; name: string }
+  /** It may ask for one, or name the language as its topic: ask the learner. */
+  | { kind: 'ambiguous'; name: string }
+  | { kind: 'none' };
+
 /**
- * The language a text explicitly asks for (English name), or undefined. Only language names
- * count: "in React" or "in TypeScript" are not requests. With several requests the last wins.
+ * Whether a text asks for an answer language. Only language names count ("in React" never does).
+ * Clear: phrasings about the answer ("answer in German", "explain it in Czech", "…, in Czech",
+ * "In French, please.", "auf Deutsch", "česky"); with several, the last wins. Ambiguous: a verb, an
+ * object and "in <Language>" ("explain TCP in Czech", "explain the past tense in German").
  */
-export function explicitLanguageRequest(text: string): string | undefined {
-  const hits: { at: number; name: string }[] = [];
-  for (const re of [VERB_REQUEST, STANDALONE_REQUEST]) {
+export function classifyLanguageRequest(text: string): LanguageRequest {
+  const clear: { at: number; name: string }[] = [];
+  for (const re of [CLEAR_ANSWER, CLEAR_PRONOUN, CLEAR_TRAILING, STANDALONE_REQUEST]) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
       const name = canonical(m[1] ?? '');
-      if (name) hits.push({ at: (m.index ?? 0) + m[0].length, name });
+      if (name) clear.push({ at: (m.index ?? 0) + m[0].length, name });
     }
   }
   for (const [re, name] of NATIVE_REQUESTS) {
     const m = re.exec(text);
-    if (m) hits.push({ at: m.index + m[0].length, name });
+    if (m) clear.push({ at: m.index + m[0].length, name });
   }
-  hits.sort((a, b) => a.at - b.at);
-  return hits[hits.length - 1]?.name;
+  if (clear.length) {
+    clear.sort((a, b) => a.at - b.at);
+    return { kind: 'clear', name: (clear[clear.length - 1] as { name: string }).name };
+  }
+  VERB_OBJECT.lastIndex = 0;
+  let ambiguous: string | undefined;
+  for (const m of text.matchAll(VERB_OBJECT)) ambiguous = canonical(m[1] ?? '') ?? ambiguous;
+  return ambiguous ? { kind: 'ambiguous', name: ambiguous } : { kind: 'none' };
 }
+
+/** The language a text clearly asks for (English name), or undefined. */
+export function explicitLanguageRequest(text: string): string | undefined {
+  const r = classifyLanguageRequest(text);
+  return r.kind === 'clear' ? r.name : undefined;
+}
+
+/** A language name the learner typed ("Other…"): a known name, else a short name of letters. */
+export function cleanLanguageName(text: string): string | undefined {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const known = canonical(t);
+  if (known) return known;
+  if (!t || t.length > 40 || !LANGUAGE_NAME_RE.test(t)) return undefined;
+  return t;
+}
+
+/** What an answer language name may look like ("Czech", "Brazilian Portuguese", "Swiss-German"). */
+export const LANGUAGE_NAME_RE = /^\p{L}[\p{L}\p{M} '()-]{0,39}$/u;
 
 // ---- detection -------------------------------------------------------------------------------
 
@@ -181,36 +234,139 @@ export function detectLanguage(text: string): DetectedLanguage | undefined {
 // ---- the answer language of a story ------------------------------------------------------------
 
 const LATEST_CHARS = 160;
+/** Below this many words an unsure detection never asks ("why?", "ok thanks"). */
+const ASK_MIN_WORDS = 3;
+
+const wordCount = (text: string) => (proseOf(text).match(/\p{L}+/gu) ?? []).length;
+
+/** A reason to ask the learner which language to answer in (the server turns it into a question). */
+export interface LanguageAsk {
+  kind: 'start' | 'switch';
+  /** The language the text suggests. */
+  suggested: string;
+  /** The language the story answers in so far (start: the language of the question). */
+  current: string;
+  /** The learner text that raised it (≤ 160 chars). */
+  text: string;
+}
+
+/** The name the story answers in now, when it has one (explicit, setting, detected). */
+export function currentLanguageName(
+  story: Pick<Story, 'language'>,
+  answerLanguage: string,
+): string | undefined {
+  return story.language?.explicit || answerLanguage.trim() || story.language?.detected;
+}
 
 /**
  * Update a story's language evidence from one learner text (the question, a follow-up, a free-text
- * quiz answer or an "Other" calibration answer). An explicit request stays in force until the next
- * one. A text with a confident language becomes the latest evidence. While nothing is confident,
- * an unsure text with some evidence ("Why?") becomes the quoted text; one without any ("zod?")
- * only fills an empty slot.
+ * quiz answer or an "Other" calibration answer) and say whether to ask the learner.
+ * - A clear request sets the language (and answers an open question).
+ * - While a question is open, or once the learner chose (`confirmed`) or Settings → Answer
+ *   language is set, nothing asks; texts only add evidence.
+ * - An ambiguous request asks ("start" on a story without evidence, else "switch").
+ * - A text in another language than the story's asks to switch when it is confident or has 3+
+ *   words ("why?" never asks). Without a current language a confident text is adopted.
+ * - An unsure text without evidence ("zod?") only fills an empty quote.
  */
-export function noteLearnerText(story: Pick<Story, 'language'>, text: string): void {
+export function noteLearnerText(
+  story: Pick<Story, 'language'>,
+  text: string,
+  answerLanguage = '',
+): LanguageAsk | undefined {
   const trimmed = text.trim();
-  if (!trimmed) return;
+  if (!trimmed) return undefined;
+  const fresh = !story.language?.explicit && !story.language?.detected && !story.language?.latest;
   const lang = { ...story.language };
-  const explicit = explicitLanguageRequest(trimmed);
-  if (explicit) lang.explicit = explicit;
+  story.language = lang;
+  const quoted = trimmed.slice(0, LATEST_CHARS);
+  const request = classifyLanguageRequest(trimmed);
+  if (request.kind === 'clear') {
+    lang.explicit = request.name;
+    lang.confirmed = true;
+    delete lang.question;
+    if (!lang.latest) lang.latest = quoted;
+    return undefined;
+  }
+  const settled = Boolean(lang.question || lang.confirmed || answerLanguage.trim());
+  const current = currentLanguageName(story, answerLanguage);
+  if (request.kind === 'ambiguous' && !settled) {
+    if (fresh) {
+      // The ambiguous phrasings are English; the rest of the text may say otherwise.
+      const rest = detectLanguage(trimmed);
+      const question = rest?.confident && rest.name !== request.name ? rest.name : 'English';
+      lang.latest = quoted;
+      if (question !== request.name)
+        return { kind: 'start', suggested: request.name, current: question, text: quoted };
+    } else if (current && current !== request.name) {
+      return { kind: 'switch', suggested: request.name, current, text: quoted };
+    }
+  }
   const detected = detectLanguage(trimmed);
+  if (detected && current && detected.name !== current) {
+    if (!settled && (detected.confident || wordCount(trimmed) >= ASK_MIN_WORDS))
+      return { kind: 'switch', suggested: detected.name, current, text: quoted };
+    // Evidence only: a choice or the setting decides, so this changes no answer.
+    if (detected.confident && (lang.explicit || answerLanguage.trim())) {
+      lang.detected = detected.name;
+      lang.latest = quoted;
+    }
+    return undefined;
+  }
   if (detected?.confident) {
     lang.detected = detected.name;
-    lang.latest = trimmed.slice(0, LATEST_CHARS);
+    lang.latest = quoted;
   } else if (!lang.detected && (detected || !lang.latest)) {
-    lang.latest = trimmed.slice(0, LATEST_CHARS);
+    lang.latest = quoted;
+  }
+  return undefined;
+}
+
+/** The options of a language question (the card adds "Other…" for a typed name). */
+export function languageQuestionOptions(
+  ask: Pick<LanguageAsk, 'kind' | 'suggested' | 'current'>,
+): { id: string; label: string; language: string }[] {
+  return ask.kind === 'start'
+    ? [
+        { id: 'suggested', label: ask.suggested, language: ask.suggested },
+        {
+          id: 'current',
+          label: `${ask.current} (the language of your question)`,
+          language: ask.current,
+        },
+      ]
+    : [
+        { id: 'current', label: `Continue in ${ask.current}`, language: ask.current },
+        { id: 'suggested', label: `Switch to ${ask.suggested}`, language: ask.suggested },
+      ];
+}
+
+/**
+ * The learner chose a language (an answer to the language question, or the story header): it is
+ * the story's language from now on and nothing asks again. `null` = automatic again (follow the
+ * learner's texts and Settings). Returns the run ids that waited for the choice.
+ */
+export function chooseStoryLanguage(story: Pick<Story, 'language'>, name: string | null): string[] {
+  const lang = { ...story.language };
+  const held = lang.question?.held ?? [];
+  delete lang.question;
+  if (name) {
+    lang.explicit = name;
+    lang.confirmed = true;
+  } else {
+    delete lang.explicit;
+    delete lang.confirmed;
   }
   story.language = lang;
+  return held;
 }
 
 export type AnswerLanguage = { name: string } | { quote: string };
 
 /**
- * The answer language of a story run: the latest explicit request, else Settings → Answer
- * language, else the language of the learner's latest text, else that text (or the question) to
- * quote ("the language of …").
+ * The answer language of a story run: the learner's choice or explicit request, else Settings →
+ * Answer language, else the language of the learner's latest text, else that text (or the
+ * question) to quote ("the language of …").
  */
 export function resolveAnswerLanguage(
   story: Pick<Story, 'language' | 'question'>,
@@ -225,8 +381,28 @@ export function resolveAnswerLanguage(
   return textAnswerLanguage(story.question, '');
 }
 
-/** The answer language of one text (diagram runs): explicit, setting, confident detection, quote. */
-export function textAnswerLanguage(text: string, answerLanguage: string): AnswerLanguage {
+/** Where the story's answer language comes from (shown in the story header). */
+export function describeAnswerLanguage(
+  story: Pick<Story, 'language' | 'question'>,
+  answerLanguage: string,
+): { label: string; source: 'chosen' | 'setting' | 'detected' | 'question' } {
+  const lang = resolveAnswerLanguage(story, answerLanguage);
+  if (story.language?.explicit) return { label: story.language.explicit, source: 'chosen' };
+  if (answerLanguage.trim()) return { label: answerLanguage.trim(), source: 'setting' };
+  if ('name' in lang) return { label: lang.name, source: 'detected' };
+  return { label: 'The language of your question', source: 'question' };
+}
+
+/**
+ * The answer language of one text (diagram runs): the asker's choice, a clear request, the
+ * setting, confident detection, else the text quoted.
+ */
+export function textAnswerLanguage(
+  text: string,
+  answerLanguage: string,
+  chosen?: string,
+): AnswerLanguage {
+  if (chosen) return { name: chosen };
   const explicit = explicitLanguageRequest(text);
   if (explicit) return { name: explicit };
   const setting = answerLanguage.trim();

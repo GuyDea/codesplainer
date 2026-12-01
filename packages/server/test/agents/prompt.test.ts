@@ -153,7 +153,9 @@ describe('user prompt', () => {
     expect(lang('Wie hängen die Module zusammen?')).toBe(
       'German. Write the title, summary and every label and detail in it; keep code identifiers unchanged.',
     );
-    expect(lang('Explain the modules in Czech', 'German')).toMatch(/^Czech\./);
+    expect(lang('Explain the modules, in Czech', 'German')).toMatch(/^Czech\./);
+    // "in <Language>" after an object may be the topic: the asker is asked in the ask bar.
+    expect(lang('Explain the modules in Czech', 'German')).toMatch(/^German\./);
     expect(lang('Wie hängen die Module zusammen?', 'French')).toMatch(/^French\./);
     expect(lang('zod?')).toMatch(/^the language of the user's question "zod\?"\./);
   });

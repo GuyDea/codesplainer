@@ -1166,6 +1166,35 @@ async function generalScenarios(page, ctx, engine, check, shot) {
     const group = page.getByRole('region', { name: 'General stories' });
     await group.getByText(story.title).first().waitFor({ timeout: 10_000 });
   });
+  await check(
+    'language: an ambiguous question asks first; key 1 answers; the header shows the choice',
+    async () => {
+      await gotoHash(page, base(), '#/');
+      const learn = page.getByRole('region', { name: 'Learn anything' });
+      await learn.waitFor({ timeout: 15_000 });
+      await learn.getByRole('checkbox', { name: 'Skip the warm-up questions' }).uncheck();
+      const input = learn.getByRole('textbox', { name: 'Question' });
+      await input.fill('Explain TCP in Czech');
+      await input.press('Enter');
+      await page.waitForFunction(() => location.hash.startsWith('#/s/'), null, {
+        timeout: 15_000,
+      });
+      const id = decodeURIComponent((await page.evaluate(() => location.hash)).split('/')[2]);
+      const card = page.getByRole('region', { name: 'Answer language question' });
+      await card.getByText('Which language should I answer in?').waitFor({ timeout: 10_000 });
+      const waiting = await api('GET', `/api/stories/${id}`);
+      assert(waiting.calibration.rounds[0]?.run.status === 'queued', 'round 1 did not wait');
+      await page.keyboard.press('1');
+      await page.getByRole('region', { name: 'Warm-up questions' }).waitFor({ timeout: 15_000 });
+      const s = await api('GET', `/api/stories/${id}`);
+      assert(s.language?.explicit === 'Czech', `language ${JSON.stringify(s.language)}`);
+      await page
+        .getByRole('button', { name: /Answer language: Czech \(you chose it\)/ })
+        .waitFor({ timeout: 10_000 });
+      await shot('language-question');
+      return 'asked, answered with key 1, warm-up round 1 followed, header shows Czech';
+    },
+  );
 }
 
 // ---- main ---------------------------------------------------------------------------------------

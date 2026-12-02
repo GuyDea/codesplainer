@@ -200,6 +200,104 @@
   }
 }
 
+/* ---- Story reader layout ------------------------------------------------------------------
+ * The chapter article is a grid with named tracks: prose sits on `text` (the reading measure),
+ * diagrams, playgrounds and wide tables break out to `wide`. All sizes are rem, so they follow
+ * the text-size setting. When the reader panel (container `reader`, set on the panel in
+ * StoryLayout) is at least 75rem wide, a sticky margin column (ChapterMargin) sits to the right.
+ * Container queries, not media queries: the panel width depends on the rail and code panel.
+ */
+:root {
+  --reader-measure: 40rem;
+  --reader-wide: 80rem;
+  --reader-gutter: 1.5rem;
+  --reader-margin: 17rem;
+}
+
+/* `reader-wide:` = the reader panel is wide enough for the margin column. */
+@custom-variant reader-wide {
+  @container reader (min-width: 75rem) {
+    @slot;
+  }
+}
+
+@layer components {
+  /* A centered column at the reading measure (warm-up, completion, notices). */
+  .reader-column {
+    width: 100%;
+    max-width: calc(var(--reader-measure) + 2 * var(--reader-gutter));
+    margin-inline: auto;
+    padding-inline: var(--reader-gutter);
+  }
+  /* The reader's scroll element: the margin column's height is capped at its height (100cqh).
+     A stable gutter keeps the content width the same with and without a scrollbar. */
+  .reader-scroll {
+    container: reader-scroll / size;
+    scrollbar-gutter: stable;
+  }
+  /* Below the reader (ask bar): the same gutter, so its frame lines up with the chapter's. */
+  .reader-scrollbar-gutter {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+  }
+  /* Chapter (and ask bar) frame: the article, plus the margin column on wide readers. */
+  .reader-frame {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .reader-grid {
+    --reader-bleed: calc((var(--reader-wide) - var(--reader-measure)) / 2);
+    display: grid;
+    grid-template-columns:
+      [full-start] minmax(var(--reader-gutter), 1fr)
+      [wide-start] minmax(0, var(--reader-bleed))
+      [text-start] min(100% - 2 * var(--reader-gutter), var(--reader-measure))
+      [text-end] minmax(0, var(--reader-bleed))
+      [wide-end] minmax(var(--reader-gutter), 1fr)
+      [full-end];
+  }
+  /* The article is the size reference of breakouts inside prose (tables, long code). */
+  .reader-article {
+    container: chapter / inline-size;
+  }
+  .reader-grid > *,
+  .reader-subgrid > * {
+    grid-column: text;
+    min-width: 0;
+  }
+  /* A block list inside the article: its sections are placed on the article's tracks. */
+  .reader-subgrid {
+    display: grid;
+    grid-column: full;
+    grid-template-columns: subgrid;
+  }
+  .reader-grid > .reader-track-wide,
+  .reader-subgrid > .reader-track-wide {
+    grid-column: wide;
+  }
+  /* An element inside the text track that takes the wide track's width (centered on the text). */
+  .reader-breakout {
+    --reader-breakout: min(100cqw - 2 * var(--reader-gutter), var(--reader-wide));
+    width: var(--reader-breakout);
+    margin-inline-start: calc((100% - var(--reader-breakout)) / 2);
+  }
+  /* A table in a breakout: as wide as its content needs, at least the text width. */
+  .reader-breakout > table {
+    width: max-content;
+    min-width: min(100%, var(--reader-measure));
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  @container reader (min-width: 75rem) {
+    .reader-frame-margin {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--reader-margin);
+      max-width: calc(var(--reader-wide) + 3 * var(--reader-gutter) + var(--reader-margin));
+      padding-inline-end: var(--reader-gutter);
+    }
+  }
+}
+
 @layer base {
   /* Respect reduced motion (spinners keep turning so progress stays visible). */
   @media (prefers-reduced-motion: reduce) {

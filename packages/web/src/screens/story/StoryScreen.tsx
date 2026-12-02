@@ -24,6 +24,7 @@ import { RunProgress } from './RunProgress';
 import { RunState } from './RunState';
 import { StoryAskBar } from './StoryAskBar';
 import { StoryLayout } from './StoryLayout';
+import { ReaderText } from './ReaderFrame';
 import { ScrollRootContext } from '../../story/scrollRoot';
 import { useStoryHotkeys } from './useStoryHotkeys';
 
@@ -138,6 +139,9 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
     );
 
   const shown = story.chapters.find((c) => c.id === shownChapterId);
+  // A chapter on screen: notices above it line up with its text (beside the margin column).
+  const chapterOnScreen =
+    story.phase !== 'calibrating' && !!shown && !(story.completedAt && !chapterId);
   const outlineRun = story.outline.run;
   let center;
   if (story.phase === 'calibrating') {
@@ -146,7 +150,7 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
     center = isRunPending(outlineRun) ? (
       <RunProgress story={story} run={outlineRun} label="Planning the chapters…" />
     ) : (
-      <div className="mx-auto w-full max-w-[72ch] px-6 py-8">
+      <div className="reader-column py-8">
         <RunState
           storyId={story.id}
           run={outlineRun}
@@ -177,16 +181,16 @@ export function StoryScreen({ storyId, chapterId }: { storyId: string; chapterId
     <StoryLayout story={story} shownChapterId={shown?.id ?? null}>
       {/* relative: absolutely positioned descendants (sr-only legends) stay inside the scroller
           instead of growing the page, which would let scrollIntoView move the app header away. */}
-      <div ref={setScrollRoot} className="relative min-h-0 flex-1 overflow-y-auto">
+      <div ref={setScrollRoot} className="reader-scroll relative min-h-0 flex-1 overflow-y-auto">
         {languageOnTop ? (
-          <div className="mx-auto w-full max-w-[72ch] px-6 pt-8">
+          <ReaderText margin={chapterOnScreen} className="pt-8">
             <LanguageQuestionCard story={story} />
-          </div>
+          </ReaderText>
         ) : null}
         {switchOnTop ? (
-          <div className="mx-auto w-full max-w-[72ch] px-6 pt-4">
+          <ReaderText margin={chapterOnScreen} className="pt-4">
             <LanguageSwitchNote story={story} />
-          </div>
+          </ReaderText>
         ) : null}
         <ScrollRootContext.Provider value={scrollRoot}>{center}</ScrollRootContext.Provider>
       </div>

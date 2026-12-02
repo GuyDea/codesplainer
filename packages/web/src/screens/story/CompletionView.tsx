@@ -7,7 +7,7 @@ import { navigate } from '../../lib/router';
 
 export function CompletionView({ story }: { story: StoryView }) {
   return (
-    <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-5 px-6 py-8">
+    <div className="reader-column flex flex-col gap-5 py-8">
       <div className="flex items-center gap-2">
         <PartyPopper size={20} className="text-accent" aria-hidden />
         <h1 className="text-xl font-semibold text-fg">

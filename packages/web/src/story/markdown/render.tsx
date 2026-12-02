@@ -1,5 +1,7 @@
 /** Markdown AST → React elements (text only; no HTML is ever injected). */
 import type { ReactNode } from 'react';
+import { cn } from '../../lib/cn';
+import { hasLongLines } from '../blocks/tracks';
 import { parseMarkdown, type Inline, type MdBlock } from './parse';
 
 function inlines(nodes: Inline[]): ReactNode[] {
@@ -33,18 +35,37 @@ function inlines(nodes: Inline[]): ReactNode[] {
   });
 }
 
-function block(b: MdBlock, i: number): ReactNode {
+interface BlockOptions {
+  /** DOM id of the n-th heading (0-based), for the chapter outline. */
+  headingId?: ((n: number) => string) | undefined;
+  /** Inside the chapter article: tables and long code take the wide track (`.reader-breakout`). */
+  breakout?: boolean | undefined;
+}
+
+function block(b: MdBlock, i: number, opts: BlockOptions, heading: number): ReactNode {
   switch (b.type) {
-    case 'heading':
+    case 'heading': {
+      // An outline target: focusable by script (after "On this page"), clear of the top edge.
+      const anchor = opts.headingId ? { id: opts.headingId(heading), tabIndex: -1 } : {};
+      const scrollMargin = opts.headingId ? 'scroll-mt-4' : null;
       return b.level === 3 ? (
-        <h3 key={i} className="mt-4 mb-1 text-[0.9375rem] font-semibold text-fg">
+        <h3
+          key={i}
+          {...anchor}
+          className={cn('mt-4 mb-1 text-[0.9375rem] font-semibold text-fg', scrollMargin)}
+        >
           {inlines(b.children)}
         </h3>
       ) : (
-        <h4 key={i} className="mt-3 mb-1 text-sm font-semibold text-fg">
+        <h4
+          key={i}
+          {...anchor}
+          className={cn('mt-3 mb-1 text-sm font-semibold text-fg', scrollMargin)}
+        >
           {inlines(b.children)}
         </h4>
       );
+    }
     case 'paragraph':
       return (
         <p key={i} className="my-2 leading-relaxed">
@@ -71,8 +92,13 @@ function block(b: MdBlock, i: number): ReactNode {
       );
     case 'table':
       return (
-        <div key={i} className="my-2 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[0.8125rem]">
+        <div key={i} className={cn('my-2 overflow-x-auto', opts.breakout && 'reader-breakout')}>
+          <table
+            className={cn(
+              'border-collapse text-left text-[0.8125rem]',
+              opts.breakout ? null : 'w-full',
+            )}
+          >
             <thead>
               <tr>
                 {b.head.map((cell, j) => (
@@ -109,7 +135,10 @@ function block(b: MdBlock, i: number): ReactNode {
       return (
         <pre
           key={i}
-          className="my-2 overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-[0.78125rem] leading-relaxed"
+          className={cn(
+            'my-2 overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-[0.78125rem] leading-relaxed',
+            opts.breakout && hasLongLines(b.text) && 'reader-breakout',
+          )}
         >
           <code>{b.text}</code>
         </pre>
@@ -117,6 +146,23 @@ function block(b: MdBlock, i: number): ReactNode {
   }
 }
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
-  return <div className={className}>{parseMarkdown(text).map(block)}</div>;
+export function Markdown({
+  text,
+  className,
+  headingId,
+  breakout,
+}: {
+  text: string;
+  className?: string;
+  headingId?: (n: number) => string;
+  breakout?: boolean;
+}) {
+  let headings = 0;
+  return (
+    <div className={className}>
+      {parseMarkdown(text).map((b, i) =>
+        block(b, i, { headingId, breakout }, b.type === 'heading' ? headings++ : headings),
+      )}
+    </div>
+  );
 }

@@ -29,5 +29,9 @@ export function storyGraphId(scope: BlockScope, blockId: string): string {
 /** DOM id of a chapter's catch-up section (the scroll target of "Jump to it"). */
 export const catchUpAnchorId = (catchUpId: string): string => `catchup-${catchUpId}`;
 
+/** DOM id of the `n`-th heading (0-based) of a chapter's prose block ("On this page" target). */
+export const headingAnchorId = (blockId: string, n: number): string => `sec-${blockId}-h${n}`;
+/** DOM id of a chapter's diagram, visualisation or playground ("On this page" target). */
+export const blockAnchorId = (blockId: string): string => `sec-${blockId}`;
 /** React key prefix of a sandboxed frame (the HTML hash and the mount count are appended). */
 export const storyBlockKey = storyGraphId;

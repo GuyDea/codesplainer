@@ -15,7 +15,8 @@ import { storyGraphId, type BlockScope } from './ids';
 /**
  * Height of a lesson diagram. Top-to-bottom layouts (and sequences, whose messages stack) get room per box
  * (a 7-box flow ≈ 850 px instead of a 376 px box that fits at 46 % zoom); left-to-right ones
- * spread across the reader's width.
+ * spread across the chapter's wide track (up to 80rem, blockTrack), which bounds their zoom by
+ * width rather than height (a 10-box flow: 72 % at 1920 px instead of 47 % in the prose column).
  */
 export function diagramHeight(spec: Pick<GraphSpec, 'kind' | 'direction' | 'nodes'>): number {
   const nodes = spec.nodes.length;

@@ -27,7 +27,7 @@ export function CalibrationPhase({ story }: { story: StoryView }) {
     </Button>
   );
   return (
-    <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-6 py-8">
+    <div className="reader-column flex flex-col gap-4 py-8">
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold text-fg">A few warm-up questions</h1>
         <p className="text-sm text-muted">

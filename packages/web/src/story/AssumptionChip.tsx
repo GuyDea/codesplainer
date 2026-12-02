@@ -103,7 +103,8 @@ export function AssumptionChip({
       : []),
   ];
   return (
-    <Menu items={items} minWidth={220}>
+    // max-w-full: a long chip truncates (its tooltip has the full text) instead of overflowing.
+    <Menu items={items} minWidth={220} className="max-w-full">
       <button
         type="button"
         aria-haspopup="menu"
@@ -139,7 +140,7 @@ export function AssumptionChips({
   if (!assumptions.length) return null;
   return (
     <div
-      className="flex flex-wrap items-center gap-1 text-xs text-muted"
+      className="flex max-w-full flex-wrap items-center gap-1 text-xs text-muted"
       role="group"
       aria-label={label}
     >

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../src/lib/api';
 import { getState, setState, useAppStore } from '../../src/store';
@@ -146,7 +146,13 @@ describe('ChapterReader', () => {
     expect(order.indexOf('Catch-up: Git')).toBeLessThan(
       order.findIndex((l) => l !== 'Catch-up: Git'),
     );
-    expect(screen.getByRole('group', { name: 'Assumed knowledge' }).textContent).toContain(
+    // In the header (narrow readers) and in the margin column (wide readers; CSS shows one).
+    const header = document.querySelector('article header') as HTMLElement;
+    expect(within(header).getByRole('group', { name: 'Assumed knowledge' }).textContent).toContain(
+      'Assumed: Git (not in your profile)',
+    );
+    const margin = screen.getByRole('complementary', { name: 'About this chapter' });
+    expect(within(margin).getByRole('group', { name: 'Assumed knowledge' }).textContent).toContain(
       'Assumed: Git (not in your profile)',
     );
   });

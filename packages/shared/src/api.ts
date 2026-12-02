@@ -29,7 +29,8 @@
  *  PATCH  /api/conversations/:id  UpdateConversationBody -> Conversation
  *  DELETE /api/conversations/:id                        -> { ok: true }
  *  POST   /api/conversations/:id/duplicate              -> Conversation
- *  POST   /api/conversations/:id/ask  AskBody           -> { graph: GraphEntry }
+ *  POST   /api/conversations/:id/ask  AskBody           -> { graph: GraphEntry }  (body up to 32 MiB: images)
+ *  GET    /api/conversations/:id/attachments/:aid       -> image bytes (an attachment of one of its entries)
  *  POST   /api/conversations/:id/graphs/:gid/retry  RetryBody -> { graph: GraphEntry }
  *  POST   /api/conversations/:id/graphs/:gid/cancel     -> { graph: GraphEntry }
  *  PATCH  /api/conversations/:id/graphs/:gid  UpdateGraphBody -> { graph: GraphEntry }
@@ -118,6 +119,7 @@ export const CLIENT_HEADER_VALUE = '1';
 /** Default port of the local server. */
 export const DEFAULT_PORT = 4777;
 import { z } from 'zod';
+import { ATTACHMENT_LIMITS, askImageSchema } from './attachments';
 import { graphOriginSchema, type Conversation, type GraphEntry } from './conversation';
 import { DETAIL_LEVELS } from './kinds';
 import { levelSchema } from './knowledge';
@@ -228,6 +230,8 @@ export const askBodySchema = z.object({
   effort: effortSchema.optional(),
   /** Fast tier for this run (absent = the provider setting). */
   fast: z.boolean().optional(),
+  /** Images attached to the question (see attachments.ts; questions and follow-ups). */
+  images: z.array(askImageSchema).max(ATTACHMENT_LIMITS.maxImages).optional(),
 });
 export type AskBody = z.input<typeof askBodySchema>;
 

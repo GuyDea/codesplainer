@@ -78,9 +78,12 @@ export function ActivityLog({ items, live, className }: ActivityLogProps) {
           return (
             <li
               key={key}
-              className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-2 px-3 py-[3px] text-[12.5px] leading-5 hover:bg-surface-2/60"
+              className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-2 px-3 py-[3px] text-[0.78125rem] leading-5 hover:bg-surface-2/60"
             >
-              <time dateTime={item.ts} className="font-mono text-[11px] text-subtle tabular-nums">
+              <time
+                dateTime={item.ts}
+                className="font-mono text-[0.6875rem] text-subtle tabular-nums"
+              >
                 {formatClock(item.ts)}
               </time>
               <span className="flex h-5 items-center">
@@ -109,14 +112,14 @@ export function ActivityLog({ items, live, className }: ActivityLogProps) {
                         return next;
                       })
                     }
-                    className="text-[11.5px] font-medium text-accent hover:underline"
+                    className="text-[0.71875rem] font-medium text-accent hover:underline"
                   >
                     {open ? 'Less' : 'More'}
                   </button>
                 ) : null}
                 {item.path && !item.text.includes(item.path) ? (
                   <Tooltip label={item.path} disabled={shortPath(item.path) === item.path}>
-                    <span className="ml-1.5 inline-flex h-[18px] max-w-full items-center truncate rounded bg-surface-2 px-1.5 align-middle font-mono text-[11px] text-muted">
+                    <span className="ml-1.5 inline-flex h-[1.125rem] max-w-full items-center truncate rounded bg-surface-2 px-1.5 align-middle font-mono text-[0.6875rem] text-muted">
                       {shortPath(item.path)}
                     </span>
                   </Tooltip>

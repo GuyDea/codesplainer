@@ -188,7 +188,7 @@ export function FolderBrowserDialog({
             />
             <nav
               aria-label="Path"
-              className="flex min-w-0 flex-1 items-center overflow-hidden text-[13px]"
+              className="flex min-w-0 flex-1 items-center overflow-hidden text-[0.8125rem]"
             >
               {visibleCrumbs.map((crumb, index) =>
                 crumb === null ? (
@@ -228,9 +228,9 @@ export function FolderBrowserDialog({
 
           <div className="relative min-h-0 flex-1 rounded-lg border border-border bg-surface-2/40">
             {error ? (
-              <div className="p-4 text-[13px] text-danger">{error}</div>
+              <div className="p-4 text-[0.8125rem] text-danger">{error}</div>
             ) : result && result.entries.length === 0 && !loading ? (
-              <div className="flex h-full items-center justify-center text-[13px] text-subtle">
+              <div className="flex h-full items-center justify-center text-[0.8125rem] text-subtle">
                 No sub-folders
               </div>
             ) : (
@@ -272,7 +272,7 @@ export function FolderBrowserDialog({
                         type="button"
                         onClick={() => open(entry.path)}
                         className={cn(
-                          'flex h-8 min-w-0 flex-1 items-center gap-2 text-left text-[13px]',
+                          'flex h-8 min-w-0 flex-1 items-center gap-2 text-left text-[0.8125rem]',
                           entry.hidden ? 'text-muted' : 'text-fg',
                         )}
                       >
@@ -285,7 +285,7 @@ export function FolderBrowserDialog({
                         />
                         <span className="truncate">{entry.name}</span>
                         {entry.isGitRepo ? (
-                          <span className="inline-flex h-4 shrink-0 items-center rounded-full bg-accent-soft px-1.5 text-[10px] font-medium text-accent">
+                          <span className="inline-flex h-4 shrink-0 items-center rounded-full bg-accent-soft px-1.5 text-[0.625rem] font-medium text-accent">
                             git
                           </span>
                         ) : null}
@@ -293,7 +293,7 @@ export function FolderBrowserDialog({
                       <button
                         type="button"
                         onClick={() => finish([entry.path])}
-                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-accent opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent-soft"
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[0.6875rem] font-medium text-accent opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent-soft"
                       >
                         Add
                       </button>
@@ -381,7 +381,7 @@ function PlaceButton({
       title={title}
       onClick={onClick}
       className={cn(
-        'flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px]',
+        'flex h-7 items-center gap-2 rounded-md px-2 text-left text-[0.8125rem]',
         active
           ? 'bg-accent-soft font-medium text-accent'
           : 'text-muted hover:bg-surface-2 hover:text-fg',

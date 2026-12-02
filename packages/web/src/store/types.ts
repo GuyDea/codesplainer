@@ -22,6 +22,7 @@ import type {
 } from '@codesplainer/shared';
 import type { AskScope } from '../panels/types';
 import type { EventConnectionState } from '../lib/events';
+import type { TextSize } from '../lib/textSize';
 import type { AppView } from '../lib/router';
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -202,6 +203,8 @@ export interface UiState {
   legendVisible: boolean;
   theme: Theme;
   resolvedTheme: 'light' | 'dark';
+  /** Device-local text size (localStorage, not the server settings). */
+  textSize: TextSize;
 
   toasts: Toast[];
   dialog: DialogState | null;

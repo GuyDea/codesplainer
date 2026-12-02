@@ -40,6 +40,21 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: AppContext
     reply.status(201).send(await ctx.conversations.duplicate(request.params.id)),
   );
 
+  app.get<{ Params: { id: string; aid: string } }>(
+    '/api/conversations/:id/attachments/:aid',
+    async (request, reply) => {
+      const { attachment, bytes } = await ctx.generation.attachment(
+        request.params.id,
+        request.params.aid,
+      );
+      return reply
+        .header('content-type', attachment.mimeType)
+        .header('content-disposition', 'inline')
+        .header('content-security-policy', "default-src 'none'")
+        .header('cache-control', 'private, max-age=31536000, immutable')
+        .send(bytes);
+    },
+  );
   app.get<IdParams>('/api/conversations/:id/export', async (request, reply) => {
     const query = parseWith(exportQuery, request.query, 'query');
     return sendDownload(reply, ctx.exchange.exportConversation(request.params.id, query.format));

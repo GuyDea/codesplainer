@@ -34,9 +34,13 @@ function NodeChip({
         </span>
       ) : null}
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[13px] font-medium text-fg">{node?.label ?? fallback}</span>
+        <span className="truncate text-[0.8125rem] font-medium text-fg">
+          {node?.label ?? fallback}
+        </span>
         {node ? (
-          <span className="truncate text-[11px] text-muted">{NODE_KIND_INFO[node.kind].label}</span>
+          <span className="truncate text-[0.6875rem] text-muted">
+            {NODE_KIND_INFO[node.kind].label}
+          </span>
         ) : null}
       </span>
     </button>

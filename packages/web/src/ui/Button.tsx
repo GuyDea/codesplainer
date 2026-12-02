@@ -18,7 +18,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 
 const SIZES: Record<ButtonSize, string> = {
   xs: 'h-6 px-2 text-xs gap-1 rounded-md',
-  sm: 'h-7 px-2.5 text-[13px] gap-1.5 rounded-md',
+  sm: 'h-7 px-2.5 text-[0.8125rem] gap-1.5 rounded-md',
   md: 'h-9 px-3.5 text-sm gap-2 rounded-lg',
 };
 

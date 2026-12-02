@@ -28,7 +28,7 @@ export function AssumptionsPanel({ story }: { story: StoryView }) {
       <div className="mt-2 flex max-h-64 flex-col gap-2 overflow-y-auto">
         {groups.map((g) => (
           <section key={g.id} aria-label={`Assumed in ${g.title}`} className="flex flex-col gap-1">
-            <h3 className="truncate text-[11px] text-subtle">{g.title}</h3>
+            <h3 className="truncate text-[0.6875rem] text-subtle">{g.title}</h3>
             <div className="flex flex-col items-start gap-1">
               {g.items.map((a) => (
                 <AssumptionChip key={a.id} storyId={story.id} assumption={a} byKey={byKey} />

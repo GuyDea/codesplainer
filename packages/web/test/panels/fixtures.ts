@@ -106,7 +106,7 @@ export function provider(
     enabled: true,
     warnings: [],
     models: [],
-    capabilities: { fork: true, structuredOutput: true, cost: true, streaming: true },
+    capabilities: { fork: true, structuredOutput: true, cost: true, streaming: true, images: true },
     experimental: false,
     ...extra,
   };

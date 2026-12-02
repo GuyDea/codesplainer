@@ -10,27 +10,34 @@
  */
 import {
   ancestorsOf,
+  ATTACHMENT_LIMITS,
   descendantsOf,
   findNode,
   formatRef,
   getGraph,
+  imageFormatName,
   isPending,
   normalizeGraphSpec,
   parentIdOf,
   PROVIDER_RUN_OPTIONS,
+  sniffImageMime,
   squish,
   truncate,
   type ActivityItem,
+  type AskImage,
+  type Attachment,
   type Conversation,
   type GraphEntry,
   type GraphOrigin,
   type GraphSpec,
   type ProviderId,
+  type ProviderInfo,
   type RetryBody,
   type Settings,
   type UpdateGraphBody,
   type Workspace,
 } from '@codesplainer/shared';
+import { imagesMissingWarning, imagesNotSentWarning } from '../agents/images';
 import { buildPrompt } from '../agents/prompt';
 import { GRAPH_OUTPUT_SCHEMA } from '../agents/schema';
 import {
@@ -38,6 +45,7 @@ import {
   type ActivityInput,
   type AgentRunResult,
   type GenerationTask,
+  type PromptImage,
   type ProviderRegistry,
 } from '../agents/types';
 import { AUTO_TITLE_CHARS, DEFAULT_CONVERSATION_TITLE } from '../constants';
@@ -48,6 +56,7 @@ import type { OverviewCache } from '../fs/overview';
 import { normalizedRef, resolveCodeRef, resolveSpecRefs } from '../fs/refs';
 import { newId } from '../ids';
 import type { Logger } from '../log';
+import type { AttachmentStore } from '../storage/attachments';
 import type { ConversationStore } from '../storage/conversations';
 import type { RunStore } from '../storage/runs';
 import type { SettingsStore } from '../storage/settings';
@@ -66,6 +75,8 @@ export interface GenerationDeps {
   bus: EventBus;
   overview: OverviewCache;
   runs: RunStore;
+  /** Images attached to questions. */
+  attachments: AttachmentStore;
   log: Logger;
   /** Shared job queue (story runs use it too). Created here when absent. */
   queue?: JobQueue;
@@ -81,6 +92,27 @@ export interface AskInput {
   effort?: string;
   fast?: boolean;
   answerLanguage?: string;
+  /** Images attached to the question (validated by askImageSchema; checked again here). */
+  images?: AskImage[];
+}
+
+/** The decoded images of an ask request, after checking size and actual file type. */
+function decodeImages(images: AskImage[]): { bytes: Buffer; image: AskImage }[] {
+  if (images.length > ATTACHMENT_LIMITS.maxImages) {
+    throw badRequest(`You can attach up to ${ATTACHMENT_LIMITS.maxImages} images.`);
+  }
+  return images.map((image, i) => {
+    const label = images.length > 1 ? `Image ${i + 1}` : 'The image';
+    const bytes = Buffer.from(image.data, 'base64');
+    if (!bytes.length) throw badRequest(`${label} is empty.`);
+    if (bytes.length > ATTACHMENT_LIMITS.maxImageBytes) {
+      throw badRequest(`${label} is larger than 5 MB.`);
+    }
+    if (sniffImageMime(bytes) !== image.mimeType) {
+      throw badRequest(`${label} is not a valid ${imageFormatName(image.mimeType)} file.`);
+    }
+    return { bytes, image };
+  });
 }
 
 /** A failure with a user-facing message (plus whatever the agent produced before failing). */
@@ -230,9 +262,14 @@ export class GenerationService {
     const workspace = this.deps.workspaces.get(conv.workspaceId);
     if (!workspace) throw notFound('Workspace');
     const settings = this.deps.settings.get();
+    const decoded = decodeImages(input.images ?? []);
     const { origin, question } = await this.prepare(conv, workspace, input.origin, input.question);
+    const attachments = await this.storeImages(conv.id, decoded);
     // prepare() may have awaited the file system: make sure nothing was deleted meanwhile.
-    if (this.deps.conversations.get(conv.id) !== conv) throw notFound('Conversation');
+    if (this.deps.conversations.get(conv.id) !== conv) {
+      await this.deps.attachments.delete(conv.id, attachments);
+      throw notFound('Conversation');
+    }
     const model = input.model?.trim() ?? '';
     const effort = input.effort?.trim() ?? '';
     const entry: GraphEntry = {
@@ -250,6 +287,7 @@ export class GenerationService {
       createdAt: nowIso(),
       activity: [],
       attempt: 1,
+      ...(attachments.length ? { attachments } : {}),
     };
     conv.graphs.push(entry);
     if (conv.title === DEFAULT_CONVERSATION_TITLE && origin.type === 'question') {
@@ -258,6 +296,45 @@ export class GenerationService {
     this.commit(conv, entry);
     this.enqueue(conv.id, entry, false);
     return structuredClone(entry);
+  }
+
+  /** Save the images of a question as files; on failure nothing is left behind. */
+  private async storeImages(
+    conversationId: string,
+    decoded: { bytes: Buffer; image: AskImage }[],
+  ): Promise<Attachment[]> {
+    const attachments: Attachment[] = decoded.map(({ bytes, image }) => ({
+      id: newId(),
+      mimeType: image.mimeType,
+      ...(image.name ? { name: image.name } : {}),
+      size: bytes.length,
+    }));
+    try {
+      await Promise.all(
+        decoded.map(({ bytes }, i) =>
+          this.deps.attachments.save(conversationId, attachments[i] as Attachment, bytes),
+        ),
+      );
+    } catch (e) {
+      await this.deps.attachments.delete(conversationId, attachments);
+      throw e;
+    }
+    return attachments;
+  }
+
+  /** Bytes of an image attached to one of the conversation's questions. */
+  async attachment(
+    conversationId: string,
+    attachmentId: string,
+  ): Promise<{ attachment: Attachment; bytes: Buffer }> {
+    const conv = this.conversation(conversationId);
+    const attachment = conv.graphs
+      .flatMap((g) => g.attachments ?? [])
+      .find((a) => a.id === attachmentId);
+    if (!attachment) throw notFound('Image');
+    const bytes = await this.deps.attachments.read(conv.id, attachment);
+    if (!bytes) throw notFound('Image');
+    return { attachment, bytes };
   }
 
   retry(conversationId: string, graphId: string, body: RetryBody): GraphEntry {
@@ -331,6 +408,8 @@ export class GenerationService {
     const set = new Set(ids);
     conv.graphs = conv.graphs.filter((g) => !set.has(g.id));
     for (const id of ids) void this.deps.runs.delete(id).catch(() => undefined);
+    const files = doomed.flatMap((g) => g.attachments ?? []);
+    if (files.length) void this.deps.attachments.delete(conv.id, files).catch(() => undefined);
     conv.updatedAt = laterIso(conv.updatedAt);
     this.deps.conversations.save(conv.id);
     this.deps.bus.emit({ type: 'graph.deleted', conversationId: conv.id, graphIds: ids });
@@ -511,6 +590,40 @@ export class GenerationService {
     return task;
   }
 
+  /**
+   * The question's stored images, for providers that can read them. Otherwise (or for missing
+   * files) the images stay with the question and a warning says they were not sent.
+   */
+  private async loadImages(
+    conversationId: string,
+    entry: GraphEntry,
+    info: ProviderInfo,
+  ): Promise<{ images: PromptImage[]; warnings: string[] }> {
+    const attached = entry.attachments ?? [];
+    if (!attached.length) return { images: [], warnings: [] };
+    if (!info.capabilities.images) {
+      return { images: [], warnings: [imagesNotSentWarning(info.name, attached.length)] };
+    }
+    const images: PromptImage[] = [];
+    let missing = 0;
+    for (const a of attached) {
+      const bytes = await this.deps.attachments.read(conversationId, a);
+      const path = this.deps.attachments.pathOf(conversationId, a);
+      if (!bytes || !path) {
+        missing++;
+        continue;
+      }
+      images.push({
+        mimeType: a.mimeType,
+        data: bytes.toString('base64'),
+        path,
+        ...(a.name ? { name: a.name } : {}),
+      });
+    }
+    const warnings = missing ? [imagesMissingWarning(missing)] : [];
+    return { images, warnings };
+  }
+
   private finish(conv: Conversation, entry: GraphEntry, live: LiveRun, error?: string): void {
     entry.status = error === undefined ? 'done' : 'error';
     entry.completedAt = nowIso();
@@ -573,7 +686,16 @@ export class GenerationService {
         text: `Starting ${info.name}${options.length ? ` (${options.join(', ')})` : ''}`,
       });
       const task = await this.buildTask(conv, entry, workspace, settings);
+      const { images, warnings: imageWarnings } = await this.loadImages(conv.id, entry, info);
       if (!current()) return;
+      if (images.length) {
+        task.images = images.map((i) => ({
+          mimeType: i.mimeType,
+          ...(i.name ? { name: i.name } : {}),
+        }));
+      }
+      for (const text of imageWarnings) onActivity({ kind: 'warning', text });
+      entry.warnings = unique([...entry.warnings, ...imageWarnings]);
       const parentSession = task.parent?.session;
       const forkSessionId =
         providerSettings.reuseSessions &&
@@ -594,6 +716,7 @@ export class GenerationService {
         providerSettings,
         settings,
         ...(forkSessionId ? { forkSessionId } : {}),
+        ...(images.length ? { images } : {}),
         timeoutMs: timeoutSec * 1000,
         signal,
         onActivity,
@@ -618,7 +741,12 @@ export class GenerationService {
         durationMs: result.usage?.durationMs ?? Date.now() - started,
       };
       if (result.session) entry.session = result.session;
-      entry.warnings = unique([...normalized.warnings, ...checked.warnings, ...result.warnings]);
+      entry.warnings = unique([
+        ...imageWarnings,
+        ...normalized.warnings,
+        ...checked.warnings,
+        ...result.warnings,
+      ]);
       this.finish(conv, entry, live);
     } catch (e) {
       if (!current()) return;
@@ -629,7 +757,8 @@ export class GenerationService {
       if (!current()) return;
       if (partial?.usage) entry.usage = { ...partial.usage };
       if (partial?.session) entry.session = partial.session;
-      if (partial?.warnings?.length) entry.warnings = unique(partial.warnings);
+      if (partial?.warnings?.length)
+        entry.warnings = unique([...entry.warnings, ...partial.warnings]);
       const reason = signal.aborted ? (signal.reason as AbortReason | undefined) : undefined;
       const code = e instanceof AgentError ? e.code : undefined;
       if (reason === 'timeout' || code === 'timeout') {

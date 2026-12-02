@@ -80,11 +80,15 @@ export function RawOutputDialog({ conversationId, graphId, story, title, note, o
           <Spinner />
         </div>
       ) : state.error ? (
-        <p className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{state.error}</p>
+        <p className="rounded-lg bg-danger-soft px-3 py-2 text-[0.8125rem] text-danger">
+          {state.error}
+        </p>
       ) : state.text ? (
         <>
           {note ? (
-            <p className="mb-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">{note}</p>
+            <p className="mb-2 rounded-lg bg-warn-soft px-3 py-2 text-[0.8125rem] text-warn">
+              {note}
+            </p>
           ) : null}
           <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-fg">
             {state.text}

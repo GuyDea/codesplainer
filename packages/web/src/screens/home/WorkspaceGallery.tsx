@@ -87,7 +87,7 @@ export function WorkspaceGallery({ workspaces }: { workspaces: Workspace[] }) {
             <button
               type="button"
               onClick={() => openDialog({ type: 'workspace-create' })}
-              className="flex h-full min-h-32 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-[13px] text-muted transition-colors hover:border-border-strong hover:bg-surface hover:text-fg"
+              className="flex h-full min-h-32 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-[0.8125rem] text-muted transition-colors hover:border-border-strong hover:bg-surface hover:text-fg"
             >
               <Plus size={18} aria-hidden />
               New workspace

@@ -10,6 +10,7 @@ import type {
   CodeRef,
   Conversation,
   GraphEntry,
+  ImageMimeType,
   ProviderId,
   ProviderInfo,
   ProviderSettings,
@@ -39,6 +40,18 @@ export interface GenerationTask {
   tree?: string;
   /** For 'ask-code' origins: the selected code, already read by the server. */
   codeSnippet?: { ref: CodeRef; text: string; language?: string };
+  /** Images sent to the agent with this question (metadata for the prompt). */
+  images?: { name?: string; mimeType: ImageMimeType }[];
+}
+
+/** An image attached to the question, as sent to the agent. */
+export interface PromptImage {
+  mimeType: ImageMimeType;
+  /** Base64 (no `data:` prefix). */
+  data: string;
+  /** Absolute path of the stored file (for CLIs that take image files, e.g. codex --image). */
+  path: string;
+  name?: string;
 }
 
 export interface BuiltPrompt {
@@ -81,6 +94,11 @@ export interface AgentRunBase {
   settings: Settings;
   /** Fork this previous agent session of the same provider (already checked by the caller). */
   forkSessionId?: string;
+  /**
+   * Images to show the agent with the first prompt (only passed to providers whose capabilities
+   * include `images`). Providers that find out at run time that they cannot send them add a warning.
+   */
+  images?: PromptImage[];
   timeoutMs: number;
   signal: AbortSignal;
   onActivity: (item: ActivityInput) => void;

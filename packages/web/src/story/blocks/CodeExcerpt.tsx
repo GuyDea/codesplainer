@@ -98,7 +98,7 @@ export function CodeExcerpt({
   return (
     <div
       ref={host}
-      className={`font-mono ${className ?? 'overflow-x-auto rounded-md border border-border text-[12.5px]'}`}
+      className={`font-mono ${className ?? 'overflow-x-auto rounded-md border border-border text-[0.78125rem]'}`}
     />
   );
 }

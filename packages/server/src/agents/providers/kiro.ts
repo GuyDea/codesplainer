@@ -14,7 +14,7 @@ import {
   type Usage,
 } from '@codesplainer/shared';
 import { runAcpGeneration } from '../acp/runner';
-import { AcpClient, acpModels } from '../acp/client';
+import { acceptsImages, AcpClient, acpModels } from '../acp/client';
 import type { ProviderContext, ProviderFactory } from '../context';
 import { binaryKey, locateBinary, runProbe, type BinarySpec } from '../detect';
 import { SYSTEM_PROMPT } from '../prompt';
@@ -48,7 +48,14 @@ const SPEC: BinarySpec = {
   extraPaths: ['/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli'],
 };
 
-const CAPABILITIES = { fork: false, structuredOutput: false, cost: false, streaming: true };
+/** `images` comes from the ACP handshake (initialize → promptCapabilities.image). */
+const CAPABILITIES = {
+  fork: false,
+  structuredOutput: false,
+  cost: false,
+  streaming: true,
+  images: false,
+};
 
 const UNSUPPORTED_RE = /UnsupportedClientVersionException|no longer supported/i;
 
@@ -105,6 +112,8 @@ export function kiroEngineArgs(help: string, version?: string): KiroEngine {
 interface ModelsProbe {
   models: ProviderModel[];
   currentModelId?: string;
+  /** The agent accepts image content blocks. */
+  images?: boolean;
   error?: string;
   auth?: boolean;
 }
@@ -214,9 +223,13 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
       label: PROVIDER_LABELS.kiro,
     });
     try {
-      await client.initialize();
+      const init = await client.initialize();
       const session = await client.newSession(scratch);
-      return { models: acpModels(session.models), currentModelId: session.models?.currentModelId };
+      return {
+        models: acpModels(session.models),
+        currentModelId: session.models?.currentModelId,
+        images: acceptsImages(init),
+      };
     } catch (e) {
       const err = toAgentError(e, 'process');
       return { models: [], error: clip(err.message, 300), auth: err.code === 'auth' };
@@ -238,12 +251,14 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
               disk.key === key &&
               typeof disk.at === 'number' &&
               Date.now() - disk.at < MODELS_TTL_MS &&
-              Array.isArray(disk.models)
+              Array.isArray(disk.models) &&
+              typeof disk.images === 'boolean' // caches written before image support: re-probe
             ) {
               return {
                 models: disk.models as ProviderModel[],
                 currentModelId:
                   typeof disk.currentModelId === 'string' ? disk.currentModelId : undefined,
+                images: disk.images,
               };
             }
           } catch {
@@ -260,6 +275,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
               at: Date.now(),
               currentModelId: probe.currentModelId,
               models: probe.models,
+              images: probe.images === true,
             }),
           ).catch(() => undefined);
         }
@@ -311,6 +327,7 @@ export const createKiroProvider: ProviderFactory = (ctx: ProviderContext) => {
       warnings: probe.error ? [`Could not list models: ${probe.error}`] : [],
       models: probe.models,
       defaultModel: probe.currentModelId ?? 'auto',
+      capabilities: { ...CAPABILITIES, images: probe.images === true },
     };
   }
 

@@ -69,6 +69,24 @@ describe('user prompt', () => {
     expect(followUp).not.toContain('auth.ts');
   });
 
+  it('mentions attached images only when they are sent', () => {
+    const graph = makeEntry({ type: 'question' }, 'Why does this screen show an error?');
+    expect(buildPrompt(makeTask({ folders, graph })).user).not.toContain('# Attached images');
+    const task = makeTask({ folders, graph });
+    task.images = [
+      { mimeType: 'image/png', name: 'error "dialog".png' },
+      { mimeType: 'image/jpeg' },
+    ];
+    const { user, followUp } = buildPrompt(task);
+    expect(user).toContain('# Attached images');
+    expect(user).toContain(`The user attached 2 images to this question ("error 'dialog'.png")`);
+    expect(user).toContain('The answer is still one diagram of the workspace code.');
+    expect(followUp).toContain('# Attached images');
+    // Before the answer rules, after the task.
+    expect(user.indexOf('# Attached images')).toBeGreaterThan(user.indexOf('# Task'));
+    expect(user.indexOf('# Attached images')).toBeLessThan(user.indexOf('# Answer rules'));
+  });
+
   it('describes the expanded box, its neighbours and the altitude chain', () => {
     const alias = 'api';
     const parent = makeEntry({ type: 'question' }, 'What is in this repo?', {

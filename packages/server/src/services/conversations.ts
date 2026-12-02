@@ -12,6 +12,7 @@ import { notFound } from '../errors';
 import type { EventBus } from '../events';
 import { newId } from '../ids';
 import type { GenerationService } from '../jobs/generation';
+import type { AttachmentStore } from '../storage/attachments';
 import type { ConversationStore } from '../storage/conversations';
 import type { RunStore } from '../storage/runs';
 import type { WorkspaceStore } from '../storage/workspaces';
@@ -23,6 +24,7 @@ export interface ConversationDeps {
   workspaces: WorkspaceStore;
   generation: GenerationService;
   runs: RunStore;
+  attachments: AttachmentStore;
   bus: EventBus;
 }
 
@@ -76,6 +78,7 @@ export class ConversationService {
     this.deps.generation.stopConversation(conv);
     await this.deps.conversations.delete(conv.id);
     await Promise.all(conv.graphs.map((g) => this.deps.runs.delete(g.id).catch(() => undefined)));
+    await this.deps.attachments.removeConversation(conv.id);
     this.deps.bus.emit({
       type: 'conversation.deleted',
       conversationId: conv.id,
@@ -96,8 +99,10 @@ export class ConversationService {
       workspaceId: source.workspaceId,
       title: truncate(`${source.title} (copy)`, 200),
       pendingError: 'Not finished when duplicated.',
+      keepAttachments: true,
     });
     copy.createdAt = nowIso();
+    await this.deps.attachments.copyConversation(source.id, copy.id);
     await this.deps.conversations.add(copy);
     this.deps.bus.conversationUpdated(copy);
     return copy;

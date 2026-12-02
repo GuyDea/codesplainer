@@ -33,7 +33,7 @@ export function Input({ icon: Icon, invalid, className, ref, ...rest }: InputPro
         ref={ref}
         className={cn(
           FIELD,
-          'h-8 px-2.5 text-[13px]',
+          'h-8 px-2.5 text-[0.8125rem]',
           Icon && 'pl-8',
           invalid && 'border-danger',
           className,
@@ -52,7 +52,7 @@ export function Textarea({ className, ref, ...rest }: TextareaProps) {
   return (
     <textarea
       ref={ref}
-      className={cn(FIELD, 'px-2.5 py-2 text-[13px] leading-snug', className)}
+      className={cn(FIELD, 'px-2.5 py-2 text-[0.8125rem] leading-snug', className)}
       {...rest}
     />
   );
@@ -68,7 +68,7 @@ export function Select({ options, className, ref, ...rest }: SelectProps) {
     <div className={cn('relative', className)}>
       <select
         ref={ref}
-        className={cn(FIELD, 'h-8 appearance-none pr-7 pl-2.5 text-[13px]')}
+        className={cn(FIELD, 'h-8 appearance-none pr-7 pl-2.5 text-[0.8125rem]')}
         {...rest}
       >
         {options.map((o) => (
@@ -120,20 +120,22 @@ export function Switch({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative mt-0.5 inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-colors',
+          'relative mt-0.5 inline-flex h-[1.125rem] w-8 shrink-0 items-center rounded-full border transition-colors',
           checked ? 'border-accent bg-accent' : 'border-border-strong bg-surface-3',
         )}
       >
         <span
           className={cn(
             'inline-block h-3 w-3 rounded-full bg-white shadow transition-transform',
-            checked ? 'translate-x-[15px]' : 'translate-x-[2px]',
+            checked ? 'translate-x-[0.9375rem]' : 'translate-x-[0.125rem]',
           )}
         />
       </button>
       {label || description ? (
         <span className="min-w-0">
-          {label ? <span className="block text-[13px] font-medium text-fg">{label}</span> : null}
+          {label ? (
+            <span className="block text-[0.8125rem] font-medium text-fg">{label}</span>
+          ) : null}
           {description ? <span className="block text-xs text-muted">{description}</span> : null}
         </span>
       ) : null}
@@ -187,7 +189,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md font-medium transition-colors',
-              size === 'xs' ? 'h-5 px-1.5 text-[11px]' : 'h-6 px-2 text-xs',
+              size === 'xs' ? 'h-5 px-1.5 text-[0.6875rem]' : 'h-6 px-2 text-xs',
               selected ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg',
             )}
           >

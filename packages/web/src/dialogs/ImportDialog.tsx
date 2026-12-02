@@ -262,7 +262,7 @@ export function ImportDialog({
             ) : (
               <FileUp size={26} className="text-subtle" aria-hidden />
             )}
-            <div className="text-[13px] text-muted">Drop a .codesplainer.json file here</div>
+            <div className="text-[0.8125rem] text-muted">Drop a .codesplainer.json file here</div>
             <Button icon={FileBraces} onClick={() => fileInput.current?.click()} data-autofocus>
               Choose file…
             </Button>
@@ -298,14 +298,14 @@ export function ImportDialog({
               </div>
               <ul className="max-h-40 divide-y divide-border overflow-y-auto">
                 {parsed.payload.kind === 'story' ? (
-                  <li className="flex items-center gap-3 px-3 py-1.5 text-[13px]">
+                  <li className="flex items-center gap-3 px-3 py-1.5 text-[0.8125rem]">
                     <span className="min-w-0 flex-1 truncate text-fg">
                       {parsed.payload.data.story.title}
                     </span>
                   </li>
                 ) : null}
                 {conversations.map((c) => (
-                  <li key={c.id} className="flex items-center gap-3 px-3 py-1.5 text-[13px]">
+                  <li key={c.id} className="flex items-center gap-3 px-3 py-1.5 text-[0.8125rem]">
                     <span className="min-w-0 flex-1 truncate text-fg">{c.title}</span>
                     <span className="shrink-0 text-xs text-subtle">
                       {plural(c.graphs.length, 'diagram')}
@@ -321,7 +321,7 @@ export function ImportDialog({
                     <span
                       key={f.alias}
                       title={f.path}
-                      className="inline-flex h-5 items-center rounded-full bg-surface-2 px-2 font-mono text-[11px] text-muted"
+                      className="inline-flex h-5 items-center rounded-full bg-surface-2 px-2 font-mono text-[0.6875rem] text-muted"
                     >
                       {f.alias}
                     </span>
@@ -331,7 +331,7 @@ export function ImportDialog({
             </section>
 
             {general ? (
-              <p className="text-[13px] text-muted">
+              <p className="text-[0.8125rem] text-muted">
                 A general topic: the story is added to your stories and needs no workspace.
               </p>
             ) : (
@@ -357,7 +357,7 @@ export function ImportDialog({
                       />
                     </Field>
                   ) : (
-                    <p className="text-[13px] text-muted">
+                    <p className="text-[0.8125rem] text-muted">
                       No workspaces yet. Import into a new one.
                     </p>
                   )

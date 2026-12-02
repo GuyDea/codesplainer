@@ -213,12 +213,12 @@ export function DiagramHeader({
         </Tooltip>
 
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="flex h-7 min-w-0 items-center text-[15px] leading-tight font-semibold text-fg">
+          <h2 className="flex h-7 min-w-0 items-center text-[0.9375rem] leading-tight font-semibold text-fg">
             {editing ? (
               <InlineRename
                 initial={title}
                 label="Diagram title"
-                className="h-7 text-[15px] font-semibold"
+                className="h-7 text-[0.9375rem] font-semibold"
                 onDone={(value, refocus) => {
                   setEditing(false);
                   const next = value?.trim();
@@ -299,7 +299,7 @@ export function DiagramHeader({
         <button
           type="button"
           onClick={() => setNoteOpen(true)}
-          className="flex max-w-full min-w-0 items-center gap-1.5 self-start pl-[42px] text-left text-xs text-muted hover:text-fg"
+          className="flex max-w-full min-w-0 items-center gap-1.5 self-start pl-[2.625rem] text-left text-xs text-muted hover:text-fg"
         >
           <StickyNote size={12} aria-hidden className="shrink-0 text-accent" />
           <span className="truncate">{note}</span>
@@ -374,7 +374,7 @@ function Summary({ text }: { text: string }) {
           : undefined
       }
       className={cn(
-        'max-w-3xl pl-[42px] text-[13px] leading-relaxed text-muted',
+        'max-w-3xl pl-[2.625rem] text-[0.8125rem] leading-relaxed text-muted',
         !open && 'line-clamp-2',
         interactive &&
           'cursor-pointer rounded-md hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',

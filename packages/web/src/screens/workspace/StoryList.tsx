@@ -62,7 +62,7 @@ export function StoryList({
     return (
       <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-8 text-center">
         <BookOpen size={18} className="text-subtle" aria-hidden />
-        <p className="text-[13px] text-muted">{empty}</p>
+        <p className="text-[0.8125rem] text-muted">{empty}</p>
       </div>
     );
   }
@@ -99,7 +99,7 @@ function StoryRow({
         className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-fg">{s.title}</span>
+          <span className="truncate text-[0.8125rem] font-medium text-fg">{s.title}</span>
           {s.runningCount > 0 ? (
             <LoaderCircle
               size={12}

@@ -15,6 +15,7 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Diagrams first.** Each answer is one diagram of 3–14 boxes, depending on the detail level. Titles have at most 6 words and box labels 1–3 words. A one-sentence summary gives the answer, and 1–3 highlighted boxes mark where it is in the diagram.
 - **Explain & expand.** Double-click a box (or press `E`) to get a diagram of its insides. Big repos start with abstract boxes (subsystems, folders), and each expansion goes one level deeper: module → files → functions → steps with line ranges.
 - **Ask anywhere.** Ask a new question, a follow-up about the current diagram, a question about one box, or about lines you selected in the code viewer.
+- **Pictures in the chat.** Attach up to 4 screenshots or sketches to a question: use the image button, paste, or drop them onto the question box (PNG, JPEG, GIF or WebP, 5 MB each). Claude Code, Codex, the Kiro CLI and ACP agents that announce image support read them. Other agents keep the images with the question but don't get them, and the diagram says so. Story questions don't take images yet.
 - **Discussion structure.**
   - The outline tree, breadcrumbs, and the conversation map show every diagram as a card.
   - Map edges start at the exact box that was expanded.
@@ -33,6 +34,7 @@ The answers come from AI coding agents already installed on your machine (Kiro C
 - **Live progress.** You see the agent's tool calls ("Reading lib/hooks.js…") while it works, and can cancel, retry, retry with another agent, or retry at another detail level. Several diagrams can generate in parallel.
 - **Session reuse.** For Claude Code and Codex, expansions and follow-ups fork the parent diagram's agent session, so the agent doesn't re-read what it already knows.
 - **Keyboard first.** Command palette (`Ctrl/⌘ K`), shortcuts for every main action, and light/dark theme.
+- **Text size.** Settings → General → Text size (Small to Largest) scales the whole interface on this device; the command palette has Larger text, Smaller text and Reset text size. Diagrams keep their layout and zoom in further on larger sizes.
 - **Desktop app or browser.** Install the app for macOS, Windows or Linux, or run Codesplainer with `npx codesplainer` (or from source) and use it in your browser. Both use the same settings and conversations.
 - **Offline demo provider.** It builds diagrams from folder structure and imports without any AI, so you can try the UI without an agent. It also writes demo stories with every block type, quizzes with every question kind and a graded open answer, and a general story for any question (for example "How does a jet engine work?").
 - **Story mode.** Ask "explain this to me step by step" and get a story:
@@ -175,12 +177,15 @@ Storage (`~/.codesplainer` or `CODESPLAINER_HOME`; directories `0700`, files `06
 
 ```
 settings.json, workspaces.json, conversations/, runs/   shared by all profiles (unchanged)
+attachments/<conversationId>/<id>.<ext>                 images attached to questions
 profiles.json                                           the local profiles
 profiles/<profileId>/stories/<storyId>.json             one file per story
 profiles/<profileId>/runs/<runId>.txt                   raw agent answers of story runs
 profiles/<profileId>/knowledge.json                     the knowledge profile (concepts, levels, evidence)
 profiles/<profileId>/scratch/<storyId>/README.md        empty working folder of a general story
 ```
+
+Attached images are sent to the agent you ask, are deleted with their diagram or conversation, and are left out of exports (an imported conversation has no images).
 
 A corrupt `knowledge.json` is moved aside as `knowledge.json.corrupt-<time>` and the profile starts empty. Story exports never contain the knowledge profile, and imports never change it.
 

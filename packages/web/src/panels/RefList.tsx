@@ -37,12 +37,14 @@ export function RefList({
               >
                 <RefIcon size={14} aria-hidden className="mt-px shrink-0 text-subtle" />
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-mono text-[12px] text-fg">
+                  <span className="truncate font-mono text-[0.75rem] text-fg">
                     {name}
                     {lines ? <span className="text-subtle">:{lines}</span> : null}
                   </span>
                   {secondary ? (
-                    <span className="truncate font-mono text-[11px] text-subtle">{secondary}</span>
+                    <span className="truncate font-mono text-[0.6875rem] text-subtle">
+                      {secondary}
+                    </span>
                   ) : null}
                 </span>
               </button>

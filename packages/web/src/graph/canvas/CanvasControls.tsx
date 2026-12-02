@@ -32,7 +32,7 @@ export function CanvasControls({
         <Tooltip label="Reset to 100%" side="top">
           <button
             type="button"
-            className="h-6 min-w-[42px] rounded-md px-1 text-center text-[11px] font-medium text-muted tabular-nums transition-colors hover:bg-surface-2 hover:text-fg"
+            className="h-6 min-w-[2.625rem] rounded-md px-1 text-center text-[0.6875rem] font-medium text-muted tabular-nums transition-colors hover:bg-surface-2 hover:text-fg"
             onClick={() => void rf.zoomTo(1, { duration: motion(200) })}
             aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`}
           >

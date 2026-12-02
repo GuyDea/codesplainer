@@ -17,6 +17,7 @@ import {
 import { Network } from 'lucide-react';
 import { parentIdOf, type GraphSpec } from '@codesplainer/shared';
 import { cn } from '../lib/cn';
+import { currentTextScale } from '../lib/textSize';
 import { EmptyState, Spinner } from '../ui';
 import { CanvasControls } from './canvas/CanvasControls';
 import { exportFlowImage } from './canvas/export';
@@ -104,7 +105,13 @@ function ConversationMapInner({
   const fittedCount = useRef(0);
   const userMoved = useRef(false);
   const fit = useCallback(
-    (duration = 300) => rf.fitView({ ...FIT_OPTIONS, duration: motion(duration) }),
+    (duration = 300) =>
+      rf.fitView({
+        ...FIT_OPTIONS,
+        // Larger text size: small maps may zoom in further (cards are laid out in px).
+        maxZoom: FIT_OPTIONS.maxZoom * currentTextScale(),
+        duration: motion(duration),
+      }),
     [rf],
   );
   const count = model.nodes.length;

@@ -20,6 +20,11 @@ export interface CopyOptions {
   aliasMap?: Map<string, string>;
   /** Error text for diagrams that were still pending in the source. */
   pendingError?: string;
+  /**
+   * Keep the attached images' metadata (duplicate copies the files too). Imports drop it: export
+   * files do not contain the images.
+   */
+  keepAttachments?: boolean;
 }
 
 function mapRef(ref: CodeRef, aliasMap: Map<string, string> | undefined): CodeRef {
@@ -64,6 +69,7 @@ export function copyConversation(source: Conversation, opts: CopyOptions): Conve
     g.id = ids.get(original.id) as string;
     g.origin = mapOrigin(g.origin, ids, opts.aliasMap);
     delete g.session;
+    if (!opts.keepAttachments) delete g.attachments;
     if (isPending(g.status)) {
       g.status = 'cancelled';
       g.error = opts.pendingError ?? 'Not finished when copied.';

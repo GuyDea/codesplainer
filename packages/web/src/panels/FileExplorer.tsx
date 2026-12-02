@@ -414,7 +414,7 @@ function Explorer({
         <div
           key={row.id}
           role="none"
-          className="relative flex h-[26px] shrink-0 items-center gap-1.5 text-xs text-subtle"
+          className="relative flex h-[1.625rem] shrink-0 items-center gap-1.5 text-xs text-subtle"
           style={{ paddingLeft: pad + 16 + 6 }}
         >
           {guides}
@@ -448,7 +448,7 @@ function Explorer({
       style: { paddingLeft: row.kind === 'error' || row.kind === 'ignored' ? pad + 22 : pad },
     };
     const rowClass =
-      'group relative flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 text-[13px] select-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none focus-visible:ring-inset';
+      'group relative flex h-[1.625rem] shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 text-[0.8125rem] select-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none focus-visible:ring-inset';
 
     if (row.kind === 'error') {
       return (
@@ -549,7 +549,7 @@ function Explorer({
           nameNode
         )}
         {filtering && row.kind !== 'root' ? (
-          <span className="min-w-0 shrink-[3] truncate text-[11px] text-subtle">
+          <span className="min-w-0 shrink-[3] truncate text-[0.6875rem] text-subtle">
             {[multi ? row.folder : '', dirName(row.path)].filter(Boolean).join(':')}
           </span>
         ) : null}

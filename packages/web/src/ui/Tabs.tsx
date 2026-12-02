@@ -80,7 +80,8 @@ export function Tabs<T extends string>({
             title={item.title}
             onClick={() => onChange(item.value)}
             className={cn(
-              'relative inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              // min-w-0 + truncate: tabs that do not fit (narrow panel, large text) shorten their labels.
+              'relative inline-flex min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium whitespace-nowrap transition-colors',
               variant === 'line'
                 ? cn(
                     'h-9 px-2',
@@ -94,8 +95,8 @@ export function Tabs<T extends string>({
                   ),
             )}
           >
-            {Icon ? <Icon size={14} className={selected ? 'text-accent' : undefined} /> : null}
-            {item.label}
+            {Icon ? <Icon size={14} className={cn('shrink-0', selected && 'text-accent')} /> : null}
+            <span className="truncate">{item.label}</span>
             {item.badge}
           </button>
         );

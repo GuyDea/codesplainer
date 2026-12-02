@@ -28,6 +28,8 @@ export const providerCapabilitiesSchema = z.object({
   cost: z.boolean(),
   /** Streams tool activity while running. */
   streaming: z.boolean(),
+  /** Can read images attached to a question (PNG, JPEG, GIF, WebP). */
+  images: z.boolean().default(false),
 });
 export type ProviderCapabilities = z.infer<typeof providerCapabilitiesSchema>;
 

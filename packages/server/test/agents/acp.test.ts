@@ -44,6 +44,7 @@ afterEach(async () => {
   delete process.env.FAKE_MODE;
   delete process.env.FAKE_PERMISSION_KIND;
   delete process.env.FAKE_ANSWER_FILE;
+  delete process.env.FAKE_ACP_IMAGES;
   await removeDir(fakes.record);
 });
 
@@ -69,6 +70,10 @@ function setup(
 
 const events = async (name: string) =>
   (await readRecord(fakes.record)).filter((r) => r.event === name);
+/** A real 1×1 PNG. */
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const IMAGE = { mimeType: 'image/png' as const, data: PNG_BASE64, path: '/x/a.png', name: 'a.png' };
 
 describe('kiro provider (fake ACP agent)', () => {
   it('writes the read-only agent and spawns kiro-cli acp in its agent home', async () => {
@@ -139,6 +144,34 @@ describe('kiro provider (fake ACP agent)', () => {
     const before = (await events('session/new')).length;
     await kiro.detect(setup('kiro').settings, { refresh: false });
     expect((await events('session/new')).length).toBe(before);
+  });
+
+  it('sends attached images as image blocks before the text when the agent accepts them', async () => {
+    const info = await kiro.detect(setup('kiro').settings, { refresh: true });
+    expect(info.capabilities.images).toBe(true);
+    const activity: ActivityInput[] = [];
+    const res = await kiro.run(makeRequest(setup('kiro'), { images: [IMAGE], activity }));
+    expect(specOf(res.output).title).toBe(FAKE_DIAGRAM.title);
+    const [prompt] = await events('prompt');
+    expect(prompt?.blocks).toEqual(['image', 'text']);
+    expect(prompt?.images).toEqual([{ mimeType: 'image/png', bytes: 70 }]);
+    expect(res.warnings.join(' ')).not.toContain('image');
+  });
+
+  it('sends only the text, with a warning, when the agent does not accept images', async () => {
+    process.env.FAKE_ACP_IMAGES = '0';
+    const info = await kiro.detect(setup('kiro').settings, { refresh: true });
+    expect(info.capabilities.images).toBe(false);
+    const activity: ActivityInput[] = [];
+    const res = await kiro.run(makeRequest(setup('kiro'), { images: [IMAGE], activity }));
+    expect((await events('prompt'))[0]?.blocks).toEqual(['text']);
+    const warning = "Kiro CLI can't read images; the 1 attached image was not sent.";
+    expect(res.warnings).toContain(warning);
+    expect(activity).toContainEqual({ kind: 'warning', text: warning });
+    // A run without images has no warning.
+    await removeDir(fakes.record);
+    await kiro.run(makeRequest(setup('kiro')));
+    expect((await events('prompt'))[0]?.blocks).toEqual(['text']);
   });
 
   it('reports a missing login as unavailable', async () => {
@@ -217,6 +250,17 @@ describe('generic ACP provider', () => {
     });
     expect(info.description).toContain('Fake Agent');
     expect(info.models.map((m) => m.id)).toEqual(['m-default', 'm-fast']);
+    expect(info.capabilities.images).toBe(true);
+    process.env.FAKE_ACP_IMAGES = '0';
+    const without = await acp.detect(setup('acp').settings, { refresh: true });
+    expect(without.capabilities.images).toBe(false);
+  });
+
+  it('sends images with the instructions and the task in the first prompt', async () => {
+    await acp.run(makeRequest(setup('acp'), { images: [IMAGE, IMAGE] }));
+    const [prompt] = await events('prompt');
+    expect(prompt?.blocks).toEqual(['image', 'image', 'text']);
+    expect(String(prompt?.text)).toMatch(/^<instructions>\n/);
   });
 
   it('prepends the instructions, switches the model and rejects edits', async () => {

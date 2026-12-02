@@ -7,7 +7,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PROVIDER_LABELS, type ProviderModel, type Settings } from '@codesplainer/shared';
-import { AcpClient, acpModels } from '../acp/client';
+import { acceptsImages, AcpClient, acpModels } from '../acp/client';
 import { runAcpGeneration } from '../acp/runner';
 import type { ProviderContext, ProviderFactory } from '../context';
 import { binaryKey, listCandidates } from '../detect';
@@ -19,7 +19,14 @@ import {
 } from '../types';
 import { childEnv, clip, ensureFolder, toAgentError, TtlCache } from '../util';
 
-const CAPABILITIES = { fork: false, structuredOutput: false, cost: false, streaming: true };
+/** `images` comes from the ACP handshake (initialize → promptCapabilities.image). */
+const CAPABILITIES = {
+  fork: false,
+  structuredOutput: false,
+  cost: false,
+  streaming: true,
+  images: false,
+};
 const PROBE_TIMEOUT_MS = 15_000;
 
 interface AgentProbe {
@@ -27,6 +34,8 @@ interface AgentProbe {
   currentModelId?: string;
   agentName?: string;
   version?: string;
+  /** The agent accepts image content blocks. */
+  images?: boolean;
   error?: string;
   auth?: boolean;
 }
@@ -73,6 +82,7 @@ export const createAcpProvider: ProviderFactory = (ctx: ProviderContext) => {
             currentModelId: session.models?.currentModelId,
             agentName: info.title ?? info.name,
             version: info.version,
+            images: acceptsImages(init),
           };
         } catch (e) {
           const err = toAgentError(e, 'process');
@@ -136,6 +146,7 @@ export const createAcpProvider: ProviderFactory = (ctx: ProviderContext) => {
       warnings,
       models: p.models,
       ...(p.currentModelId ? { defaultModel: p.currentModelId } : {}),
+      capabilities: { ...CAPABILITIES, images: p.images === true },
     };
   }
 

@@ -16,6 +16,7 @@ import {
   useConnectionLifecycle,
   useGlobalHotkeys,
   useStartupRedirect,
+  useTextSizeSync,
   useThemeSync,
   useUnknownRouteRedirect,
 } from './hooks';
@@ -44,6 +45,7 @@ function ScreenFallback() {
 
 export function App() {
   useThemeSync();
+  useTextSizeSync();
   useConnectionLifecycle();
   const route = useRoute();
   useStartupRedirect(route);

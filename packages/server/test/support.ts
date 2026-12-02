@@ -139,7 +139,7 @@ export interface FakeProvider extends AgentProvider {
   reset(): void;
 }
 
-function detected(id: ProviderId, fork: boolean): DetectedProvider {
+function detected(id: ProviderId, fork: boolean, images: boolean): DetectedProvider {
   return {
     id,
     name: PROVIDER_LABELS[id],
@@ -148,7 +148,7 @@ function detected(id: ProviderId, fork: boolean): DetectedProvider {
     version: APP_VERSION,
     warnings: [],
     models: [],
-    capabilities: { fork, structuredOutput: true, cost: false, streaming: true },
+    capabilities: { fork, structuredOutput: true, cost: false, streaming: true, images },
     experimental: false,
   };
 }
@@ -263,7 +263,10 @@ export function withRepair(
 }
 
 /** Fake provider: answers with simpleAnswer / storyAnswer (after emitting one activity item) unless told otherwise. */
-export function fakeProvider(id: ProviderId, opts: { fork?: boolean } = {}): FakeProvider {
+export function fakeProvider(
+  id: ProviderId,
+  opts: { fork?: boolean; images?: boolean } = {},
+): FakeProvider {
   const requests: DiagramRunRequest[] = [];
   const storyRequests: StoryRunRequest[] = [];
   let count = 0;
@@ -291,7 +294,7 @@ export function fakeProvider(id: ProviderId, opts: { fork?: boolean } = {}): Fak
       behaviour = initial;
       storyBehaviour = initialStory;
     },
-    detect: async () => detected(id, opts.fork ?? true),
+    detect: async () => detected(id, opts.fork ?? true, opts.images ?? false),
     run: (req) => {
       count++;
       if (isStoryRequest(req)) {
@@ -335,7 +338,13 @@ export function testRegistry(
           reason: 'not installed (test)',
           warnings: [],
           models: [],
-          capabilities: { fork: false, structuredOutput: false, cost: false, streaming: false },
+          capabilities: {
+            fork: false,
+            structuredOutput: false,
+            cost: false,
+            streaming: false,
+            images: false,
+          },
           experimental: false,
         };
     return { ...d, enabled: settings.providers[id].enabled };

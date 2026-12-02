@@ -43,14 +43,16 @@ const THEME_LABELS: Record<Theme, string> = { system: 'System', light: 'Light', 
 
 export function TopBar({ route }: { route: Route }) {
   const inConversation = route.name === 'conversation';
+  // The right column never gets narrower than its controls (large text sizes, narrow windows):
+  // the breadcrumbs shrink instead of the controls running into the view switch.
   return (
-    <header className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-surface px-2">
+    <header className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b border-border bg-surface px-2">
       <nav aria-label="Location" className="flex min-w-0 items-center gap-0.5">
         <button
           type="button"
           onClick={() => navigate(routes.home())}
           aria-label="Codesplainer home"
-          className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-[13px] font-semibold text-fg hover:bg-surface-2"
+          className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-[0.8125rem] font-semibold text-fg hover:bg-surface-2"
         >
           <LogoMark size={20} />
           <span className="hidden lg:inline">Codesplainer</span>
@@ -74,13 +76,13 @@ export function TopBar({ route }: { route: Route }) {
         {route.name === 'stories' ? (
           <>
             <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
-            <span className="truncate px-1.5 text-[13px] font-medium text-fg">Stories</span>
+            <span className="truncate px-1.5 text-[0.8125rem] font-medium text-fg">Stories</span>
           </>
         ) : null}
         {route.name === 'knowledge' ? (
           <>
             <ChevronRight size={14} aria-hidden className="shrink-0 text-subtle" />
-            <span className="truncate px-1.5 text-[13px] font-medium text-fg">
+            <span className="truncate px-1.5 text-[0.8125rem] font-medium text-fg">
               Knowledge profile
             </span>
           </>
@@ -203,7 +205,7 @@ function EventsBadge() {
       <button
         type="button"
         onClick={reconnectEventsNow}
-        className="inline-flex h-6 items-center gap-1.5 rounded-full bg-warn-soft px-2 text-[11px] font-medium text-warn"
+        className="inline-flex h-6 items-center gap-1.5 rounded-full bg-warn-soft px-2 text-[0.6875rem] font-medium text-warn"
       >
         <WifiOff size={12} />
         <span className="hidden md:inline">Reconnecting…</span>

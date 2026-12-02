@@ -60,7 +60,13 @@ const SPEC: BinarySpec = {
   ],
 };
 
-const CAPABILITIES = { fork: true, structuredOutput: true, cost: false, streaming: true };
+const CAPABILITIES = {
+  fork: true,
+  structuredOutput: true,
+  cost: false,
+  streaming: true,
+  images: true,
+};
 const DESCRIPTION = 'OpenAI Codex CLI (codex exec) in a read-only sandbox.';
 const STALE_TMP_MS = 24 * 60 * 60 * 1000;
 
@@ -321,6 +327,7 @@ export const createCodexProvider: ProviderFactory = (ctx: ProviderContext) => {
     const schemaFile = join(dir, 'schema.json');
     await writeFile(schemaFile, JSON.stringify(req.outputSchema), 'utf8');
     let invocation = 0;
+    const images = req.images ?? [];
 
     const buildArgs = (
       mode: 'exec' | 'fork' | 'resume',
@@ -335,6 +342,9 @@ export const createCodexProvider: ProviderFactory = (ctx: ProviderContext) => {
       if (fast) common.push('-c', 'service_tier="fast"');
       for (const name of info.mcpServers)
         common.push('-c', `mcp_servers.${tomlKey(name)}.enabled=false`);
+      // Attached images (stored files) go with the first turn; the repair turn needs none.
+      // `--image=<file>` keeps the multi-value flag from swallowing the positional arguments.
+      if (mode !== 'resume') for (const image of images) common.push(`--image=${image.path}`);
       if (mode === 'exec')
         return ['exec', ...common, '-s', sandbox, '-C', cwd, ...ps.extraArgs, '-'];
       return [

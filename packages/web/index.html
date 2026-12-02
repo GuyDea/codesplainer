@@ -17,6 +17,11 @@
             t === 'dark' ||
             (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           document.documentElement.classList.toggle('dark', dark);
+          // Text size (keep in sync with TEXT_SCALE in src/lib/textSize.ts).
+          var scale = { small: 0.875, large: 1.125, larger: 1.25, largest: 1.5 }[
+            localStorage.getItem('codesplainer.textSize')
+          ];
+          if (scale) document.documentElement.style.setProperty('--font-scale', String(scale));
         } catch (e) {}
       })();
     </script>

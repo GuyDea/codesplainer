@@ -46,9 +46,22 @@ export interface AcpModelInfo {
 
 export interface AcpInitializeResult {
   protocolVersion?: number;
-  agentCapabilities?: Record<string, unknown>;
+  agentCapabilities?: Record<string, unknown> & {
+    /** Content block types the agent accepts in session/prompt besides text. */
+    promptCapabilities?: { image?: boolean; audio?: boolean; embeddedContext?: boolean };
+  };
   authMethods?: { id: string; name?: string; description?: string }[];
   agentInfo?: { name?: string; title?: string; version?: string };
+}
+
+/** A session/prompt content block (text, or an image as base64 data). */
+export type AcpContentBlock =
+  { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
+
+/** Does the agent accept image content blocks (initialize → promptCapabilities.image)? */
+export function acceptsImages(init: AcpInitializeResult | undefined): boolean {
+  const caps = init?.agentCapabilities?.promptCapabilities;
+  return isObject(caps) && caps.image === true;
 }
 
 export interface AcpNewSessionResult {
@@ -283,10 +296,13 @@ export class AcpClient {
     await this.request('session/set_model', { sessionId, modelId });
   }
 
-  async prompt(sessionId: string, text: string): Promise<{ stopReason?: string }> {
+  async prompt(
+    sessionId: string,
+    prompt: string | AcpContentBlock[],
+  ): Promise<{ stopReason?: string }> {
     const result = await this.request<{ stopReason?: string }>('session/prompt', {
       sessionId,
-      prompt: [{ type: 'text', text }],
+      prompt: typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt,
     });
     return isObject(result) ? result : {};
   }

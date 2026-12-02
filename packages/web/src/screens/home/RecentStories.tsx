@@ -14,7 +14,7 @@ export function RecentStories({ className }: { className?: string }) {
   return (
     <section aria-label="Recent stories" className={className}>
       <div className="mb-2 flex items-center justify-between px-1">
-        <h2 className="text-[11px] font-semibold tracking-wide text-subtle uppercase">
+        <h2 className="text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
           Recent stories
         </h2>
         <a

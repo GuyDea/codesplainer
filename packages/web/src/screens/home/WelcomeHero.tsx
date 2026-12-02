@@ -68,7 +68,7 @@ export function WelcomeHero() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-xl flex-col items-center px-6 pt-[12vh] pb-16 text-center animate-fade-in">
         <LogoMark size={48} />
-        <h1 className="mt-6 text-[26px] leading-tight font-semibold tracking-tight text-balance text-fg">
+        <h1 className="mt-6 text-[1.625rem] leading-tight font-semibold tracking-tight text-balance text-fg">
           Understand any codebase, one diagram at a time.
         </h1>
 
@@ -78,7 +78,7 @@ export function WelcomeHero() {
           icon={FolderPlus}
           loading={creating}
           onClick={() => void addFolders()}
-          className="mt-9 h-11! rounded-xl! px-6! text-[15px]!"
+          className="mt-9 h-11! rounded-xl! px-6! text-[0.9375rem]!"
         >
           Add folders
         </Button>

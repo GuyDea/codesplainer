@@ -70,7 +70,7 @@ export function conversationMenuItems(c: ConversationSummary): MenuItem[] {
 export function RunningBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-1.5 text-[11px] font-medium text-accent">
+    <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-1.5 text-[0.6875rem] font-medium text-accent">
       <LoaderCircle size={11} className="animate-spin" aria-hidden />
       {count > 1 ? count : null}
       <span className="sr-only">{plural(count, 'diagram')} generating</span>
@@ -99,7 +99,7 @@ export function ConversationList({
     return (
       <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-8 text-center">
         <MessagesSquare size={18} className="text-subtle" aria-hidden />
-        <p className="text-[13px] text-muted">No conversations yet.</p>
+        <p className="text-[0.8125rem] text-muted">No conversations yet.</p>
       </div>
     );
   }
@@ -128,7 +128,7 @@ function ConversationRow({
         className="flex min-w-0 flex-1 flex-col py-2.5 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-fg">{c.title}</span>
+          <span className="truncate text-[0.8125rem] font-medium text-fg">{c.title}</span>
           <RunningBadge count={c.runningCount} />
         </span>
         {c.lastQuestion && c.lastQuestion !== c.title ? (

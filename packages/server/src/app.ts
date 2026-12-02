@@ -30,6 +30,7 @@ import { ExchangeService } from './services/exchange';
 import { WorkspaceService } from './services/workspaces';
 import { ConversationStore } from './storage/conversations';
 import { ProfileStore } from './storage/profiles';
+import { AttachmentStore } from './storage/attachments';
 import { RunStore } from './storage/runs';
 import { SettingsStore } from './storage/settings';
 import { WorkspaceStore } from './storage/workspaces';
@@ -70,6 +71,7 @@ export async function createApp(
     ProfileStore.open(config.dataDir, log, { debounceMs: overrides.saveDebounceMs }),
   ]);
   const runs = new RunStore(join(config.dataDir, 'runs'));
+  const attachments = new AttachmentStore(join(config.dataDir, 'attachments'));
   const registry = overrides.registry ?? createProviderRegistry({ dataDir: config.dataDir, log });
   const bus = new EventBus();
   const hub = new SseHub();
@@ -90,6 +92,7 @@ export async function createApp(
     bus,
     overview,
     runs,
+    attachments,
     log,
   });
   const interrupted = generation.repairInterrupted();
@@ -129,6 +132,7 @@ export async function createApp(
     workspaces,
     generation,
     runs,
+    attachments,
     bus,
   });
   const workspaceService = new WorkspaceService({

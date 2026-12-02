@@ -2,6 +2,8 @@
 
 export const STORAGE_KEYS = {
   theme: 'codesplainer.theme',
+  /** Text size of this device (see lib/textSize.ts; also read by the inline script in index.html). */
+  textSize: 'codesplainer.textSize',
   askPrefs: 'codesplainer.ask',
   sidebar: 'codesplainer.sidebar',
   legend: 'codesplainer.legend',

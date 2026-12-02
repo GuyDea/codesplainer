@@ -39,7 +39,13 @@ const provider = (id: ProviderInfo['id'], available: boolean): ProviderInfo => (
   enabled: true,
   warnings: [],
   models: [],
-  capabilities: { fork: false, structuredOutput: false, cost: false, streaming: false },
+  capabilities: {
+    fork: false,
+    structuredOutput: false,
+    cost: false,
+    streaming: false,
+    images: false,
+  },
   experimental: false,
   ...(available ? {} : { reason: 'not on PATH' }),
 });

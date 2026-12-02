@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ProcessTracker } from '../../src/agents/process';
-import { createClaudeProvider } from '../../src/agents/providers/claude';
+import { claudeImageMessage, createClaudeProvider } from '../../src/agents/providers/claude';
 import { AgentError, type ActivityInput, type AgentProvider } from '../../src/agents/types';
 import { FAKE_DIAGRAM, readRecord, writeFakeClis, type FakeClis } from './fixtures';
 import {
@@ -62,6 +62,9 @@ function setup(
 const runs = async () =>
   (await readRecord(fakes.record)).filter((r) => r.bin === 'claude' && r.stdin !== undefined);
 const DELIVER = '\n\nSubmit the JSON object with the StructuredOutput tool.';
+/** A real 1×1 PNG. */
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 describe('claude provider', () => {
   it('detects the fake CLI with version, models and login state', async () => {
@@ -184,6 +187,41 @@ describe('claude provider', () => {
     expect(calls[1]?.stdin).toBe(`${req.prompt.user}${DELIVER}`);
     expect(res.warnings.join(' ')).toMatch(/fresh/);
     expect(specOf(res.output).nodes.length).toBe(2);
+  });
+
+  it('sends attached images as a stream-json user message, not on the repair turn', async () => {
+    process.env.FAKE_MODE = 'invalid-then-ok';
+    const info = await provider.detect(setup().settings, { refresh: false });
+    expect(info.capabilities.images).toBe(true);
+    const image = { mimeType: 'image/png' as const, data: PNG_BASE64, path: '/x/a.png' };
+    const req = makeRequest(setup(), { images: [image] });
+    const res = await provider.run(req);
+    expect(specOf(res.output).title).toBe(FAKE_DIAGRAM.title);
+    const [first, repair] = await runs();
+    const args = first?.args as string[];
+    expect(args[args.indexOf('--input-format') + 1]).toBe('stream-json');
+    expect(first?.images).toEqual([{ type: 'base64', media_type: 'image/png', bytes: 70 }, 'text']);
+    expect(first?.stdin).toBe(`${req.prompt.user}${DELIVER}`);
+    expect(repair?.args).not.toContain('--input-format');
+    expect(repair?.images).toBeUndefined();
+    expect(String(repair?.stdin)).toContain('Your previous reply was invalid');
+  });
+
+  it('builds the stream-json message with the images first', () => {
+    const line = claudeImageMessage('Explain', [
+      { mimeType: 'image/jpeg', data: 'AAAA', path: '/x/b.jpg' },
+    ]);
+    expect(line.endsWith('\n')).toBe(true);
+    expect(JSON.parse(line)).toEqual({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } },
+          { type: 'text', text: 'Explain' },
+        ],
+      },
+    });
   });
 
   it('runs one repair round in its own session', async () => {

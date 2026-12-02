@@ -25,7 +25,7 @@ export function SettingRow({
       )}
     >
       <div className="min-w-0">
-        <label htmlFor={htmlFor} className="block text-[13px] font-medium text-fg">
+        <label htmlFor={htmlFor} className="block text-[0.8125rem] font-medium text-fg">
           {label}
         </label>
         {hint ? <div className="text-xs text-muted">{hint}</div> : null}

@@ -4,6 +4,7 @@ import {
   CircleCheck,
   CircleX,
   FlaskConical,
+  Image as ImageIcon,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -84,9 +85,9 @@ export function ProviderCard({
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-[13px] font-semibold text-fg">{info.name}</h3>
+            <h3 className="text-[0.8125rem] font-semibold text-fg">{info.name}</h3>
             {info.version ? (
-              <span className="font-mono text-[11px] text-subtle">{info.version}</span>
+              <span className="font-mono text-[0.6875rem] text-subtle">{info.version}</span>
             ) : null}
             {isDefault ? <Badge tone="accent">Default</Badge> : null}
             {info.experimental ? (
@@ -94,12 +95,18 @@ export function ProviderCard({
                 Experimental
               </Badge>
             ) : null}
+            {info.available && info.capabilities.images ? (
+              <Badge icon={ImageIcon}>Reads images</Badge>
+            ) : null}
           </div>
           <p className="text-xs text-muted">
             {info.available ? info.description : (info.reason ?? 'Not found on this machine.')}
           </p>
           {info.command ? (
-            <p className="mt-0.5 truncate font-mono text-[11px] text-subtle" title={info.command}>
+            <p
+              className="mt-0.5 truncate font-mono text-[0.6875rem] text-subtle"
+              title={info.command}
+            >
               {info.command}
             </p>
           ) : null}
@@ -319,7 +326,7 @@ function TestResult({
         ) : null}
       </span>
       {showOutput && result.output ? (
-        <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-2 p-2 font-mono text-[11px] whitespace-pre-wrap text-fg">
+        <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-2 p-2 font-mono text-[0.6875rem] whitespace-pre-wrap text-fg">
           {result.output}
         </pre>
       ) : null}

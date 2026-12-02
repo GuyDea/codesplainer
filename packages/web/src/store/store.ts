@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DETAIL_LEVELS, PROVIDER_IDS, THEMES, type Theme } from '@codesplainer/shared';
 import { readJson, readString, STORAGE_KEYS } from '../lib/storage';
+import { loadTextSize } from '../lib/textSize';
 import { initialDataState } from './reducers';
 import type { AppState, AskPrefs, SidebarTab, UiState } from './types';
 
@@ -77,6 +78,7 @@ export function initialUiState(): UiState {
     legendVisible: readString(STORAGE_KEYS.legend) === '1',
     theme: loadTheme(),
     resolvedTheme: initialResolvedTheme(),
+    textSize: loadTextSize(),
     toasts: [],
     dialog: null,
     modal: null,

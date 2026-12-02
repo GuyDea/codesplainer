@@ -23,7 +23,8 @@ import {
   toAgentError,
   type FolderRef,
 } from '../util';
-import { AcpClient, type AcpToolCall } from './client';
+import { imagesNotSentWarning } from '../images';
+import { acceptsImages, AcpClient, type AcpContentBlock, type AcpToolCall } from './client';
 
 export interface AcpRunConfig {
   req: AgentRunRequest;
@@ -251,11 +252,11 @@ export async function runAcpGeneration(cfg: AcpRunConfig): Promise<AgentRunResul
   }
   req.signal.addEventListener('abort', onAbort, { once: true });
 
-  const runTurn = async (text: string): Promise<string> => {
+  const runTurn = async (prompt: string | AcpContentBlock[]): Promise<string> => {
     turnText = '';
     segment = '';
     thought = '';
-    const res = await client.prompt(sessionId as string, text);
+    const res = await client.prompt(sessionId as string, prompt);
     flushThought();
     if (res.stopReason === 'cancelled' || req.signal.aborted)
       throw new AgentError('cancelled', 'Cancelled.');
@@ -292,7 +293,24 @@ export async function runAcpGeneration(cfg: AcpRunConfig): Promise<AgentRunResul
       text: usage.model ? `Exploring (${usage.model})` : 'Exploring',
     });
 
-    let rawText = await runTurn(cfg.promptText);
+    // Attached images go with the first prompt (before the text), when the agent accepts them.
+    let firstPrompt: string | AcpContentBlock[] = cfg.promptText;
+    const images = req.images ?? [];
+    if (images.length && acceptsImages(init)) {
+      firstPrompt = [
+        ...images.map((i): AcpContentBlock => ({
+          type: 'image',
+          mimeType: i.mimeType,
+          data: i.data,
+        })),
+        { type: 'text', text: cfg.promptText },
+      ];
+    } else if (images.length) {
+      const warning = imagesNotSentWarning(cfg.label, images.length);
+      warnings.push(warning);
+      req.onActivity({ kind: 'warning', text: warning });
+    }
+    let rawText = await runTurn(firstPrompt);
     let output = parseAnswer(rawText, req.validate);
     const check = req.validate(output);
     if (!check.ok) {

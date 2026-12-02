@@ -3,6 +3,7 @@ import type { Theme } from '@codesplainer/shared';
 import type { AskScope } from '../panels/types';
 import { errorMessage, isAbortError } from '../lib/api';
 import { STORAGE_KEYS, writeJson, writeString } from '../lib/storage';
+import { stepTextSize, type TextSize } from '../lib/textSize';
 import { getState, setState } from './store';
 import type {
   AskPrefs,
@@ -180,6 +181,17 @@ export function setThemeLocal(theme: Theme): void {
 
 export function setResolvedTheme(resolvedTheme: 'light' | 'dark'): void {
   if (getState().resolvedTheme !== resolvedTheme) setState({ resolvedTheme });
+}
+
+/** Text size of this device (applied to <html> by useTextSizeSync, remembered per browser). */
+export function setTextSize(textSize: TextSize): void {
+  setState({ textSize });
+  writeString(STORAGE_KEYS.textSize, textSize);
+}
+
+/** One size larger (+1) or smaller (-1), clamped. */
+export function changeTextSize(direction: 1 | -1): void {
+  setTextSize(stepTextSize(getState().textSize, direction));
 }
 
 // ---- selection / right panel -----------------------------------------------------------------

@@ -83,7 +83,7 @@ export function WorkspaceOverview({
       aria-busy={loading}
       className="rounded-xl border border-border bg-surface px-4 py-3"
     >
-      <div className="flex items-center gap-2 text-[13px]">
+      <div className="flex items-center gap-2 text-[0.8125rem]">
         <FileCode size={14} className="text-subtle" aria-hidden />
         {data ? (
           <span className="text-fg">
@@ -151,13 +151,13 @@ export function WorkspaceOverview({
           {manifests.slice(0, 12).map((m) => (
             <li
               key={m.key}
-              className="inline-flex h-5 items-center rounded-md border border-border px-1.5 font-mono text-[11px] text-muted"
+              className="inline-flex h-5 items-center rounded-md border border-border px-1.5 font-mono text-[0.6875rem] text-muted"
             >
               {m.label}
             </li>
           ))}
           {manifests.length > 12 ? (
-            <li className="inline-flex h-5 items-center px-1 text-[11px] text-subtle">
+            <li className="inline-flex h-5 items-center px-1 text-[0.6875rem] text-subtle">
               +{manifests.length - 12}
             </li>
           ) : null}

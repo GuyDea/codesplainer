@@ -184,6 +184,29 @@ describe('codex provider', () => {
     expect(res.session?.id).toBe(calls[0]?.threadId);
   });
 
+  it('passes attached image files with --image on exec and fork, not on the repair turn', async () => {
+    const info = await newProvider().detect(setup().settings, { refresh: false });
+    expect(info.capabilities.images).toBe(true);
+    const images = [
+      { mimeType: 'image/png' as const, data: 'AAAA', path: '/data/attachments/c1/a1.png' },
+      { mimeType: 'image/jpeg' as const, data: 'AAAA', path: '/data/attachments/c1/a2.jpg' },
+    ];
+    await newProvider().run(makeRequest(setup(), { images }));
+    const [exec] = await runs();
+    expect(exec?.images).toEqual(images.map((i) => i.path));
+    expect((exec?.args as string[]).slice(-1)).toEqual(['-']);
+
+    await removeDir(fakes.record);
+    process.env.FAKE_MODE = 'invalid-then-ok';
+    await newProvider().run(makeRequest(setup(), { images, forkSessionId: 'thread-parent' }));
+    const [fork, resume] = await runs();
+    expect(fork?.sub).toBe('fork');
+    expect(fork?.images).toEqual(images.map((i) => i.path));
+    expect((fork?.args as string[]).slice(-2)).toEqual(['thread-parent', '-']);
+    expect(resume?.sub).toBe('resume');
+    expect(resume?.images).toEqual([]);
+  });
+
   it('starts fresh when the parent thread is gone', async () => {
     process.env.FAKE_MODE = 'missing-session';
     const res = await newProvider().run(makeRequest(setup(), { forkSessionId: 'thread-gone' }));

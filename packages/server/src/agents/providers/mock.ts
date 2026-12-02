@@ -923,7 +923,13 @@ export const createMockProvider: ProviderFactory = (_ctx: ProviderContext) => {
       version: APP_VERSION,
       warnings: [],
       models: [],
-      capabilities: { fork: false, structuredOutput: false, cost: false, streaming: true },
+      capabilities: {
+        fork: false,
+        structuredOutput: false,
+        cost: false,
+        streaming: true,
+        images: true,
+      },
       experimental: false,
     };
   }
@@ -947,6 +953,13 @@ export const createMockProvider: ProviderFactory = (_ctx: ProviderContext) => {
       return runMockStory(req, scan, started);
     }
     const { task } = req;
+    // The demo cannot see pictures; it only shows that they arrived.
+    const imageCount = req.images?.length ?? 0;
+    if (imageCount) {
+      await scan.step(
+        `Looking at ${imageCount === 1 ? '1 attached image' : `${imageCount} attached images`}`,
+      );
+    }
     const max = DETAIL_LEVEL_INFO[task.graph.detail].max;
     const origin = task.graph.origin;
     const parentSpec = task.parent?.spec;

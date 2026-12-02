@@ -76,7 +76,7 @@ export function ProgressRail({
                 href={formatRoute(routes.story(story.id, c.id))}
                 aria-current={current ? 'step' : undefined}
                 className={cn(
-                  'flex items-start gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors hover:bg-surface-2',
+                  'flex items-start gap-2 rounded-md px-2 py-1.5 text-[0.8125rem] transition-colors hover:bg-surface-2',
                   current && 'bg-accent-soft/60 hover:bg-accent-soft/60',
                 )}
               >
@@ -89,7 +89,7 @@ export function ProgressRail({
                   >
                     {c.title}
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] text-muted">
+                  <span className="flex items-center gap-1 text-[0.6875rem] text-muted">
                     <Icon
                       size={11}
                       aria-hidden

@@ -44,13 +44,14 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
-/** Write `data` to `path` atomically (not serialized; see writeFileSerialized). */
-export async function writeFileAtomic(path: string, data: string): Promise<void> {
+/** Write `data` (text as UTF-8, or bytes) to `path` atomically (not serialized; see writeFileSerialized). */
+export async function writeFileAtomic(path: string, data: string | Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const handle = await open(tmp, 'w', 0o600);
   try {
-    await handle.writeFile(data, 'utf8');
+    if (typeof data === 'string') await handle.writeFile(data, 'utf8');
+    else await handle.writeFile(data);
     await handle.sync();
   } catch (e) {
     await handle.close().catch(() => undefined);

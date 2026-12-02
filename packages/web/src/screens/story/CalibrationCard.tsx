@@ -289,7 +289,7 @@ export function CalibrationCard({
                   }
                 }}
               />
-              <p className="text-[11px] text-muted">
+              <p className="text-[0.6875rem] text-muted">
                 {language
                   ? 'The name of a language, for example "Slovak".'
                   : `Never paste secrets here. ${otherText.length}/${STORY_LIMITS.otherChars}`}

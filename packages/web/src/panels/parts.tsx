@@ -77,7 +77,7 @@ export function Section({
 }) {
   return (
     <section className={cn('border-t border-border px-1.5 pt-2.5 pb-2', className)}>
-      <h3 className="flex h-5 items-center gap-1.5 px-1.5 pb-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+      <h3 className="flex h-5 items-center gap-1.5 px-1.5 pb-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
         <span>{title}</span>
         {count !== undefined ? (
           <span className="font-medium tabular-nums opacity-80">{count}</span>

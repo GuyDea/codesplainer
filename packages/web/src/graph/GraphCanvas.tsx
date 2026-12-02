@@ -35,6 +35,7 @@ import {
   type GraphSpec,
 } from '@codesplainer/shared';
 import { cn } from '../lib/cn';
+import { currentTextScale } from '../lib/textSize';
 import { IconButton, Spinner, type MenuItem } from '../ui';
 import { CanvasControls } from './canvas/CanvasControls';
 import { CanvasContext, type CanvasContextValue } from './canvas/context';
@@ -282,7 +283,13 @@ function GraphCanvasInner(props: GraphCanvasProps) {
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const fit = useCallback(
-    (duration = 300) => rf.fitView({ ...FIT_OPTIONS, duration: motion(duration) }),
+    (duration = 300) =>
+      rf.fitView({
+        ...FIT_OPTIONS,
+        // Larger text size: small diagrams may zoom in further (node text is laid out in px).
+        maxZoom: FIT_OPTIONS.maxZoom * currentTextScale(),
+        duration: motion(duration),
+      }),
     [rf],
   );
 

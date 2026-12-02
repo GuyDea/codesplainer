@@ -25,7 +25,7 @@ export function Breadcrumbs({ path, onOpen, maxItems = 4, className }: Breadcrum
 
   return (
     <nav aria-label="Breadcrumb" className={cn('min-w-0', className)}>
-      <ol className="flex min-w-0 items-center gap-0.5 text-[13px]">
+      <ol className="flex min-w-0 items-center gap-0.5 text-[0.8125rem]">
         {crumbs.map((crumb, index) => {
           const separator =
             index > 0 ? (

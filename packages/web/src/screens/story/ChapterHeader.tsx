@@ -38,7 +38,7 @@ export function ChapterHeader({
           {GENERAL_STORY_LABEL}
         </p>
       ) : null}
-      <p className="text-[14.5px] text-fg">{chapter.goal}</p>
+      <p className="text-[0.90625rem] text-fg">{chapter.goal}</p>
       <p className="text-sm text-muted">
         <span className="font-medium">Why it matters:</span> {chapter.why}
       </p>

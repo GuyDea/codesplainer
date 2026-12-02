@@ -9,7 +9,7 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
   return (
     <kbd
       className={cn(
-        'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-border bg-surface-2 px-1 font-mono text-[10.5px] leading-none font-medium text-muted',
+        'inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded border border-border bg-surface-2 px-1 font-mono text-[0.65625rem] leading-none font-medium text-muted',
         className,
       )}
     >
@@ -47,7 +47,7 @@ export function Badge({ tone = 'neutral', icon: Icon, className, children, ...re
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[11px] font-medium whitespace-nowrap',
+        'inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[0.6875rem] font-medium whitespace-nowrap',
         TONES[tone],
         className,
       )}
@@ -98,7 +98,9 @@ export function EmptyState({ icon: Icon, title, description, action, className }
         </div>
       ) : null}
       <div className="text-sm font-semibold text-fg">{title}</div>
-      {description ? <div className="max-w-sm text-[13px] text-muted">{description}</div> : null}
+      {description ? (
+        <div className="max-w-sm text-[0.8125rem] text-muted">{description}</div>
+      ) : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
   );

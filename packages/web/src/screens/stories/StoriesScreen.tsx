@@ -24,7 +24,7 @@ export function StoriesScreen() {
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 pt-10 pb-16 animate-fade-in">
         <h1 className="text-xl font-semibold tracking-tight text-fg">Stories</h1>
         <section aria-label="Code stories" className="flex flex-col gap-2">
-          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+          <h2 className="px-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
             Code stories
           </h2>
           <StoryList
@@ -35,7 +35,7 @@ export function StoriesScreen() {
           />
         </section>
         <section aria-label="General stories" className="flex flex-col gap-2">
-          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+          <h2 className="px-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
             General stories
           </h2>
           <StoryList

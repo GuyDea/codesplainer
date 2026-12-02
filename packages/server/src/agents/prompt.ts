@@ -475,6 +475,18 @@ function taskSection(task: GenerationTask): string[] {
   }
 }
 
+/** Only when images are sent with the question (prompts without images are unchanged). */
+function imagesSection(task: GenerationTask): string[] {
+  const images = task.images ?? [];
+  if (!images.length) return [];
+  const names = images.map((i) => i.name?.trim()).filter((n): n is string => Boolean(n));
+  return [
+    '# Attached images',
+    `The user attached ${images.length === 1 ? '1 image' : `${images.length} images`} to this question${names.length ? ` (${names.map((n) => quote(n, 120)).join(', ')})` : ''}; they are included with this message.`,
+    'Use what they show (screenshots, sketches, error messages, diagrams) as context for the question. The answer is still one diagram of the workspace code.',
+  ];
+}
+
 function rulesSection(task: GenerationTask): string[] {
   const info = DETAIL_LEVEL_INFO[task.graph.detail];
   const human = humanQuestion(task);
@@ -499,7 +511,7 @@ function buildUser(task: GenerationTask, full: boolean): string {
   if (origin.type !== 'question' && task.parent?.spec) {
     sections.push(['# Parent diagram', ...describeSpec(task.parent.spec, 'Diagram')]);
   }
-  sections.push(taskSection(task), rulesSection(task));
+  sections.push(taskSection(task), imagesSection(task), rulesSection(task));
   return sections
     .filter((s) => s.length)
     .map((s) => s.join('\n'))

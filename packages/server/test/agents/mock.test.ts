@@ -10,6 +10,7 @@ import {
   DEMO_FILES,
   makeEntry,
   makeRequest,
+  makeSettings,
   makeTask,
   removeDir,
   specOf,
@@ -121,6 +122,18 @@ describe('mock provider', () => {
     expect(activity.map((a) => a.text)).toEqual(
       expect.arrayContaining(['Listing demo', 'Listing src']),
     );
+  });
+
+  it('reads images and shows that they arrived', async () => {
+    const info = await provider.detect(makeSettings(), { refresh: false });
+    expect(info.capabilities.images).toBe(true);
+    const activity: ActivityInput[] = [];
+    const graph = makeEntry({ type: 'question' }, 'What does this screenshot show?');
+    const image = { mimeType: 'image/png' as const, data: 'AAAA', path: '/x/a.png' };
+    await provider.run(
+      makeRequest(makeTask({ folders: folders(), graph }), { activity, images: [image, image] }),
+    );
+    expect(activity.map((a) => a.text)).toContain('Looking at 2 attached images');
   });
 
   it('expands a folder, a file and a line range', async () => {

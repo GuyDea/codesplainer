@@ -66,10 +66,12 @@ export function ErrorView({
           <StatusIcon status={graph.status} size={22} />
         </div>
         <div className="flex flex-col items-center gap-0.5">
-          <h2 className="text-[15px] font-semibold text-fg">
+          <h2 className="text-[0.9375rem] font-semibold text-fg">
             {cancelled ? 'Cancelled' : 'Failed'}
           </h2>
-          <p className="line-clamp-2 max-w-md text-[13px] text-muted">{graphDisplayTitle(graph)}</p>
+          <p className="line-clamp-2 max-w-md text-[0.8125rem] text-muted">
+            {graphDisplayTitle(graph)}
+          </p>
         </div>
 
         {message ? (

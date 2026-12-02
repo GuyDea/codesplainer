@@ -20,7 +20,7 @@ export function FolderChips({
         <li
           key={f.alias}
           title={f.path}
-          className="inline-flex h-5 max-w-[24ch] items-center gap-1 rounded-full bg-surface-2 px-2 text-[11px] font-medium text-muted"
+          className="inline-flex h-5 max-w-[24ch] items-center gap-1 rounded-full bg-surface-2 px-2 text-[0.6875rem] font-medium text-muted"
         >
           <Folder size={11} className="shrink-0 text-subtle" aria-hidden />
           <span className="truncate">{f.alias}</span>
@@ -32,7 +32,7 @@ export function FolderChips({
             .slice(max)
             .map((f) => f.path)
             .join('\n')}
-          className="inline-flex h-5 items-center rounded-full bg-surface-2 px-2 text-[11px] text-subtle"
+          className="inline-flex h-5 items-center rounded-full bg-surface-2 px-2 text-[0.6875rem] text-subtle"
         >
           +{rest}
         </li>

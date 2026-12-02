@@ -59,7 +59,7 @@ export function StepPlayer({
           disabled={index <= 0}
           onClick={() => onMove(-1)}
         />
-        <span className="shrink-0 px-1 text-[11px] font-semibold text-muted tabular-nums">
+        <span className="shrink-0 px-1 text-[0.6875rem] font-semibold text-muted tabular-nums">
           {index + 1} / {count}
         </span>
         <IconButton
@@ -71,7 +71,7 @@ export function StepPlayer({
           disabled={index >= count - 1}
           onClick={() => onMove(1)}
         />
-        <span className="min-w-0 truncate px-1.5 text-[12.5px] text-fg" title={caption}>
+        <span className="min-w-0 truncate px-1.5 text-[0.78125rem] text-fg" title={caption}>
           {caption}
         </span>
         {hasCode ? (

@@ -65,7 +65,13 @@ function unavailable(id: ProviderId, reason: string): DetectedProvider {
     reason,
     warnings: [],
     models: [],
-    capabilities: { fork: false, structuredOutput: false, cost: false, streaming: false },
+    capabilities: {
+      fork: false,
+      structuredOutput: false,
+      cost: false,
+      streaming: false,
+      images: false,
+    },
     experimental: id === 'acp',
   };
 }

@@ -68,6 +68,8 @@ function exportableConversation(conversation: Conversation): Conversation {
     ...conversation,
     graphs: conversation.graphs.map((g) => {
       const entry = stripGraphEntry(g);
+      // Attached images are files in the data dir, not part of export files.
+      delete entry.attachments;
       if (isPending(entry.status)) {
         entry.status = 'cancelled';
         entry.error = 'Not finished when exported.';

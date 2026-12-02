@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ATTACHMENT_LIMITS, attachmentSchema } from './attachments';
 import { LANGUAGE_NAME_RE } from './language';
 import { codeRefSchema, graphSpecSchema } from './graph';
 import { DETAIL_LEVELS } from './kinds';
@@ -109,6 +110,8 @@ export const graphEntrySchema = z.object({
   attempt: z.number().int().positive().default(1),
   /** The answer language the asker chose for an ambiguous question ("in Czech" as topic or request). */
   answerLanguage: z.string().max(40).regex(LANGUAGE_NAME_RE).optional(),
+  /** Images attached to the question (metadata; files in the data dir, not exported). */
+  attachments: z.array(attachmentSchema).max(ATTACHMENT_LIMITS.maxImages).optional(),
 });
 export type GraphEntry = z.infer<typeof graphEntrySchema>;
 

@@ -4,6 +4,7 @@
  */
 import type {
   ActivityItem,
+  AskImage,
   CodeRef,
   Conversation,
   DetailLevel,
@@ -166,7 +167,16 @@ export interface AskBarProps {
   fast?: boolean;
   onEffortChange?: (effort: string) => void;
   onFastChange?: (fast: boolean) => void;
-  onSubmit: (question: string, opts?: AskSubmitOptions) => void | Promise<void>;
+  /**
+   * Send the question. Returning (or resolving to) `false` means it was not sent: attached images
+   * stay in the bar (the text comes back through `draft`).
+   */
+  onSubmit: (question: string, opts?: AskSubmitOptions) => void | boolean | Promise<void | boolean>;
+  /**
+   * Offer attaching images (button, paste, drop). They go along as `opts.images`; agents without
+   * image support (`capabilities.images`) disable the button and block sending pending images.
+   */
+  attachImages?: boolean;
   /**
    * Ask "Answer in Czech?" before sending a question whose "in <Language>" may be its topic
    * ("explain TCP in Czech"); the answer goes along as `answerLanguage`.
@@ -190,6 +200,8 @@ export interface AskBarProps {
 export interface AskSubmitOptions {
   /** The asker's answer to "Answer in <Language>?" (a language name). */
   answerLanguage?: string;
+  /** Images attached to the question (only with `attachImages`). */
+  images?: AskImage[];
 }
 
 /** Live view while a diagram is queued/running. */

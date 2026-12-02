@@ -74,17 +74,17 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
             key={group.title}
             className={group.title === 'General' ? 'sm:col-span-2' : undefined}
           >
-            <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+            <h3 className="mb-1.5 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
               {group.title}
             </h3>
             <ul className="flex flex-col">
               {group.items.map((item) => (
                 <li
                   key={item.label}
-                  className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 text-[13px] last:border-b-0"
+                  className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 text-[0.8125rem] last:border-b-0"
                 >
                   <span className="text-fg">{item.label}</span>
-                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-subtle">
+                  <span className="flex shrink-0 items-center gap-1 text-[0.6875rem] text-subtle">
                     {item.keys.map((combo, index) => (
                       <Fragment key={combo}>
                         {index > 0 ? <span>{item.pair ? '/' : 'or'}</span> : null}

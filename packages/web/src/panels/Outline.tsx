@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CircleStop,
   Ellipsis,
+  Image as ImageIcon,
   ListTree,
   Pencil,
   RotateCcw,
@@ -388,7 +389,7 @@ export function Outline({
               }}
               style={{ paddingLeft: PAD + row.depth * INDENT }}
               className={cn(
-                'group relative flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 text-[13px] select-none',
+                'group relative flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 text-[0.8125rem] select-none',
                 'focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none focus-visible:ring-inset',
                 active ? 'bg-accent-soft text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg',
                 !row.matched && 'opacity-55',
@@ -431,7 +432,7 @@ export function Outline({
                   initial={title}
                   label="Diagram title"
                   onDone={(value, refocus) => finishRename(entry, value, refocus)}
-                  className="h-6 text-[13px]"
+                  className="h-6 text-[0.8125rem]"
                 />
               ) : (
                 <>
@@ -447,13 +448,28 @@ export function Outline({
                     </span>
                   </Tooltip>
                   {hint ? (
-                    <span className="min-w-8 shrink-[3] truncate text-[11.5px] text-subtle">
+                    <span className="min-w-8 shrink-[3] truncate text-[0.71875rem] text-subtle">
                       ↳ {hint}
                     </span>
                   ) : null}
                 </>
               )}
               <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
+                {entry.attachments?.length ? (
+                  <span
+                    role="img"
+                    aria-label={
+                      entry.attachments.length === 1
+                        ? '1 attached image'
+                        : `${entry.attachments.length} attached images`
+                    }
+                    title="Asked with images"
+                    className="flex items-center gap-0.5 text-[0.6875rem] text-subtle tabular-nums"
+                  >
+                    <ImageIcon size={12} aria-hidden />
+                    {entry.attachments.length > 1 ? entry.attachments.length : null}
+                  </span>
+                ) : null}
                 {entry.starred ? (
                   <Star size={12} aria-hidden className="fill-current text-warn" />
                 ) : null}

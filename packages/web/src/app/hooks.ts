@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { useHotkeys } from '../lib/hotkeys';
 import { navigate, routes, type Route } from '../lib/router';
+import { applyTextSize } from '../lib/textSize';
 import {
   bootstrap,
   flushSettings,
@@ -34,6 +35,12 @@ export function useThemeSync(): void {
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
+}
+
+/** Text size preference -> `--font-scale` on <html> (index.html applies it before first paint). */
+export function useTextSizeSync(): void {
+  const textSize = useAppStore((s) => s.textSize);
+  useEffect(() => applyTextSize(textSize), [textSize]);
 }
 
 /** Health check + live events for the lifetime of the app; reconnect on focus / network. */

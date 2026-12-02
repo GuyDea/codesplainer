@@ -34,7 +34,7 @@ function SkeletonDiagram() {
       width={360}
       height={140}
       aria-hidden
-      className="h-auto w-full max-w-[360px]"
+      className="h-auto w-full max-w-[22.5rem]"
     >
       {links.map((d) => (
         <path
@@ -174,7 +174,7 @@ export function ProgressView({
               <li
                 key={key}
                 className={cn(
-                  'flex h-6 min-w-0 animate-fade-in items-center gap-2 text-[12.5px] motion-reduce:animate-none',
+                  'flex h-6 min-w-0 animate-fade-in items-center gap-2 text-[0.78125rem] motion-reduce:animate-none',
                   age === 0 ? 'text-fg' : 'text-muted',
                   age >= 3 && 'opacity-60',
                 )}

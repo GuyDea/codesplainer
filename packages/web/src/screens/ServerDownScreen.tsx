@@ -30,7 +30,7 @@ export function ServerDownScreen() {
           <ServerCrash size={24} aria-hidden />
         </div>
         <h1 className="text-lg font-semibold text-fg">Can&apos;t reach the Codesplainer server</h1>
-        <p className="text-[13px] text-muted">
+        <p className="text-[0.8125rem] text-muted">
           It runs on this machine (port {DEFAULT_PORT}). Start it with{' '}
           <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-fg">
             npm run dev
@@ -51,7 +51,7 @@ export function ServerDownScreen() {
         <p className="text-xs text-subtle" aria-live="polite">
           {retrying ? 'Connecting…' : `Retrying in ${countdown} s`}
         </p>
-        {error ? <p className="font-mono text-[11px] text-subtle">{error}</p> : null}
+        {error ? <p className="font-mono text-[0.6875rem] text-subtle">{error}</p> : null}
       </div>
     </div>
   );

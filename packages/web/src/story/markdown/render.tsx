@@ -37,7 +37,7 @@ function block(b: MdBlock, i: number): ReactNode {
   switch (b.type) {
     case 'heading':
       return b.level === 3 ? (
-        <h3 key={i} className="mt-4 mb-1 text-[15px] font-semibold text-fg">
+        <h3 key={i} className="mt-4 mb-1 text-[0.9375rem] font-semibold text-fg">
           {inlines(b.children)}
         </h3>
       ) : (
@@ -72,7 +72,7 @@ function block(b: MdBlock, i: number): ReactNode {
     case 'table':
       return (
         <div key={i} className="my-2 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[13px]">
+          <table className="w-full border-collapse text-left text-[0.8125rem]">
             <thead>
               <tr>
                 {b.head.map((cell, j) => (
@@ -109,7 +109,7 @@ function block(b: MdBlock, i: number): ReactNode {
       return (
         <pre
           key={i}
-          className="my-2 overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-[12.5px] leading-relaxed"
+          className="my-2 overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-[0.78125rem] leading-relaxed"
         >
           <code>{b.text}</code>
         </pre>

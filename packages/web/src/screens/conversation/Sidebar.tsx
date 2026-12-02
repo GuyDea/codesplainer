@@ -116,7 +116,7 @@ function OutlineTab({
             }
           }}
           placeholder="Filter"
-          className="h-7 w-full rounded-md border border-transparent bg-surface-2 pr-7 pl-7 text-[13px] text-fg placeholder:text-subtle focus:border-accent focus:bg-surface focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-7 w-full rounded-md border border-transparent bg-surface-2 pr-7 pl-7 text-[0.8125rem] text-fg placeholder:text-subtle focus:border-accent focus:bg-surface focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {filter ? (
           <button
@@ -186,7 +186,7 @@ function ChatsTab({ workspaceId, currentId }: { workspaceId: string; currentId: 
             navigate(routes.workspace(workspaceId));
             focusAsk();
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-md border border-dashed border-border px-2 text-[13px] text-muted transition-colors hover:border-border-strong hover:text-fg"
+          className="flex h-8 w-full items-center gap-2 rounded-md border border-dashed border-border px-2 text-[0.8125rem] text-muted transition-colors hover:border-border-strong hover:text-fg"
         >
           <Plus size={14} aria-hidden />
           New conversation
@@ -214,7 +214,7 @@ function ChatsTab({ workspaceId, currentId }: { workspaceId: string; currentId: 
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span
                       className={cn(
-                        'truncate text-[13px] font-medium',
+                        'truncate text-[0.8125rem] font-medium',
                         current ? 'text-accent' : 'text-fg',
                       )}
                     >
@@ -222,7 +222,7 @@ function ChatsTab({ workspaceId, currentId }: { workspaceId: string; currentId: 
                     </span>
                     <RunningBadge count={c.runningCount} />
                   </span>
-                  <span className="flex items-center gap-1.5 text-[11px] text-subtle">
+                  <span className="flex items-center gap-1.5 text-[0.6875rem] text-subtle">
                     <span>{relativeTime(c.updatedAt, now)}</span>
                     <span aria-hidden>·</span>
                     <span>{plural(c.graphCount, 'diagram')}</span>

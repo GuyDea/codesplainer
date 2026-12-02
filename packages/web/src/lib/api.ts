@@ -329,6 +329,9 @@ export const api = {
     request<RawOutputResponse>('GET', `/conversations/${seg(id)}/graphs/${seg(graphId)}/raw`),
   conversationExportUrl: (id: string, format: 'json' | 'md') =>
     apiUrl(`/conversations/${seg(id)}/export`, { format }),
+  /** An image attached to one of the conversation's questions (for <img src>). */
+  attachmentUrl: (id: string, attachmentId: string) =>
+    apiUrl(`/conversations/${seg(id)}/attachments/${seg(attachmentId)}`),
 
   // ---- import ----
   importData: (body: ImportBody) => request<ImportResponse>('POST', '/import', { body }),

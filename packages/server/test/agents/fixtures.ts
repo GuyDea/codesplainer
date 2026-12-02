@@ -2,7 +2,7 @@
  * Fake agent CLIs, written at test time as executable node scripts. Behaviour is controlled by
  * environment variables (inherited from process.env): FAKE_RECORD (JSONL file receiving every
  * invocation), FAKE_MODE (ok | invalid-then-ok | auth | crash | hang | missing-session | prose),
- * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_ANSWER_FILE (acp: answer text), FAKE_ACP_ENGINES (acp --help lists --agent-engine with v2; =v3: only v3), FAKE_KIRO_VERSION, FAKE_FAST=off (claude:
+ * FAKE_SANDBOX=broken (codex), FAKE_PERMISSION_KIND (acp, default "edit"), FAKE_ANSWER_FILE (acp: answer text), FAKE_ACP_ENGINES (acp --help lists --agent-engine with v2; =v3: only v3), FAKE_ACP_IMAGES=0 (acp: no image prompt capability), FAKE_KIRO_VERSION, FAKE_FAST=off (claude:
  * fast mode requested but unavailable for the account).
  */
 import { chmod, readFile, writeFile } from 'node:fs/promises';
@@ -60,7 +60,7 @@ ${COMMON}
 if (args[0] === '--version') { record({ args }); console.log('2.0.99 (Claude Code)'); process.exit(0); }
 if (args[0] === 'auth') { record({ args }); console.log(JSON.stringify({ loggedIn: !process.env.FAKE_LOGGED_OUT })); process.exit(0); }
 // Strict flag parsing (value-taking flags consume the next argument, --add-dir is variadic).
-const VALUE = ['--output-format', '--tools', '--permission-mode', '--model', '--effort', '--resume', '--append-system-prompt', '--append-system-prompt-file', '--json-schema', '--max-budget-usd', '--settings'];
+const VALUE = ['--output-format', '--input-format', '--tools', '--permission-mode', '--model', '--effort', '--resume', '--append-system-prompt', '--append-system-prompt-file', '--json-schema', '--max-budget-usd', '--settings'];
 const BOOL = ['-p', '--verbose', '--strict-mcp-config', '--fork-session'];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -70,11 +70,21 @@ for (let i = 0; i < args.length; i++) {
   process.stderr.write('error: unknown option ' + a + '\\n');
   process.exit(2);
 }
-readStdin((stdin) => {
+readStdin((input) => {
+  // --input-format stream-json: one JSONL user message (image + text blocks).
+  let stdin = input;
+  let images;
+  if (flag('--input-format') === 'stream-json') {
+    const msg = JSON.parse(input.split('\\n')[0]);
+    if (msg.type !== 'user' || msg.message.role !== 'user') { process.stderr.write('bad stream-json message\\n'); process.exit(2); }
+    const content = msg.message.content;
+    stdin = content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    images = content.map((b) => b.type === 'image' ? { type: b.source.type, media_type: b.source.media_type, bytes: Buffer.from(b.source.data, 'base64').length } : b.type);
+  }
   const resume = flag('--resume');
   const fork = args.includes('--fork-session');
   const sessionId = resume && !fork ? resume : 'sess-' + rid();
-  record({ args, stdin, cwd: process.cwd(), sessionId });
+  record({ args, stdin, cwd: process.cwd(), sessionId, ...(images ? { images } : {}) });
   if (mode === 'hang') { setInterval(() => {}, 1000); return; }
   if (mode === 'crash') { process.stderr.write('boom: something broke\\n'); process.exit(3); }
   if (mode === 'missing-session' && resume && fork) { process.stderr.write('No conversation found with session ID: ' + resume + '\\n'); process.exit(1); }
@@ -142,6 +152,7 @@ if (args[0] !== 'exec') { process.stderr.write('unknown command\\n'); process.ex
     const a = args[i];
     if (VALUE.includes(a)) { i++; continue; }
     if (BOOL.includes(a)) continue;
+    if (a.startsWith('--image=') && sub0 !== 'resume') continue;
     if (a.startsWith('-') && a !== '-') { process.stderr.write('error: unexpected argument ' + a + '\\n'); process.exit(2); }
     positional.push(a);
   }
@@ -155,7 +166,8 @@ readStdin((stdin) => {
   const sub = args[1] === 'fork' || args[1] === 'resume' ? args[1] : 'exec';
   const session = sub === 'exec' ? undefined : args[args.length - 2];
   const threadId = sub === 'resume' ? session : 'thread-' + rid();
-  record({ args, stdin, cwd: process.cwd(), sub, session, threadId, schema: flag('--output-schema') ? fs.readFileSync(flag('--output-schema'), 'utf8') : null });
+  const images = args.filter((a) => a.startsWith('--image=')).map((a) => a.slice('--image='.length));
+  record({ args, stdin, cwd: process.cwd(), sub, session, threadId, images, schema: flag('--output-schema') ? fs.readFileSync(flag('--output-schema'), 'utf8') : null });
   if (mode === 'hang') { setInterval(() => {}, 1000); return; }
   if (mode === 'crash') { process.stderr.write('codex crashed\\n'); process.exit(3); }
   if (mode === 'missing-session' && sub === 'fork') { process.stderr.write('Error: no rollout found for thread id ' + session + '\\n'); process.exit(1); }
@@ -194,8 +206,10 @@ function update(sessionId, u) { send({ method: 'session/update', params: { sessi
 async function onPrompt(msg) {
   prompts++;
   const sessionId = msg.params.sessionId;
-  const text = (msg.params.prompt || []).map((b) => b.text || '').join('');
-  record({ event: 'prompt', text, n: prompts });
+  const blocks = msg.params.prompt || [];
+  const text = blocks.map((b) => b.text || '').join('');
+  const images = blocks.filter((b) => b.type === 'image').map((b) => ({ mimeType: b.mimeType, bytes: Buffer.from(b.data, 'base64').length }));
+  record({ event: 'prompt', text, n: prompts, images, blocks: blocks.map((b) => b.type) });
   promptId = msg.id;
   if (mode === 'hang') return;
   if (mode === 'unsupported') { send({ id: msg.id, error: { code: -32603, message: 'Internal error: UnsupportedClientVersionException: This version of Kiro is no longer supported. Please update.' } }); promptId = null; return; }
@@ -235,7 +249,7 @@ rl.on('line', (line) => {
   switch (msg.method) {
     case 'initialize':
       record({ event: 'initialize', params: msg.params });
-      send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false }, authMethods: [{ id: 'fake-login', name: 'Login', description: 'Run fake-cli login first.' }], agentInfo: { name: 'fake-agent', title: 'Fake Agent', version: '1.2.3' } } });
+      send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, promptCapabilities: { image: process.env.FAKE_ACP_IMAGES !== '0', embeddedContext: true } }, authMethods: [{ id: 'fake-login', name: 'Login', description: 'Run fake-cli login first.' }], agentInfo: { name: 'fake-agent', title: 'Fake Agent', version: '1.2.3' } } });
       break;
     case 'session/new':
       record({ event: 'session/new', params: msg.params });

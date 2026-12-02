@@ -92,7 +92,7 @@ export function ContextMenu({ x, y, items, onClose, label }: ContextMenuProps) {
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos?.left ?? x, top: pos?.top ?? y, visibility: pos ? 'visible' : 'hidden' }}
-      className="fixed z-[900] min-w-[200px] rounded-lg border border-border bg-surface p-1 shadow-pop outline-none animate-pop-in"
+      className="fixed z-[900] min-w-[12.5rem] rounded-lg border border-border bg-surface p-1 shadow-pop outline-none animate-pop-in"
     >
       {items.map((item, index) => {
         if (item.type === 'separator') return <div key={item.id} className="my-1 h-px bg-border" />;
@@ -100,7 +100,7 @@ export function ContextMenu({ x, y, items, onClose, label }: ContextMenuProps) {
           return (
             <div
               key={item.id}
-              className="truncate px-2 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-subtle uppercase"
+              className="truncate px-2 pt-1.5 pb-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase"
             >
               {item.label}
             </div>
@@ -116,7 +116,7 @@ export function ContextMenu({ x, y, items, onClose, label }: ContextMenuProps) {
             onMouseEnter={() => setActive(index)}
             onClick={() => choose(index)}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors',
+              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8125rem] transition-colors',
               'disabled:cursor-default disabled:opacity-40',
               item.danger ? 'text-danger' : 'text-fg',
               active === index &&

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileUp } from 'lucide-react';
+import { dragHasOnlyImages } from '../panels/attachments';
 import { openDialog, toast, useAppStore } from '../store';
 
 function hasFiles(event: DragEvent): boolean {
@@ -20,7 +21,8 @@ export function DropOverlay() {
     if (!online) return;
     let depth = 0;
     const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      // Images are attached by dropping them onto the ask bar: no import overlay for them.
+      if (!hasFiles(e) || dragHasOnlyImages(e.dataTransfer)) return;
       depth++;
       setActive(true);
     };
@@ -30,7 +32,7 @@ export function DropOverlay() {
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     };
     const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || dragHasOnlyImages(e.dataTransfer)) return;
       depth = Math.max(0, depth - 1);
       if (depth === 0) setActive(false);
     };
@@ -47,6 +49,8 @@ export function DropOverlay() {
       e.preventDefault();
       const file = e.dataTransfer?.files?.[0];
       if (!file) return;
+      // Images dropped next to the ask bar: ignored (the browser would open them instead).
+      if (dragHasOnlyImages(e.dataTransfer)) return;
       if (!isJsonFile(file)) {
         toast({
           tone: 'error',

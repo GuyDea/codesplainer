@@ -181,7 +181,7 @@ function EntryRow({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-fg"
+            className="inline-flex items-center gap-1 text-[0.6875rem] font-medium text-muted hover:text-fg"
           >
             <ChevronRight
               size={11}

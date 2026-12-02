@@ -357,9 +357,9 @@ export function CodeViewer({
         <>
           <TypeIcon size={14} aria-hidden className="shrink-0 text-subtle" />
           <Tooltip label={file.absolutePath} delay={500} className="min-w-0">
-            <div className="flex min-w-0 items-center gap-1.5 font-mono text-[12.5px]">
+            <div className="flex min-w-0 items-center gap-1.5 font-mono text-[0.78125rem]">
               {multiFolder && file.folder ? (
-                <span className="shrink-0 rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">
+                <span className="shrink-0 rounded bg-surface-2 px-1.5 py-px text-[0.6875rem] text-muted">
                   {file.folder}
                 </span>
               ) : null}
@@ -390,7 +390,7 @@ export function CodeViewer({
                 type="button"
                 onClick={scrollToRange}
                 aria-label={`Scroll to ${linesLabel(range.startLine, range.endLine ?? range.startLine)}`}
-                className="inline-flex h-5 shrink-0 items-center rounded-full bg-accent-soft px-2 font-mono text-[11px] font-medium text-accent hover:ring-1 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+                className="inline-flex h-5 shrink-0 items-center rounded-full bg-accent-soft px-2 font-mono text-[0.6875rem] font-medium text-accent hover:ring-1 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
               >
                 L{rangeLabel}
               </button>
@@ -401,7 +401,7 @@ export function CodeViewer({
       ) : loading ? (
         <div className="h-2.5 w-48 animate-pulse-soft rounded bg-surface-2 motion-reduce:animate-none" />
       ) : (
-        <span className="text-[13px] text-muted">Code</span>
+        <span className="text-[0.8125rem] text-muted">Code</span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {shown ? (

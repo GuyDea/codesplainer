@@ -167,7 +167,7 @@ export function Menu({
                   return (
                     <div
                       key={item.id}
-                      className="px-2 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-subtle uppercase"
+                      className="px-2 pt-1.5 pb-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase"
                     >
                       {item.label}
                     </div>
@@ -182,7 +182,7 @@ export function Menu({
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(index)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors',
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8125rem] transition-colors',
                       'disabled:cursor-default disabled:opacity-40',
                       item.danger ? 'text-danger' : 'text-fg',
                       active === index && (item.danger ? 'bg-danger-soft' : 'bg-surface-2'),

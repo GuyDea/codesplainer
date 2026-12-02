@@ -76,6 +76,7 @@ export function ConversationAskBar({ graph }: { graph: GraphEntry | undefined })
         onEffortChange={setAskEffort}
         onFastChange={setAskFast}
         onSubmit={(question, opts) => submitAsk(question, scope, opts)}
+        attachImages
         confirmLanguage={!settings?.answerLanguage.trim()}
         busy={askBusy}
         focusSignal={askFocus}

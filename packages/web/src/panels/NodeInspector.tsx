@@ -67,7 +67,7 @@ export function NodeInspector({
         <button
           type="button"
           onClick={() => onSelectNode(otherId)}
-          className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+          className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8125rem] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
         >
           <Arrow
             size={13}
@@ -82,7 +82,7 @@ export function NodeInspector({
           <span className="min-w-0 flex-1 truncate text-fg">{other?.label ?? otherId}</span>
           <span className="max-w-[45%] shrink-0 truncate text-xs text-muted">{relation}</span>
           {edge.step !== undefined ? (
-            <span className="shrink-0 font-mono text-[11px] text-subtle tabular-nums">
+            <span className="shrink-0 font-mono text-[0.6875rem] text-subtle tabular-nums">
               {edge.step}
             </span>
           ) : null}
@@ -110,7 +110,7 @@ export function NodeInspector({
               <span>{NODE_KIND_INFO[node.kind].label}</span>
             </Tooltip>
             {node.highlight ? (
-              <Badge tone="accent" className="h-4! px-1.5! text-[10px]!">
+              <Badge tone="accent" className="h-4! px-1.5! text-[0.625rem]!">
                 Key
               </Badge>
             ) : null}
@@ -120,7 +120,7 @@ export function NodeInspector({
       </div>
 
       {node.detail ? (
-        <p className="px-3 pb-1 text-[13px] leading-relaxed text-fg/90">{node.detail}</p>
+        <p className="px-3 pb-1 text-[0.8125rem] leading-relaxed text-fg/90">{node.detail}</p>
       ) : null}
 
       <div className="flex flex-col gap-1.5 p-3 pt-2">
@@ -203,7 +203,7 @@ export function NodeInspector({
                   <button
                     type="button"
                     onClick={() => onOpenGraph(child.id)}
-                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8125rem] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
                   >
                     <ChildIcon
                       size={13}

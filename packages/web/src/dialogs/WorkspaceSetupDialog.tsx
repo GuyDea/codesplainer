@@ -190,10 +190,13 @@ export function WorkspaceSetupDialog(props: Props) {
                   <li key={row.path} className="flex items-center gap-2 px-2.5 py-1.5">
                     <FolderOpen size={14} className="shrink-0 text-subtle" aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] font-medium text-fg">
+                      <div className="truncate text-[0.8125rem] font-medium text-fg">
                         {row.alias ?? baseName(row.path)}
                       </div>
-                      <div className="truncate font-mono text-[11px] text-subtle" title={row.path}>
+                      <div
+                        className="truncate font-mono text-[0.6875rem] text-subtle"
+                        title={row.path}
+                      >
                         {row.path}
                       </div>
                     </div>
@@ -208,7 +211,7 @@ export function WorkspaceSetupDialog(props: Props) {
                 ))}
               </ul>
             ) : (
-              <div className="rounded-lg border border-dashed border-border px-3 py-5 text-center text-[13px] text-subtle">
+              <div className="rounded-lg border border-dashed border-border px-3 py-5 text-center text-[0.8125rem] text-subtle">
                 No folders yet
               </div>
             )}
@@ -276,7 +279,7 @@ function CheckIcon({ check }: { check: FolderCheck }) {
   }
   return (
     <Tooltip label={check.message}>
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-danger">
+      <span className="inline-flex items-center gap-1 text-[0.6875rem] font-medium text-danger">
         <CircleAlert size={13} aria-hidden />
         {check.message}
       </span>

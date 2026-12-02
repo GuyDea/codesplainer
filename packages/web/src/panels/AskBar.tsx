@@ -3,13 +3,16 @@ import {
   ArrowUp,
   ChevronDown,
   Gauge,
+  ImagePlus,
   LoaderCircle,
   Pencil,
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
 import {
+  checkImageFile,
   DETAIL_LEVELS,
+  IMAGE_MIME_TYPES,
   ambiguousLanguageChoice,
   DETAIL_LEVEL_INFO,
   PROVIDER_LABELS,
@@ -28,8 +31,13 @@ import {
   scopeLabel,
   scopePlaceholder,
 } from './helpers';
+import { imageFilesFrom, readImageFile, toAskImages, type PendingImage } from './attachments';
+import { AttachmentStrip } from './AttachmentStrip';
 import { ACTIVE_ICON_BUTTON } from './parts';
 import type { AskBarProps, AskSubmitOptions } from './types';
+
+/** Drag carries files (the ask bar takes the images among them). */
+const hasFiles = (data: DataTransfer | null) => Array.from(data?.types ?? []).includes('Files');
 
 const MAX_ROWS = 6;
 /** Below this width (px) the detail control collapses into a menu. */
@@ -60,6 +68,7 @@ export function AskBar({
   onEffortChange,
   onFastChange,
   onSubmit,
+  attachImages = false,
   confirmLanguage = false,
   busy,
   focusSignal,
@@ -84,9 +93,22 @@ export function AskBar({
   const [compact, setCompact] = useState(false);
   const root = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  /** Images attached to the question (kept while attaching is off, e.g. in Story mode). */
+  const [images, setImages] = useState<PendingImage[]>([]);
+  /** Files being read right now (Send waits for them). */
+  const [reading, setReading] = useState(0);
+  const counted = useRef(0);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const pending = Boolean(busy) || submitting;
-  const canSend = text.trim().length > 0 && !pending;
   const menuSide = hero ? 'bottom' : 'top';
+  const current = providers.find((p) => p.id === provider);
+  const agentName = current?.name ?? PROVIDER_LABELS[provider];
+  const readsImages = Boolean(current?.capabilities.images);
+  const attached = attachImages ? images : [];
+  const blockedImages = attached.length > 0 && !readsImages;
+  const canSend = text.trim().length > 0 && !pending && reading === 0 && !blockedImages;
 
   // ---- auto-grow (1-6 lines; hero starts at 2) ----
   const minRows = hero ? 2 : 1;
@@ -143,10 +165,41 @@ export function AskBar({
     window.requestAnimationFrame(() => el.setSelectionRange(end, end));
   }, [draft]);
 
+  // ---- images ----
+  useEffect(() => {
+    counted.current = images.length + reading;
+  }, [images.length, reading]);
+  const addFiles = (files: File[]) => {
+    if (!files.length) return;
+    if (!readsImages) {
+      setAttachError(`${agentName} can't read images. Pick another agent to attach them.`);
+      return;
+    }
+    setAttachError(null);
+    for (const file of files) {
+      const error = checkImageFile(file, counted.current);
+      if (error) {
+        setAttachError(error);
+        continue;
+      }
+      counted.current += 1;
+      setReading((n) => n + 1);
+      readImageFile(file)
+        .then((image) => setImages((list) => [...list, image]))
+        .catch(() => setAttachError(`Couldn't read “${file.name || 'the image'}”.`))
+        .finally(() => setReading((n) => n - 1));
+    }
+  };
+  const removeImage = (key: string) => {
+    setImages((list) => list.filter((i) => i.key !== key));
+    setAttachError(null);
+    input.current?.focus();
+  };
+
   // ---- submit ----
   const submit = (opts?: AskSubmitOptions) => {
     const question = text.trim();
-    if (!question || pending) return;
+    if (!question || pending || reading > 0 || blockedImages) return;
     if (confirmLanguage && !opts) {
       const choice = ambiguousLanguageChoice(question);
       if (choice) {
@@ -156,17 +209,34 @@ export function AskBar({
       }
     }
     setLanguageChoice(null);
-    let result: void | Promise<void>;
+    const sent = attached;
+    const options = sent.length ? { ...opts, images: toAskImages(sent) } : opts;
+    let result: ReturnType<AskBarProps['onSubmit']>;
     try {
-      result = opts ? onSubmit(question, opts) : onSubmit(question);
+      result = options ? onSubmit(question, options) : onSubmit(question);
     } catch {
       return;
     }
     setText('');
-    if (result instanceof Promise) {
+    if (sent.length) {
+      setImages([]);
+      setAttachError(null);
+    }
+    // Not sent: the images come back (unless others were attached meanwhile).
+    const restoreImages = () => {
+      if (sent.length) setImages((list) => (list.length ? list : sent));
+    };
+    if (result === false) restoreImages();
+    else if (result instanceof Promise) {
       setSubmitting(true);
       result
-        .catch(() => setText((current) => (current ? current : question)))
+        .then((ok) => {
+          if (ok === false) restoreImages();
+        })
+        .catch(() => {
+          setText((value) => (value ? value : question));
+          restoreImages();
+        })
         .finally(() => setSubmitting(false));
     }
   };
@@ -218,7 +288,6 @@ export function AskBar({
 
   // ---- provider ----
   const enabled = providers.filter((p) => p.enabled);
-  const current = providers.find((p) => p.id === provider);
   const providerItems: MenuItem[] = [
     { type: 'label', id: 'label', label: 'Agent' },
     ...enabled.map((p): MenuItem => ({
@@ -321,13 +390,39 @@ export function AskBar({
         e.preventDefault();
         submit();
       }}
+      onDragOver={(e) => {
+        if (!attachImages || !hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!attachImages) return;
+        const files = imageFilesFrom(e.dataTransfer);
+        if (!files.length) return; // e.g. a .json export: the global import overlay takes it
+        e.preventDefault();
+        addFiles(files);
+        input.current?.focus();
+      }}
       className={cn(
         'flex w-full min-w-0 flex-col border border-border bg-surface transition-[border-color,box-shadow]',
         'focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10',
         hero ? 'mx-auto max-w-2xl rounded-2xl shadow-card' : 'rounded-xl shadow-card',
+        dragging && 'border-accent ring-4 ring-accent/20',
         className,
       )}
     >
+      {attached.length ? (
+        <AttachmentStrip
+          items={attached.map((i) => ({ key: i.key, src: i.src, name: i.name }))}
+          onRemove={removeImage}
+          className={hero ? 'px-4 pt-3.5' : 'px-3 pt-2.5'}
+        />
+      ) : null}
       <textarea
         ref={input}
         rows={minRows}
@@ -335,6 +430,13 @@ export function AskBar({
         onChange={(e) => {
           setText(e.target.value);
           setLanguageChoice(null);
+        }}
+        onPaste={(e) => {
+          if (!attachImages) return;
+          const files = imageFilesFrom(e.clipboardData);
+          if (!files.length) return; // plain text pastes as usual
+          e.preventDefault();
+          addFiles(files);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
@@ -352,10 +454,16 @@ export function AskBar({
         className={cn(
           'block w-full resize-none bg-transparent text-fg placeholder:text-subtle focus:outline-none',
           hero
-            ? 'px-4 pt-3.5 pb-1 text-[15px] leading-6'
-            : 'px-3 pt-2.5 pb-1 text-[13.5px] leading-5',
+            ? 'px-4 pt-3.5 pb-1 text-[0.9375rem] leading-6'
+            : 'px-3 pt-2.5 pb-1 text-[0.84375rem] leading-5',
         )}
       />
+      {attachImages && (attachError || blockedImages) ? (
+        <p role="alert" className={cn('text-xs text-danger', hero ? 'px-4 pb-2' : 'px-3 pb-1.5')}>
+          {attachError ??
+            `${agentName} can't read images. Remove them or pick another agent to send the question.`}
+        </p>
+      ) : null}
       {languageChoice ? (
         <div
           role="group"
@@ -393,6 +501,31 @@ export function AskBar({
       ) : null}
       <div className={cn('flex min-w-0 items-center gap-1', hero ? 'px-3 pb-3' : 'px-2 pb-2')}>
         {leading}
+        {attachImages ? (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={IMAGE_MIME_TYPES.join(',')}
+              multiple
+              hidden
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                addFiles(Array.from(e.currentTarget.files ?? []));
+                e.currentTarget.value = '';
+              }}
+            />
+            <IconButton
+              icon={ImagePlus}
+              label={readsImages ? 'Attach images' : `${agentName} can't read images`}
+              size="sm"
+              tooltipSide={hero ? 'bottom' : 'top'}
+              disabled={!readsImages}
+              onClick={() => fileInput.current?.click()}
+            />
+          </>
+        ) : null}
         {scopeControl}
         <div className="ml-auto flex min-w-0 shrink items-center gap-0.5">
           <Menu
@@ -557,7 +690,7 @@ function CustomModelInput({
         }
       }}
       onBlur={(e) => finish(e.currentTarget.value)}
-      className="h-6 w-36 rounded-md border border-accent bg-surface px-2 font-mono text-[11.5px] text-fg ring-2 ring-accent/20 outline-none"
+      className="h-6 w-36 rounded-md border border-accent bg-surface px-2 font-mono text-[0.71875rem] text-fg ring-2 ring-accent/20 outline-none"
     />
   );
 }

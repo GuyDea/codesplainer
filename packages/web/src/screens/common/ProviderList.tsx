@@ -14,7 +14,7 @@ export function ProviderList({ className }: { className?: string }) {
   return (
     <section aria-label="Agents on this machine" className={cn('w-full', className)}>
       <div className="mb-1.5 flex items-center justify-between px-1">
-        <h2 className="text-[11px] font-semibold tracking-wide text-subtle uppercase">
+        <h2 className="text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
           Agents on this machine
         </h2>
         <button
@@ -41,7 +41,7 @@ export function ProviderList({ className }: { className?: string }) {
               )}
               <span
                 className={cn(
-                  'shrink-0 text-[13px] font-medium whitespace-nowrap',
+                  'shrink-0 text-[0.8125rem] font-medium whitespace-nowrap',
                   p.available ? 'text-fg' : 'text-muted',
                 )}
               >

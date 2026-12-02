@@ -50,13 +50,13 @@ export function Legend({ spec, className }: LegendProps) {
   return (
     <div
       className={cn(
-        'w-max max-w-[280px] rounded-xl border border-border bg-surface/95 px-3 py-2.5 text-[11.5px] shadow-card backdrop-blur-sm',
+        'w-max max-w-[17.5rem] rounded-xl border border-border bg-surface/95 px-3 py-2.5 text-[0.71875rem] shadow-card backdrop-blur-sm',
         className,
       )}
       role="note"
       aria-label="Legend"
     >
-      <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-subtle uppercase">
+      <div className="mb-1.5 text-[0.625rem] font-semibold tracking-wider text-subtle uppercase">
         Boxes
       </div>
       <ul className={cn('grid gap-x-3 gap-y-1', kinds.length > 5 ? 'grid-cols-2' : 'grid-cols-1')}>
@@ -69,7 +69,7 @@ export function Legend({ spec, className }: LegendProps) {
               title={NODE_KIND_INFO[kind].hint}
             >
               <span
-                className="cs-kind-icon kind-fg flex size-[18px] shrink-0 items-center justify-center rounded-[5px]"
+                className="cs-kind-icon kind-fg flex size-[1.125rem] shrink-0 items-center justify-center rounded-[5px]"
                 style={kindStyle(kind)}
               >
                 <Icon size={11} strokeWidth={2.2} />
@@ -81,7 +81,7 @@ export function Legend({ spec, className }: LegendProps) {
       </ul>
       {edgeKinds.length ? (
         <>
-          <div className="mt-2.5 mb-1.5 text-[10px] font-semibold tracking-wider text-subtle uppercase">
+          <div className="mt-2.5 mb-1.5 text-[0.625rem] font-semibold tracking-wider text-subtle uppercase">
             Lines
           </div>
           <ul

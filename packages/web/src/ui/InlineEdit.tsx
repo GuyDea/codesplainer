@@ -74,7 +74,7 @@ export function InlineEdit({
           }
         }}
         className={cn(
-          'h-7 min-w-0 rounded-md border border-accent bg-surface px-1.5 text-[13px] font-medium text-fg outline-none ring-2 ring-accent/25',
+          'h-7 min-w-0 rounded-md border border-accent bg-surface px-1.5 text-[0.8125rem] font-medium text-fg outline-none ring-2 ring-accent/25',
           inputClassName,
         )}
       />
@@ -89,7 +89,7 @@ export function InlineEdit({
       disabled={disabled}
       onClick={() => setEditing(true)}
       className={cn(
-        'h-7 min-w-0 truncate rounded-md px-1.5 text-left text-[13px] font-medium text-fg transition-colors hover:bg-surface-2 disabled:hover:bg-transparent',
+        'h-7 min-w-0 truncate rounded-md px-1.5 text-left text-[0.8125rem] font-medium text-fg transition-colors hover:bg-surface-2 disabled:hover:bg-transparent',
         className,
       )}
     >

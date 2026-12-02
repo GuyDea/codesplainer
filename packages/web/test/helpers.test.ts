@@ -179,7 +179,13 @@ describe('selectors', () => {
       enabled: true,
       warnings: [],
       models: [],
-      capabilities: { fork: false, structuredOutput: false, cost: false, streaming: false },
+      capabilities: {
+        fork: false,
+        structuredOutput: false,
+        cost: false,
+        streaming: false,
+        images: false,
+      },
       experimental: false,
     });
     const onlyClaude = [info('kiro', false), info('claude', true), info('mock', true)];

@@ -175,7 +175,7 @@ export function RightPanelView({ conversation, workspace, graph, panel }: Props)
               <>
                 <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
                   <Activity size={14} className="text-subtle" aria-hidden />
-                  <h2 className="text-[13px] font-semibold text-fg">Activity</h2>
+                  <h2 className="text-[0.8125rem] font-semibold text-fg">Activity</h2>
                   <StatusIcon status={graph.status} size={13} />
                   <IconButton
                     icon={X}

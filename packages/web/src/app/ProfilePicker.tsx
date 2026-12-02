@@ -41,7 +41,7 @@ export function ProfilePicker() {
       >
         <span
           aria-hidden
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[0.6875rem] font-semibold text-accent"
         >
           {active.name.slice(0, 1).toUpperCase()}
         </span>

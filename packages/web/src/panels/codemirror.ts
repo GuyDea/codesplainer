@@ -111,7 +111,8 @@ function chrome(dark: boolean): Extension {
         height: '100%',
         color: 'var(--fg)',
         backgroundColor: 'var(--surface)',
-        fontSize: '12.5px',
+        // rem so the text size setting scales the code too (12.5px at the default size).
+        fontSize: '0.78125rem',
       },
       '&.cm-focused': { outline: 'none' },
       // Keyboard focus: an inset ring on the editor instead of the global outline on the content.
@@ -120,7 +121,7 @@ function chrome(dark: boolean): Extension {
         outline: `2px solid ${MIX('--accent', 45)}`,
         outlineOffset: '-2px',
       },
-      '.cm-scroller': { fontFamily: 'inherit', lineHeight: '20px' },
+      '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.25rem' },
       '.cm-content': { padding: '8px 0 24px', caretColor: 'transparent' },
       '.cm-line': { padding: '0 16px 0 10px' },
       '.cm-gutters': {
@@ -131,8 +132,8 @@ function chrome(dark: boolean): Extension {
       '.cm-lineNumbers .cm-gutterElement': {
         minWidth: '40px',
         padding: '0 10px 0 12px',
-        fontSize: '11.5px',
-        lineHeight: '20px',
+        fontSize: '0.71875rem',
+        lineHeight: '1.25rem',
         fontVariantNumeric: 'tabular-nums',
       },
       '.cm-gutterElement.cm-range-gutter': {
@@ -164,7 +165,7 @@ function chrome(dark: boolean): Extension {
         alignItems: 'center',
         gap: '6px',
         padding: '6px 32px 6px 8px',
-        fontSize: '12px',
+        fontSize: '0.75rem',
       },
       '.cm-panel.cm-search br': { display: 'none' },
       '.cm-panel input, .cm-panel button, .cm-panel label': { margin: '0' },
@@ -175,7 +176,7 @@ function chrome(dark: boolean): Extension {
         border: '1px solid var(--border)',
         backgroundColor: 'var(--surface)',
         color: 'var(--fg)',
-        fontSize: '12px',
+        fontSize: '0.75rem',
         outline: 'none',
       },
       '.cm-textfield:focus': {
@@ -190,7 +191,7 @@ function chrome(dark: boolean): Extension {
         backgroundImage: 'none',
         backgroundColor: 'var(--surface)',
         color: 'var(--fg)',
-        fontSize: '12px',
+        fontSize: '0.75rem',
         textTransform: 'capitalize',
         cursor: 'pointer',
       },
@@ -200,7 +201,7 @@ function chrome(dark: boolean): Extension {
         display: 'inline-flex',
         alignItems: 'center',
         gap: '4px',
-        fontSize: '12px',
+        fontSize: '0.75rem',
         color: 'var(--muted)',
         textTransform: 'capitalize',
       },
@@ -210,7 +211,7 @@ function chrome(dark: boolean): Extension {
         right: '8px',
         transform: 'translateY(-50%)',
         color: 'var(--muted)',
-        fontSize: '18px',
+        fontSize: '1.125rem',
       },
       '.cm-tooltip': {
         border: '1px solid var(--border)',

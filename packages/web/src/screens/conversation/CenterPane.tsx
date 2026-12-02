@@ -12,10 +12,12 @@ import {
 } from '@codesplainer/shared';
 import { ConversationMap, GraphCanvas, Legend } from '../../graph';
 // Panels are imported per file (not via the index) so the code viewer can be split out.
+import { AttachmentStrip } from '../../panels/AttachmentStrip';
 import { Breadcrumbs } from '../../panels/Breadcrumbs';
 import { DiagramHeader } from '../../panels/DiagramHeader';
 import { ErrorView } from '../../panels/ErrorView';
 import { ProgressView } from '../../panels/ProgressView';
+import { api } from '../../lib/api';
 import { shortcutLabel } from '../../lib/platform';
 import type { AppView } from '../../lib/router';
 import { useStableJson } from '../../lib/useStable';
@@ -78,7 +80,7 @@ export function CenterPane({ conversation, workspace, graph, view }: Props) {
         {path.length ? (
           <Breadcrumbs path={path} onOpen={openGraph} className="min-w-0 flex-1" />
         ) : (
-          <span className="px-1 text-[13px] text-subtle">No diagrams yet</span>
+          <span className="px-1 text-[0.8125rem] text-subtle">No diagrams yet</span>
         )}
       </div>
 
@@ -130,6 +132,30 @@ function EmptyConversation() {
   );
 }
 
+/** The images sent with the diagram's question (click shows the full image). */
+function QuestionImages({ conversationId, graph }: { conversationId: string; graph: GraphEntry }) {
+  const attachments = graph.attachments ?? [];
+  if (!attachments.length) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-2">
+      <span className="shrink-0 text-xs text-muted">
+        {attachments.length === 1
+          ? 'Asked with 1 image'
+          : `Asked with ${attachments.length} images`}
+      </span>
+      <AttachmentStrip
+        size="sm"
+        openable
+        items={attachments.map((a) => ({
+          key: a.id,
+          src: api.attachmentUrl(conversationId, a.id),
+          name: a.name ?? '',
+        }))}
+      />
+    </div>
+  );
+}
+
 /** The ref's node (for "ask about these lines" context). */
 function nodeIdForRef(spec: GraphSpec, ref: CodeRef): string | undefined {
   return spec.nodes.find((n) =>
@@ -161,31 +187,37 @@ function DiagramArea({
   if (isPending(graph.status)) {
     const info = providers.find((p) => p.id === graph.provider);
     return (
-      <ProgressView
-        graph={graph}
-        activity={activity ?? graph.activity}
-        providerName={info?.name ?? PROVIDER_LABELS[graph.provider]}
-        queuePosition={
-          graph.status === 'queued' ? queuePosition(conversation, graph.id) : undefined
-        }
-        onCancel={() => void cancelDiagram(graph.id)}
-        className="min-h-0 flex-1"
-      />
+      <>
+        <QuestionImages conversationId={conversation.id} graph={graph} />
+        <ProgressView
+          graph={graph}
+          activity={activity ?? graph.activity}
+          providerName={info?.name ?? PROVIDER_LABELS[graph.provider]}
+          queuePosition={
+            graph.status === 'queued' ? queuePosition(conversation, graph.id) : undefined
+          }
+          onCancel={() => void cancelDiagram(graph.id)}
+          className="min-h-0 flex-1"
+        />
+      </>
     );
   }
 
   const spec = graph.status === 'done' ? graph.spec : undefined;
   if (!spec) {
     return (
-      <ErrorView
-        graph={graph}
-        providers={providers}
-        onRetry={(opts) => void retryDiagram(graph.id, opts)}
-        onDelete={() => void deleteDiagram(graph.id)}
-        onShowRaw={() => showRawOutput(graph.id)}
-        onOpenSettings={() => openSettings('providers')}
-        className="min-h-0 flex-1"
-      />
+      <>
+        <QuestionImages conversationId={conversation.id} graph={graph} />
+        <ErrorView
+          graph={graph}
+          providers={providers}
+          onRetry={(opts) => void retryDiagram(graph.id, opts)}
+          onDelete={() => void deleteDiagram(graph.id)}
+          onShowRaw={() => showRawOutput(graph.id)}
+          onOpenSettings={() => openSettings('providers')}
+          className="min-h-0 flex-1"
+        />
+      </>
     );
   }
 
@@ -207,6 +239,7 @@ function DiagramArea({
         confirmDelete={false}
         className="shrink-0"
       />
+      <QuestionImages conversationId={conversation.id} graph={graph} />
       <div className="relative min-h-0 flex-1">
         <GraphCanvas
           ref={graphCanvasRef}

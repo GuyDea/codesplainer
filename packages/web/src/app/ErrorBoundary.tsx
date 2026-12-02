@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
       >
         <TriangleAlert size={this.props.compact ? 18 : 24} className="text-warn" aria-hidden />
         <div className="text-sm font-semibold text-fg">Something broke here</div>
-        <div className="max-w-md font-mono text-[11px] break-words text-subtle">
+        <div className="max-w-md font-mono text-[0.6875rem] break-words text-subtle">
           {error.message}
         </div>
         <Button size="sm" icon={RotateCcw} onClick={() => this.setState({ error: null })}>

@@ -181,6 +181,8 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
             onEffortChange={setAskEffort}
             onFastChange={setAskFast}
             onSubmit={ask}
+            // Stories (a separate run engine) do not take images yet.
+            attachImages={!story}
             confirmLanguage={!story && !settings?.answerLanguage.trim()}
             busy={busy}
             focusSignal={askFocus}
@@ -215,7 +217,7 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
           <StarterQuestions onPick={(q) => void ask(q)} disabled={busy} />
         </section>
         <section aria-label="Stories" className="flex flex-col gap-2">
-          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+          <h2 className="px-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
             Stories
           </h2>
           <StoryList
@@ -226,7 +228,7 @@ function WorkspaceHome({ workspace }: { workspace: Workspace }) {
         </section>
 
         <section aria-label="Conversations" className="flex flex-col gap-2">
-          <h2 className="px-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">
+          <h2 className="px-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
             Conversations
           </h2>
           <ConversationList conversations={conversations} loading={listStatus === 'loading'} />

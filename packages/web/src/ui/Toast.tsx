@@ -79,7 +79,7 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
     >
       <Icon size={16} className={cn('mt-px shrink-0', tone.className)} />
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] leading-snug font-medium text-fg">{toast.title}</div>
+        <div className="text-[0.8125rem] leading-snug font-medium text-fg">{toast.title}</div>
         {toast.description ? (
           <div className="mt-0.5 line-clamp-4 text-xs break-words text-muted">
             {toast.description}

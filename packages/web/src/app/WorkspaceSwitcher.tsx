@@ -59,7 +59,7 @@ export function WorkspaceSwitcher({ route }: { route: Route }) {
         type="button"
         aria-haspopup="menu"
         aria-label={`Workspace: ${label}`}
-        className="inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-fg transition-colors hover:bg-surface-2"
+        className="inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[0.8125rem] font-medium text-fg transition-colors hover:bg-surface-2"
       >
         <span className="truncate">{label}</span>
         <ChevronsUpDown size={13} className="shrink-0 text-subtle" />

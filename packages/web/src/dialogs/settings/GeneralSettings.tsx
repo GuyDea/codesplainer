@@ -11,7 +11,8 @@ import {
   type Settings,
   type Theme,
 } from '@codesplainer/shared';
-import { setTheme, updateSettings } from '../../store';
+import { TEXT_SIZE_LABELS, TEXT_SIZES, type TextSize } from '../../lib/textSize';
+import { setTextSize, setTheme, updateSettings, useAppStore } from '../../store';
 import { Segmented, Select, Switch } from '../../ui';
 import { DraftInput, NumberInput, SettingRow } from './fields';
 
@@ -22,6 +23,7 @@ export function GeneralSettings({
   settings: Settings;
   providers: ProviderInfo[];
 }) {
+  const textSize = useAppStore((s) => s.textSize);
   const providerOptions = PROVIDER_IDS.map((id) => {
     const info = providers.find((p) => p.id === id);
     const status = !info
@@ -98,6 +100,14 @@ export function GeneralSettings({
             { value: 'light', label: 'Light', icon: Sun },
             { value: 'dark', label: 'Dark', icon: Moon },
           ]}
+        />
+      </SettingRow>
+      <SettingRow label="Text size" hint="Scales all text on this device.">
+        <Segmented<TextSize>
+          aria-label="Text size"
+          value={textSize}
+          onChange={setTextSize}
+          options={TEXT_SIZES.map((size) => ({ value: size, label: TEXT_SIZE_LABELS[size] }))}
         />
       </SettingRow>
       <SettingRow

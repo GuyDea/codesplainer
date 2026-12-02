@@ -178,9 +178,9 @@ export async function askInWorkspace(
   workspaceId: string,
   question: string,
   opts: AskSubmitOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   const text = question.trim();
-  if (!text || getState().askBusy) return;
+  if (!text || getState().askBusy) return false;
   setState({ askBusy: true });
   let createdId: string | null = null;
   try {
@@ -191,8 +191,10 @@ export async function askInWorkspace(
       origin: { type: 'question' },
       ...askExtras(),
       ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}),
+      ...(opts.images?.length ? { images: opts.images } : {}),
     });
     navigate(routes.conversation(workspaceId, conversation.id, graph.id));
+    return true;
   } catch (err) {
     reportError(err, "Couldn't ask");
     setAskDraft(text);
@@ -200,6 +202,7 @@ export async function askInWorkspace(
       // Do not leave an empty conversation behind.
       deleteConversation(createdId, workspaceId).catch(() => undefined);
     }
+    return false;
   } finally {
     setState({ askBusy: false });
   }
@@ -233,10 +236,10 @@ export async function submitAsk(
   question: string,
   scope: AskScope,
   opts: AskSubmitOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   const { conversation } = context();
   const text = question.trim();
-  if (!conversation || !text || getState().askBusy) return;
+  if (!conversation || !text || getState().askBusy) return false;
   setState({ askBusy: true });
   try {
     const graph = await askQuestion(conversation.id, {
@@ -244,12 +247,15 @@ export async function submitAsk(
       origin: originFor(scope),
       ...askExtras(),
       ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}),
+      ...(opts.images?.length ? { images: opts.images } : {}),
     });
     setState({ askScope: null });
     navigate(routes.conversation(conversation.workspaceId, conversation.id, graph.id));
+    return true;
   } catch (err) {
     reportError(err, "Couldn't ask");
     setAskDraft(text);
+    return false;
   } finally {
     setState({ askBusy: false });
   }

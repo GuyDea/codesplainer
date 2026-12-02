@@ -111,7 +111,7 @@ export function AssumptionChip({
         title={text}
         data-class={cls}
         className={cn(
-          'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left text-[11.5px] leading-snug transition-colors hover:bg-surface-2',
+          'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left text-[0.71875rem] leading-snug transition-colors hover:bg-surface-2',
           visual.className,
         )}
       >

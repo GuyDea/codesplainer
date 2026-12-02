@@ -155,11 +155,16 @@
   #root {
     height: 100%;
   }
+  /* Text size (Settings → General): --font-scale is set on <html> by lib/textSize.ts. All UI
+     sizes are rem-based, so this scales the whole interface. Default (unset) = browser default. */
+  html {
+    font-size: calc(100% * var(--font-scale, 1));
+  }
   body {
     background-color: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -183,7 +188,7 @@
 @layer components {
   [cmdk-group-heading] {
     padding: 0.5rem 0.5rem 0.25rem;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;

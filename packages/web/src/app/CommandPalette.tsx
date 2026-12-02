@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Command } from 'cmdk';
 import {
+  AArrowDown,
+  AArrowUp,
+  ALargeSmall,
   BookOpen,
   Brain,
   GraduationCap,
@@ -44,6 +47,7 @@ import { relativeTime } from '../lib/format';
 import { shortcutLabel } from '../lib/platform';
 import { navigate, routes, type Route } from '../lib/router';
 import {
+  changeTextSize,
   expandNode,
   exportConversation,
   exportStory,
@@ -60,6 +64,7 @@ import {
   selectNode,
   setAskMode,
   setPaletteOpen,
+  setTextSize,
   setUnderstood,
   switchProfile,
   setView,
@@ -195,7 +200,7 @@ function Palette({ route }: { route: Route }) {
             <Kbd>Esc</Kbd>
           </div>
           <Command.List className="max-h-[min(60vh,480px)] overflow-y-auto overscroll-contain p-1.5">
-            <Command.Empty className="px-3 py-8 text-center text-[13px] text-muted">
+            <Command.Empty className="px-3 py-8 text-center text-[0.8125rem] text-muted">
               No matches
             </Command.Empty>
 
@@ -220,7 +225,7 @@ function Palette({ route }: { route: Route }) {
                           g.status !== 'done' ? (
                             <StatusIcon status={g.status} size={13} />
                           ) : g.id === currentGraphId ? (
-                            <span className="text-[11px] text-subtle">current</span>
+                            <span className="text-[0.6875rem] text-subtle">current</span>
                           ) : null
                         }
                       />
@@ -273,7 +278,9 @@ function Palette({ route }: { route: Route }) {
                     label={c.title}
                     detail={c.lastQuestion}
                     trailing={
-                      <span className="text-[11px] text-subtle">{relativeTime(c.updatedAt)}</span>
+                      <span className="text-[0.6875rem] text-subtle">
+                        {relativeTime(c.updatedAt)}
+                      </span>
                     }
                   />
                 ))}
@@ -297,7 +304,7 @@ function Palette({ route }: { route: Route }) {
                     }
                     trailing={
                       st.id === inStory?.id ? (
-                        <span className="text-[11px] text-subtle">current</span>
+                        <span className="text-[0.6875rem] text-subtle">current</span>
                       ) : null
                     }
                   />
@@ -527,6 +534,27 @@ function Palette({ route }: { route: Route }) {
                 onSelect={() => run(toggleTheme)}
               />
               <ActionItem
+                id="larger-text"
+                icon={AArrowUp}
+                label="Larger text"
+                keywords={['font', 'text', 'size', 'zoom', 'bigger', 'larger', 'increase']}
+                onSelect={() => run(() => changeTextSize(1))}
+              />
+              <ActionItem
+                id="smaller-text"
+                icon={AArrowDown}
+                label="Smaller text"
+                keywords={['font', 'text', 'size', 'zoom', 'smaller', 'decrease']}
+                onSelect={() => run(() => changeTextSize(-1))}
+              />
+              <ActionItem
+                id="reset-text-size"
+                icon={ALargeSmall}
+                label="Reset text size"
+                keywords={['font', 'text', 'size', 'zoom', 'reset', 'default']}
+                onSelect={() => run(() => setTextSize('default'))}
+              />
+              <ActionItem
                 id="settings"
                 icon={Settings}
                 label="Settings"
@@ -597,7 +625,7 @@ function WorkspaceItem({
       icon={<FolderOpen size={14} className="text-muted" />}
       label={workspace.name}
       detail={workspace.folders.map((f) => f.alias).join(' · ')}
-      trailing={current ? <span className="text-[11px] text-subtle">current</span> : null}
+      trailing={current ? <span className="text-[0.6875rem] text-subtle">current</span> : null}
     />
   );
 }
@@ -652,7 +680,7 @@ function PaletteItem({
       keywords={keywords.filter(Boolean)}
       onSelect={onSelect}
       className={cn(
-        'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-fg select-none',
+        'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-[0.8125rem] text-fg select-none',
         'data-[selected=true]:bg-surface-2',
       )}
     >

@@ -27,6 +27,7 @@ import {
   type AgentRunRequest,
   type AgentRunResult,
   type DetectedProvider,
+  type PromptImage,
 } from '../types';
 import {
   asNumber,
@@ -58,7 +59,13 @@ const SPEC: BinarySpec = {
   ],
 };
 
-const CAPABILITIES = { fork: true, structuredOutput: true, cost: true, streaming: true };
+const CAPABILITIES = {
+  fork: true,
+  structuredOutput: true,
+  cost: true,
+  streaming: true,
+  images: true,
+};
 const DESCRIPTION = 'Claude Code in print mode with read-only tools (Read, Grep, Glob).';
 const TOOLS = 'Read,Grep,Glob';
 
@@ -74,6 +81,21 @@ interface Turn {
   output: unknown;
   rawText: string;
   sessionId?: string;
+}
+
+/**
+ * stdin for `--input-format stream-json`: one user message with the images first (as Anthropic
+ * recommends), then the text.
+ */
+export function claudeImageMessage(text: string, images: PromptImage[]): string {
+  const content = [
+    ...images.map((i) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: i.mimeType, data: i.data },
+    })),
+    { type: 'text', text },
+  ];
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`;
 }
 
 export function claudeToolActivity(
@@ -226,8 +248,14 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
     const systemFile = IS_WINDOWS ? await systemPromptFile(req.prompt.system) : undefined;
     let lastSession: string | undefined;
 
-    const buildArgs = (resume: string | undefined, fork: boolean): string[] => {
+    const buildArgs = (
+      resume: string | undefined,
+      fork: boolean,
+      withImages: boolean,
+    ): string[] => {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+      // Images need a structured user message on stdin instead of plain text.
+      if (withImages) args.push('--input-format', 'stream-json');
       const extraDirs = folders.slice(1).map((f) => f.path);
       if (extraDirs.length) args.push('--add-dir', ...extraDirs);
       args.push('--tools', TOOLS, '--permission-mode', 'dontAsk', '--strict-mcp-config');
@@ -249,6 +277,7 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
       prompt: string,
       resume: string | undefined,
       fork: boolean,
+      images: PromptImage[] = [],
     ): Promise<Turn> => {
       let sessionId: string | undefined;
       let result: Record<string, unknown> | undefined;
@@ -331,10 +360,10 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
 
       const proc = startProcess({
         command,
-        args: buildArgs(resume, fork),
+        args: buildArgs(resume, fork, images.length > 0),
         cwd,
         env: childEnv({}, ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']),
-        stdin: prompt,
+        stdin: images.length ? claudeImageMessage(prompt, images) : prompt,
         onStdoutLine: onLine,
         timeoutMs: remaining(deadline),
         signal: req.signal,
@@ -421,10 +450,11 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
       ? '\n\nSubmit the JSON object with the StructuredOutput tool.'
       : '';
     const forked = Boolean(req.forkSessionId);
+    const images = req.images ?? [];
     let turn: Turn;
     try {
       const text = forked ? (req.prompt.followUp ?? req.prompt.user) : req.prompt.user;
-      turn = await invoke(text + deliver, req.forkSessionId, forked);
+      turn = await invoke(text + deliver, req.forkSessionId, forked, images);
     } catch (e) {
       // The parent session may be gone (deleted, other machine): start fresh once.
       const noSession =
@@ -432,7 +462,7 @@ export const createClaudeProvider: ProviderFactory = (ctx: ProviderContext) => {
       if (!forked || !noSession || req.signal.aborted) throw e;
       warnings.push('Could not fork the parent session; started a fresh one.');
       req.onActivity({ kind: 'warning', text: 'Parent session unavailable, starting fresh' });
-      turn = await invoke(req.prompt.user + deliver, undefined, false);
+      turn = await invoke(req.prompt.user + deliver, undefined, false, images);
     }
 
     let { output, rawText } = turn;

@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // Used by the "Desktop app" launch configuration.
+      "label": "build: desktop",
+      "type": "shell",
+      "command": "npm run build -w @codesplainer/web && npm run build -w @codesplainer/desktop",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}
